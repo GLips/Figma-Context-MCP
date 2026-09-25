@@ -1,26 +1,20 @@
-// Re-export extractor types only
-export type { SimplifiedDesign } from "./extractors/types.js";
-
-// Flexible extractor system
+// Simplify core: the one transform authority and its output types
 export type {
-  ExtractorFn,
-  TraversalContext,
+  SimplifiedDesign,
+  SimplifiedNode,
+  SimplifyOptions,
+  SimplifyResult,
+  ProjectOptions,
+  Elision,
   TraversalOptions,
-  GlobalVars,
-  StyleTypes,
-} from "./extractors/index.js";
+  WalkScheduler,
+  NodeCounter,
+  StyleValue,
+  TemplateBody,
+} from "@framelink/core";
 
-export {
-  extractFromDesign,
-  simplifyRawFigmaObject,
-  layoutExtractor,
-  textExtractor,
-  visualsExtractor,
-  componentExtractor,
-  allExtractors,
-  layoutAndText,
-  contentOnly,
-  visualsOnly,
-  layoutOnly,
-  collapseSvgContainers,
-} from "./extractors/index.js";
+// The public stages own their invariants; raw walk and style-table factories stay internal.
+export { simplify, project } from "@framelink/core";
+
+// REST adapter entry: raw Figma API response → canonical SimplifiedDesign
+export { simplifyRestResponse } from "./adapters/rest/rest.js";

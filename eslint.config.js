@@ -34,11 +34,32 @@ export default [
     rules: prettier.rules,
   },
   {
+    // The core's internal walk seam is test-only; the block below re-permits it for tests.
+    files: ["**/*.ts", "**/*.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@framelink/core/internal",
+              message:
+                "Production code must use `simplify` from @framelink/core. The internal walk seam is test-only — see core/src/internal.ts.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["**/*.test.ts", "**/*.test.tsx", "**/tests/**/*.ts"],
     languageOptions: {
       globals: {
         ...globals.jest, // vitest globals are the same names
       },
+    },
+    rules: {
+      "no-restricted-imports": "off",
     },
   },
   {
@@ -50,6 +71,14 @@ export default [
     },
   },
   {
-    ignores: ["dist/**", "node_modules/**"],
+    // The plugin carries its own toolchain — its own tsconfig/typecheck, its
+    // own node:test runner, and the build's zod-purity guard. It was never
+    // linted under this config in its origin repo; adopting these rules now
+    // would flag deliberate patterns (e.g. code.ts's `any` on Figma's
+    // SceneNode union). Its quality bar is typecheck + tests + build guard,
+    // run by the root `validate`.
+    // .agent_cache holds external repos cloned for reference reading (gitignored, never ours) — eslint
+    // walks it regardless of .gitignore, so 300+ of someone else's lint errors would fail `pnpm validate`.
+    ignores: ["**/dist/**", "node_modules/**", "plugin/**", ".agent_cache/**", ".claude/**"],
   },
 ];

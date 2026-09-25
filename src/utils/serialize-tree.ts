@@ -1,4 +1,4 @@
-import type { SimplifiedNode } from "~/extractors/types.js";
+import type { SimplifiedNode } from "@framelink/core";
 import type { SerializableDesign } from "./serializable-design.js";
 import { dumpYaml } from "./yaml-dump.js";
 
@@ -7,7 +7,7 @@ import { dumpYaml } from "./yaml-dump.js";
  *
  * Structural keys (id, name, type, children) are encoded positionally on each
  * node line, eliminating the YAML/JSON overhead of repeating those keys for
- * every node. Style values stay deduplicated in a globalVars block at the top,
+ * every node. Style values stay deduplicated in a STYLES block at the top,
  * so identical styling across many nodes still pays once — the win over
  * inline-only formats grows with how much style reuse the design has.
  *
@@ -23,26 +23,25 @@ export function serializeAsTree(design: SerializableDesign): string {
   // whitespace, which would otherwise produce a malformed `NAME: foo: bar` line.
   sections.push(`NAME: ${quote(design.metadata.name)}`);
 
-  if (Object.keys(design.globalVars.styles).length > 0) {
-    sections.push(`\nGLOBAL_VARS:\n${dumpYaml(design.globalVars.styles)}`);
+  if (Object.keys(design.styles).length > 0) {
+    sections.push(`\nSTYLES:\n${dumpYaml(design.styles)}`);
   }
 
-  // Deduplicated element bodies referenced by node `template=` fields below.
-  if (design.elements && Object.keys(design.elements).length > 0) {
-    sections.push(`ELEMENTS:\n${dumpYaml(design.elements)}`);
+  // Deduplicated node bodies referenced by node `template=` fields below.
+  if (design.templates && Object.keys(design.templates).length > 0) {
+    sections.push(`TEMPLATES:\n${dumpYaml(design.templates)}`);
   }
 
+  // One table for components and component sets alike — each entry names its own `type`, and a
+  // component's children live here rather than being re-copied into every instance of it.
   if (Object.keys(design.metadata.components).length > 0) {
     sections.push(`COMPONENTS:\n${dumpYaml(design.metadata.components)}`);
   }
 
-  if (Object.keys(design.metadata.componentSets).length > 0) {
-    sections.push(`COMPONENT_SETS:\n${dumpYaml(design.metadata.componentSets)}`);
-  }
-
+  if (design.metadata.elided) sections.push(`ELIDED: ${JSON.stringify(design.metadata.elided)}`);
   const lines: string[] = ["NODES:"];
   for (const node of design.nodes) {
-    renderNode(node, 0, lines, design.elements);
+    renderNode(node, 0, lines, design.templates);
   }
   sections.push(lines.join("\n"));
 
@@ -53,16 +52,16 @@ function renderNode(
   node: SimplifiedNode,
   depth: number,
   out: string[],
-  elements: SerializableDesign["elements"],
+  templates: SerializableDesign["templates"],
 ): void {
   const indent = "  ".repeat(depth);
   const parts: string[] = [];
 
   // A template reference carries no body of its own — its type and styling live
-  // in the shared element. Render the type label from there so the line keeps the
-  // familiar `[TYPE] "name" #id` shape, then point at the template.
-  const element = node.template ? elements?.[node.template] : undefined;
-  parts.push(`[${element?.type ?? node.type}]`);
+  // in the shared template. Render the type label from there so the line keeps
+  // the familiar `[TYPE] "name" #id` shape, then point at the template.
+  const template = node.template ? templates?.[node.template] : undefined;
+  parts.push(`[${template?.type ?? node.type}]`);
   // Name is dropped upstream (wrapForSerialization) when it is noise, so the
   // token is conditional and the line collapses to `[TYPE] #id ...`.
   if (node.name !== undefined) parts.push(quote(node.name));
@@ -70,18 +69,24 @@ function renderNode(
   if (node.template !== undefined) parts.push(`template=${node.template}`);
 
   // Order chosen to put high-signal properties first
+  if (node.width !== undefined) parts.push(`width=${node.width}`);
+  if (node.height !== undefined) parts.push(`height=${node.height}`);
+  if (node.designedWidth !== undefined) parts.push(`designedWidth=${node.designedWidth}`);
+  if (node.designedHeight !== undefined) parts.push(`designedHeight=${node.designedHeight}`);
+  if (node.aspectRatio !== undefined) parts.push(`aspectRatio=${node.aspectRatio}`);
+  if (node.position !== undefined) parts.push(`position=${node.position}`);
+  if (node.left !== undefined) parts.push(`left=${node.left}`);
+  if (node.top !== undefined) parts.push(`top=${node.top}`);
+  if (node.rotation !== undefined) parts.push(`rotation=${node.rotation}`);
   if (node.layout !== undefined) parts.push(`layout=${renderStyleValue(node.layout)}`);
-  if (node.fills !== undefined) parts.push(`fills=${renderStyleValue(node.fills)}`);
-  if (node.strokes !== undefined) parts.push(`strokes=${renderStyleValue(node.strokes)}`);
-  if (node.strokeWeight !== undefined) parts.push(`strokeWeight=${maybeQuote(node.strokeWeight)}`);
-  if (node.strokeWeights !== undefined) {
-    parts.push(`strokeWeights=${maybeQuote(node.strokeWeights)}`);
-  }
+  if (node.fill !== undefined) parts.push(`fill=${renderStyleValue(node.fill)}`);
+  if (node.stroke !== undefined) parts.push(`stroke=${renderStyleValue(node.stroke)}`);
+  if (node.strokeWidth !== undefined) parts.push(`strokeWidth=${maybeQuote(node.strokeWidth)}`);
   if (node.strokeDashes !== undefined) parts.push(`strokeDashes=${node.strokeDashes.join(",")}`);
+  if (node.strokeAlign !== undefined) parts.push(`strokeAlign=${node.strokeAlign}`);
   if (node.effects !== undefined) parts.push(`effects=${renderStyleValue(node.effects)}`);
   if (node.opacity !== undefined) parts.push(`opacity=${node.opacity}`);
   if (node.borderRadius !== undefined) parts.push(`borderRadius=${maybeQuote(node.borderRadius)}`);
-  if (node.styles !== undefined) parts.push(`styles=${maybeQuote(node.styles)}`);
   if (node.componentId !== undefined) parts.push(`componentId=${node.componentId}`);
   if (node.componentProperties !== undefined) {
     parts.push(`componentProperties=${JSON.stringify(node.componentProperties)}`);
@@ -89,21 +94,30 @@ function renderNode(
   if (node.componentPropertyReferences !== undefined) {
     parts.push(`componentPropertyReferences=${JSON.stringify(node.componentPropertyReferences)}`);
   }
+  if (node.visible === false) parts.push("visible=false");
+  if (node.overrides !== undefined) parts.push(`overrides=${JSON.stringify(node.overrides)}`);
   if (node.textStyle !== undefined) parts.push(`textStyle=${renderStyleValue(node.textStyle)}`);
   if (node.boldWeight !== undefined) parts.push(`boldWeight=${node.boldWeight}`);
-  if (node.text !== undefined) parts.push(`text=${quote(node.text)}`);
+  if (node.text !== undefined) {
+    // Plain text quotes as a JSON string; run segments render as a JSON array
+    // (consistent with every other inline structure on the line).
+    parts.push(
+      `text=${typeof node.text === "string" ? quote(node.text) : JSON.stringify(node.text)}`,
+    );
+  }
 
+  if (node.elided) parts.push(`elided=${JSON.stringify(node.elided)}`);
   out.push(indent + parts.join(" "));
 
   if (node.children) {
     for (const child of node.children) {
-      renderNode(child, depth + 1, out, elements);
+      renderNode(child, depth + 1, out, templates);
     }
   }
 }
 
-// Style fields hold either a globalVars reference (a short scalar id) or, for
-// single-use values after the finalize pass, the inline value itself. Refs render
+// Style fields hold either a styles-table reference (a short scalar id) or, for
+// single-use values after the compression pass, the inline value itself. Refs render
 // bare; inline objects/arrays render as compact JSON (consistent with how
 // componentProperties is rendered), keeping the whole node on one line.
 function renderStyleValue(value: unknown): string {

@@ -1,0 +1,110 @@
+{
+  "name": "Components",
+  "nodes": [
+    {
+      "id": "6:1",
+      "name": "Group",
+      "type": "FRAME",
+      "children": [
+        {
+          "id": "6:2",
+          "name": "Product Card",
+          "type": "COMPONENT",
+          "width": 150,
+          "height": 200,
+          "left": 0,
+          "top": 0
+        },
+        {
+          "id": "6:5",
+          "name": "Card Instance",
+          "type": "INSTANCE",
+          "width": 150,
+          "height": 200,
+          "left": 150,
+          "top": 0,
+          "componentId": "6:2",
+          "componentProperties": {
+            "On Sale": false,
+            "Title": "My Product"
+          },
+          "children": [
+            {
+              "id": "6:6",
+              "name": "Label",
+              "type": "TEXT",
+              "width": 134,
+              "height": 20,
+              "left": 8,
+              "top": 8,
+              "text": "My Product",
+              "textStyle": "style_9f723b14",
+              "fill": "fill_314185fc"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "components": {
+    "6:2": {
+      "type": "COMPONENT",
+      "name": "Product Card",
+      "key": "compkey123",
+      "propertyDefinitions": {
+        "On Sale": {
+          "type": "boolean",
+          "defaultValue": true
+        },
+        "Title": {
+          "type": "text",
+          "defaultValue": "Product Name"
+        },
+        "Icon": {
+          "type": "instance_swap",
+          "defaultValue": "999:1"
+        }
+      },
+      "children": [
+        {
+          "id": "6:3",
+          "name": "Label",
+          "type": "TEXT",
+          "width": 134,
+          "height": 20,
+          "left": 8,
+          "top": 8,
+          "text": "Product Name",
+          "textStyle": "style_9f723b14",
+          "fill": "fill_314185fc",
+          "componentPropertyReferences": {
+            "text": "Title"
+          }
+        },
+        {
+          "id": "6:4",
+          "name": "Sale Ribbon",
+          "type": "FRAME",
+          "width": 60,
+          "height": 20,
+          "left": 0,
+          "top": 0,
+          "fill": "#FF0000",
+          "componentPropertyReferences": {
+            "visible": "On Sale"
+          }
+        }
+      ]
+    }
+  },
+  "styles": {
+    "style_9f723b14": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 14,
+      "lineHeight": "20px"
+    },
+    "fill_314185fc": "#000000"
+  },
+  "templates": {}
+}

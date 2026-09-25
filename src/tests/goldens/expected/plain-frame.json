@@ -1,0 +1,48 @@
+{
+  "name": "Plain Frame",
+  "nodes": [
+    {
+      "id": "1:1",
+      "name": "Card",
+      "type": "FRAME",
+      "width": "contextual",
+      "height": "contextual",
+      "designedWidth": "200px",
+      "designedHeight": "120px",
+      "fill": "#E6E6E6",
+      "stroke": "#CCCCCC",
+      "strokeWidth": "1px",
+      "strokeAlign": "outside",
+      "effects": {
+        "boxShadow": "0px 2px 4px 0px rgba(0, 0, 0, 0.25)"
+      },
+      "opacity": 0.9,
+      "borderRadius": "8px",
+      "children": [
+        {
+          "id": "1:3",
+          "name": "Title",
+          "type": "TEXT",
+          "width": 120,
+          "height": 24,
+          "left": 16,
+          "top": 16,
+          "text": "Hello",
+          "textStyle": {
+            "fontFamily": "Inter",
+            "fontWeight": 600,
+            "fontSize": 16,
+            "lineHeight": "24px"
+          },
+          "fill": "#1A1A1A"
+        }
+      ],
+      "elided": {
+        "children": 1121
+      }
+    }
+  ],
+  "components": {},
+  "styles": {},
+  "templates": {}
+}

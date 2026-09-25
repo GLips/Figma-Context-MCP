@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Node as FigmaNode, TypeStyle } from "@figma/rest-api-spec";
-import { extractFromDesign } from "~/extractors/node-walker.js";
-import { allExtractors } from "~/extractors/built-in.js";
-import type { SimplifiedTextStyle } from "~/transformers/text.js";
+import { walkUncompressed } from "./walk-uncompressed.js";
+import type { SimplifiedTextStyle, TextRun } from "@framelink/core/internal";
 
 /**
  * Minimal Figma TEXT node factory. Tests only need the fields the text
@@ -34,16 +33,24 @@ function makeText(opts: {
 }
 
 async function extract(nodes: FigmaNode[]) {
-  return extractFromDesign(nodes, allExtractors);
+  return walkUncompressed(nodes);
+}
+
+/** Assert a run is a `[text, ref]` tuple and return it destructurable. */
+function asTuple(run: TextRun): [string, string] {
+  expect(Array.isArray(run)).toBe(true);
+  const [text, style] = run as [string, unknown];
+  expect(typeof style).toBe("string");
+  return [text, style as string];
 }
 
 describe("buildFormattedText — plain text passthrough", () => {
   it("emits raw text with no boldWeight when there are no overrides", async () => {
-    const { nodes, globalVars } = await extract([makeText({ characters: "Hello world" })]);
+    const { nodes } = await extract([makeText({ characters: "Hello world" })]);
+    // Plain text stays a bare string — the run array only appears for spans
+    // whose style markdown cannot express.
     expect(nodes[0].text).toBe("Hello world");
     expect(nodes[0].boldWeight).toBeUndefined();
-    // No ts refs should appear in globalVars when there are no overrides.
-    expect(Object.keys(globalVars.styles).some((k) => k.startsWith("ts"))).toBe(false);
   });
 
   it("escapes markdown special chars in plain text", async () => {
@@ -118,9 +125,9 @@ describe("buildFormattedText — markdown-expressible overrides", () => {
   });
 });
 
-describe("buildFormattedText — style-ref overrides", () => {
-  it("color (fills) override emits a ts ref with a fills delta", async () => {
-    const { nodes, globalVars } = await extract([
+describe("buildFormattedText — run-tuple overrides", () => {
+  it("color (fills) override emits a run tuple with a color delta", async () => {
+    const { nodes, styles } = await extract([
       makeText({
         characters: "red",
         characterStyleOverrides: [1, 1, 1],
@@ -131,13 +138,15 @@ describe("buildFormattedText — style-ref overrides", () => {
         },
       }),
     ]);
-    expect(nodes[0].text).toMatch(/^\{ts1\}red\{\/ts1\}$/);
-    const delta = globalVars.styles["ts1"] as SimplifiedTextStyle;
-    expect(delta.fills).toEqual(["#FF0000"]);
+    const runs = nodes[0].text as TextRun[];
+    expect(runs).toHaveLength(1);
+    const [text, ref] = asTuple(runs[0]);
+    expect(text).toBe("red");
+    expect(styles[ref]).toEqual({ color: "#FF0000" });
   });
 
-  it("fontSize override emits a ts ref with fontSize delta", async () => {
-    const { nodes, globalVars } = await extract([
+  it("fontSize override emits a run tuple with a fontSize delta", async () => {
+    const { nodes, styles } = await extract([
       makeText({
         characters: "big",
         style: { fontFamily: "Inter", fontWeight: 400, fontSize: 16 },
@@ -145,12 +154,15 @@ describe("buildFormattedText — style-ref overrides", () => {
         styleOverrideTable: { "1": { fontSize: 24 } },
       }),
     ]);
-    expect(nodes[0].text).toBe("{ts1}big{/ts1}");
-    expect(globalVars.styles["ts1"]).toEqual({ fontSize: 24 });
+    const runs = nodes[0].text as TextRun[];
+    expect(runs).toHaveLength(1);
+    const [text, ref] = asTuple(runs[0]);
+    expect(text).toBe("big");
+    expect(styles[ref]).toEqual({ fontSize: 24 });
   });
 
-  it("mixed bold + color nests style ref outside markdown", async () => {
-    const { nodes, globalVars } = await extract([
+  it("mixed bold + color renders markdown inside the tuple text", async () => {
+    const { nodes, styles } = await extract([
       makeText({
         characters: "hot",
         characterStyleOverrides: [1, 1, 1],
@@ -162,14 +174,16 @@ describe("buildFormattedText — style-ref overrides", () => {
         },
       }),
     ]);
-    expect(nodes[0].text).toBe("{ts1}**hot**{/ts1}");
+    const runs = nodes[0].text as TextRun[];
+    const [text, ref] = asTuple(runs[0]);
+    expect(text).toBe("**hot**");
     expect(nodes[0].boldWeight).toBe(700);
-    // The ts ref carries only fills — the bold lives in markdown, not the ref.
-    expect(globalVars.styles["ts1"]).toEqual({ fills: ["#FF0000"] });
+    // The delta carries only color — the bold lives in markdown, not the delta.
+    expect(styles[ref]).toEqual({ color: "#FF0000" });
   });
 
-  it("NODE-type hyperlink falls through to a style ref", async () => {
-    const { nodes, globalVars } = await extract([
+  it("NODE-type hyperlink falls through to a run-tuple delta", async () => {
+    const { nodes, styles } = await extract([
       makeText({
         characters: "ref",
         characterStyleOverrides: [1, 1, 1],
@@ -178,8 +192,10 @@ describe("buildFormattedText — style-ref overrides", () => {
         },
       }),
     ]);
-    expect(nodes[0].text).toBe("{ts1}ref{/ts1}");
-    expect(globalVars.styles["ts1"]).toEqual({
+    const runs = nodes[0].text as TextRun[];
+    const [text, ref] = asTuple(runs[0]);
+    expect(text).toBe("ref");
+    expect(styles[ref]).toEqual({
       hyperlink: { type: "NODE", nodeID: "42:1" },
     });
   });
@@ -188,7 +204,7 @@ describe("buildFormattedText — style-ref overrides", () => {
 describe("buildFormattedText — run merging and weight detection", () => {
   it("merges adjacent runs with identical deltas from different override IDs", async () => {
     // Two override entries with visually identical deltas should collapse.
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "abcd",
         characterStyleOverrides: [1, 1, 2, 2],
@@ -198,10 +214,12 @@ describe("buildFormattedText — run merging and weight detection", () => {
         },
       }),
     ]);
-    expect(nodes[0].text).toBe("{ts1}abcd{/ts1}");
-    // Only one ref registered in globalVars — no ts2.
-    expect(globalVars.styles["ts1"]).toEqual({ fontSize: 24 });
-    expect(globalVars.styles["ts2"]).toBeUndefined();
+    const runs = nodes[0].text as TextRun[];
+    // The adapter merges the equal-delta runs — a single tuple, one ref.
+    expect(runs).toHaveLength(1);
+    const [text, ref] = asTuple(runs[0]);
+    expect(text).toBe("abcd");
+    expect(styles[ref]).toEqual({ fontSize: 24 });
   });
 
   it("trailing-zero omission in characterStyleOverrides is handled", async () => {
@@ -219,7 +237,7 @@ describe("buildFormattedText — run merging and weight detection", () => {
   it("picks the most-frequent heavier weight as boldWeight", async () => {
     // 6 chars at weight 800, 3 chars at weight 600 → boldWeight = 800.
     // The 600 run also gets `**` but carries an explicit fontWeight in its ref.
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "AAAAAA BBB",
         characterStyleOverrides: [1, 1, 1, 1, 1, 1, 0, 2, 2, 2],
@@ -230,13 +248,17 @@ describe("buildFormattedText — run merging and weight detection", () => {
       }),
     ]);
     expect(nodes[0].boldWeight).toBe(800);
-    // "AAAAAA" renders as plain **, "BBB" renders as {ts1}**BBB**{/ts1}.
-    expect(nodes[0].text).toBe("**AAAAAA** {ts1}**BBB**{/ts1}");
-    expect(globalVars.styles["ts1"]).toEqual({ fontWeight: 600 });
+    // "AAAAAA" renders as plain **; "BBB" is bold markdown plus an explicit
+    // fontWeight delta since 600 isn't the canonical boldWeight.
+    const runs = nodes[0].text as TextRun[];
+    expect(runs[0]).toBe("**AAAAAA** ");
+    const [text, ref] = asTuple(runs[1]);
+    expect(text).toBe("**BBB**");
+    expect(styles[ref]).toEqual({ fontWeight: 600 });
   });
 
-  it("inverse override (lighter than base) becomes a style ref, not markdown", async () => {
-    const { nodes, globalVars } = await extract([
+  it("inverse override (lighter than base) becomes a run-tuple delta, not markdown", async () => {
+    const { nodes, styles } = await extract([
       makeText({
         characters: "ab",
         style: { fontFamily: "Inter", fontWeight: 700, fontSize: 16 },
@@ -244,15 +266,18 @@ describe("buildFormattedText — run merging and weight detection", () => {
         styleOverrideTable: { "1": { fontWeight: 400 } },
       }),
     ]);
-    expect(nodes[0].text).toBe("a{ts1}b{/ts1}");
+    const runs = nodes[0].text as TextRun[];
+    expect(runs[0]).toBe("a");
+    const [text, ref] = asTuple(runs[1]);
+    expect(text).toBe("b");
     expect(nodes[0].boldWeight).toBeUndefined();
-    expect(globalVars.styles["ts1"]).toEqual({ fontWeight: 400 });
+    expect(styles[ref]).toEqual({ fontWeight: 400 });
   });
 });
 
 describe("buildFormattedText — cross-node dedup and edge cases", () => {
-  it("shares a ts ref across different text nodes with the same delta", async () => {
-    const { nodes, globalVars } = await extract([
+  it("shares one ref across different text nodes with the same delta", async () => {
+    const { nodes, styles } = await extract([
       makeText({
         id: "t1",
         name: "One",
@@ -268,15 +293,17 @@ describe("buildFormattedText — cross-node dedup and edge cases", () => {
         styleOverrideTable: { "1": { fontSize: 24 } },
       }),
     ]);
-    expect(nodes[0].text).toBe("{ts1}ab{/ts1}");
-    expect(nodes[1].text).toBe("{ts1}cd{/ts1}");
-    // Only one ts entry registered — deduped via the globalVars style cache.
-    const tsKeys = Object.keys(globalVars.styles).filter((k) => k.startsWith("ts"));
-    expect(tsKeys).toEqual(["ts1"]);
+    const [textA, refA] = asTuple((nodes[0].text as TextRun[])[0]);
+    const [textB, refB] = asTuple((nodes[1].text as TextRun[])[0]);
+    expect(textA).toBe("ab");
+    expect(textB).toBe("cd");
+    // Content-addressed dedup: identical deltas share one styles entry.
+    expect(refA).toBe(refB);
+    expect(styles[refA]).toEqual({ fontSize: 24 });
   });
 
   it("drops no-op overrides that match the base style", async () => {
-    const { nodes, globalVars } = await extract([
+    const { nodes } = await extract([
       makeText({
         characters: "x",
         style: { fontFamily: "Inter", fontWeight: 400, fontSize: 16 },
@@ -285,22 +312,23 @@ describe("buildFormattedText — cross-node dedup and edge cases", () => {
         styleOverrideTable: { "1": { fontWeight: 400 } },
       }),
     ]);
+    // The no-op delta produces no tuple — the text stays a bare string.
     expect(nodes[0].text).toBe("x");
     expect(nodes[0].boldWeight).toBeUndefined();
-    expect(Object.keys(globalVars.styles).some((k) => k.startsWith("ts"))).toBe(false);
   });
 
   it("handles an empty text node", async () => {
     const { nodes } = await extract([makeText({ characters: "" })]);
-    // Empty text: no `text` field is set on the result.
-    expect(nodes[0].text).toBeUndefined();
+    // An empty TEXT reads back as empty, not as absent: the write word is `text: ""`, and read/write
+    // parity is what lets an agent search its own tree for the empty ones.
+    expect(nodes[0].text).toBe("");
     expect(nodes[0].boldWeight).toBeUndefined();
   });
 });
 
 describe("buildFormattedText — reviewer regression coverage", () => {
   it("clears inherited underline when a run switches to strikethrough", async () => {
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "ab",
         style: {
@@ -313,12 +341,16 @@ describe("buildFormattedText — reviewer regression coverage", () => {
         styleOverrideTable: { "1": { textDecoration: "STRIKETHROUGH" } },
       }),
     ]);
-    expect(nodes[0].text).toBe("a{ts1}~~b~~{/ts1}");
-    expect(globalVars.styles["ts1"]).toEqual({ textDecoration: "STRIKETHROUGH" });
+    const runs = nodes[0].text as TextRun[];
+    expect(runs[0]).toBe("a");
+    const [text, ref] = asTuple(runs[1]);
+    expect(text).toBe("~~b~~");
+    // The explicit line-through suppresses the inherited base underline.
+    expect(styles[ref]).toEqual({ textDecoration: "line-through" });
   });
 
   it("emits an inverse-decoration delta when a run clears the base decoration", async () => {
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "ab",
         style: {
@@ -331,8 +363,11 @@ describe("buildFormattedText — reviewer regression coverage", () => {
         styleOverrideTable: { "1": { textDecoration: "NONE" } },
       }),
     ]);
-    expect(nodes[0].text).toBe("a{ts1}b{/ts1}");
-    expect(globalVars.styles["ts1"]).toEqual({ textDecoration: "NONE" });
+    const runs = nodes[0].text as TextRun[];
+    expect(runs[0]).toBe("a");
+    const [text, ref] = asTuple(runs[1]);
+    expect(text).toBe("b");
+    expect(styles[ref]).toEqual({ textDecoration: "none" });
   });
 
   it("pulls whitespace outside markdown emphasis markers", async () => {
@@ -365,7 +400,7 @@ describe("buildFormattedText — reviewer regression coverage", () => {
     // Base uses Roboto/16 so both fontFamily AND fontSize overrides survive
     // computeDelta's no-op filter and actually end up in the two runs'
     // delta objects in different property orders.
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "ab",
         style: { fontFamily: "Roboto", fontWeight: 400, fontSize: 16 },
@@ -376,18 +411,20 @@ describe("buildFormattedText — reviewer regression coverage", () => {
         },
       }),
     ]);
-    expect(nodes[0].text).toBe("{ts1}ab{/ts1}");
-    const tsKeys = Object.keys(globalVars.styles).filter((k) => k.startsWith("ts"));
-    expect(tsKeys).toEqual(["ts1"]);
+    const runs = nodes[0].text as TextRun[];
+    // Key order doesn't split the runs — one merged tuple, one ref.
+    expect(runs).toHaveLength(1);
+    const [text, ref] = asTuple(runs[0]);
+    expect(text).toBe("ab");
+    expect(styles[ref]).toEqual({ fontFamily: "Inter", fontSize: 24 });
   });
 
-  it("keeps inline ts refs in their own namespace even if a base style shares the shape", async () => {
-    // Node A has a base textStyle with only { fontSize: 24 } — the exact
-    // shape some inline deltas produce. Node B uses an inline delta with the
-    // same shape. The inline ref must still be a `ts*` ID, not the base
-    // style's ID. Without a separate cache namespace the second caller would
-    // get back the first caller's style_* ID.
-    const { nodes, globalVars } = await extract([
+  it("shares one styles entry between a base textStyle and an identical run delta", async () => {
+    // Node A's base textStyle is exactly { fontSize: 24 } — the same shape node
+    // B's run delta produces. With {tsN} retired, run deltas register in the
+    // same content-addressed namespace as base styles, so the identical value
+    // dedupes to ONE entry rather than paying for two.
+    const { nodes, styles } = await extract([
       makeText({
         id: "t1",
         name: "base only",
@@ -403,13 +440,10 @@ describe("buildFormattedText — reviewer regression coverage", () => {
         styleOverrideTable: { "1": { fontSize: 24 } },
       }),
     ]);
-    // Base-only node: textStyle is a `style_*` ID (or a named style).
-    expect(nodes[0].textStyle).toMatch(/^style_/);
-    // Inline node: text uses a `ts*` ID and its globalVars entry matches.
-    expect(nodes[1].text).toBe("{ts1}ab{/ts1}");
-    expect(globalVars.styles["ts1"]).toEqual({ fontSize: 24 });
-    // The two IDs do NOT collide.
-    expect(nodes[0].textStyle).not.toBe("ts1");
+    const baseRef = nodes[0].textStyle as string;
+    const [, runRef] = asTuple((nodes[1].text as TextRun[])[0]);
+    expect(baseRef).toBe(runRef);
+    expect(styles[baseRef]).toEqual({ fontSize: 24 });
   });
 });
 
@@ -537,7 +571,7 @@ describe("buildFormattedText — list formatting", () => {
   });
 
   it("detects boldWeight across all lines of a list", async () => {
-    const { nodes, globalVars } = await extract([
+    const { nodes } = await extract([
       makeText({
         // "a" "\n" "big" — "big" is bold 800.
         characters: "a\nbig",
@@ -547,10 +581,10 @@ describe("buildFormattedText — list formatting", () => {
         lineIndentations: [0, 0],
       }),
     ]);
+    // The bold run matches the canonical boldWeight, so markdown covers it —
+    // no run tuple, the whole text stays one string.
     expect(nodes[0].text).toBe("- a\\n- **big**");
     expect(nodes[0].boldWeight).toBe(800);
-    // The bold run matches the canonical boldWeight, so no ts ref is needed.
-    expect(Object.keys(globalVars.styles).some((k) => k.startsWith("ts"))).toBe(false);
   });
 });
 
@@ -559,7 +593,7 @@ describe("extractTextStyle — line height", () => {
     // Real Figma shape: auto line height still reports a `lineHeightPx` (the
     // computed intrinsic value for the current font). Before the fix this
     // leaked out as an em string like "1.2102272851126534em".
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "auto",
         style: {
@@ -573,12 +607,12 @@ describe("extractTextStyle — line height", () => {
       }),
     ]);
     const styleRef = nodes[0].textStyle as string;
-    const style = globalVars.styles[styleRef] as SimplifiedTextStyle;
+    const style = styles[styleRef] as SimplifiedTextStyle;
     expect(style.lineHeight).toBeUndefined();
   });
 
   it("emits explicit pixel line heights as px, rounded", async () => {
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "explicit",
         style: {
@@ -591,12 +625,12 @@ describe("extractTextStyle — line height", () => {
       }),
     ]);
     const styleRef = nodes[0].textStyle as string;
-    const style = globalVars.styles[styleRef] as SimplifiedTextStyle;
+    const style = styles[styleRef] as SimplifiedTextStyle;
     expect(style.lineHeight).toBe("16.94px");
   });
 
   it("emits font-size-relative line heights as em (one canonical relative form)", async () => {
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "pct",
         style: {
@@ -610,12 +644,12 @@ describe("extractTextStyle — line height", () => {
       }),
     ]);
     const styleRef = nodes[0].textStyle as string;
-    const style = globalVars.styles[styleRef] as SimplifiedTextStyle;
+    const style = styles[styleRef] as SimplifiedTextStyle;
     expect(style.lineHeight).toBe("1.5em");
   });
 
   it("emits letterSpacing as em so it pastes straight into CSS", async () => {
-    const { nodes, globalVars } = await extract([
+    const { nodes, styles } = await extract([
       makeText({
         characters: "tracking",
         style: {
@@ -627,14 +661,14 @@ describe("extractTextStyle — line height", () => {
       }),
     ]);
     const styleRef = nodes[0].textStyle as string;
-    const style = globalVars.styles[styleRef] as SimplifiedTextStyle;
+    const style = styles[styleRef] as SimplifiedTextStyle;
     expect(style.letterSpacing).toBe("-0.02em");
   });
 });
 
 describe("extractTextStyle — broadened base style capture", () => {
-  it("includes italic / textDecoration / hyperlink on a fully-styled text node", async () => {
-    const { nodes, globalVars } = await extract([
+  it("includes fontStyle / textDecoration / hyperlink on a fully-styled text node", async () => {
+    const { nodes, styles } = await extract([
       makeText({
         characters: "fully styled",
         style: {
@@ -648,9 +682,9 @@ describe("extractTextStyle — broadened base style capture", () => {
       }),
     ]);
     const styleRef = nodes[0].textStyle as string;
-    const style = globalVars.styles[styleRef] as SimplifiedTextStyle;
-    expect(style.italic).toBe(true);
-    expect(style.textDecoration).toBe("UNDERLINE");
+    const style = styles[styleRef] as SimplifiedTextStyle;
+    expect(style.fontStyle).toBe("italic");
+    expect(style.textDecoration).toBe("underline");
     expect(style.hyperlink).toEqual({ type: "URL", url: "https://framelink.ai" });
   });
 });

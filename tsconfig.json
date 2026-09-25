@@ -1,9 +1,20 @@
 {
   "compilerOptions": {
     "baseUrl": "./",
-    "rootDir": "src",
+    // Spans the workspace root because the paths below pull member source into the program.
+    // Nothing emits through tsc, so this only has to be wide enough to cover it.
+    "rootDir": ".",
     "paths": {
-      "~/*": ["./src/*"]
+      "~/*": ["./src/*"],
+      // Resolve the bundled members here, NOT through their node_modules symlinks: TS marks
+      // anything reached that way "from an external library" and silently won't emit declarations
+      // for it, so `tsup --dts` dies on the raw .ts. workspace-paths-mirror-exports.test.ts fails
+      // if an export subpath lands without a mapping. (vitest still resolves via the symlinks.)
+      "@framelink/core": ["./core/src/index.ts"],
+      "@framelink/core/snapshot": ["./core/src/snapshot.ts"],
+      "@framelink/core/internal": ["./core/src/internal.ts"],
+      "@framelink/plugin/schema": ["./plugin/src/preamble/schema.ts"],
+      "@framelink/plugin/node-to-snapshot": ["./plugin/src/preamble/node-to-snapshot.ts"]
     },
 
     "target": "ES2022",

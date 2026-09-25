@@ -1,0 +1,359 @@
+/*!
+ * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
+ * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
+ */
+// The mutation lock (plan invariant 4): mutating verbs serialize within a run — preparation
+// included, so a queued verb's prepare and gate read the canvas AFTER the running verb's writes —
+// a failed verb doesn't poison later ones, a cancelled run is refused at the lock before the next
+// verb's first canvas write (and again after preparation's awaits, before the gate), a gate
+// refusal leaves the undo stack exactly as a prepare refusal does, and the invariant-2 undo
+// scaffold emits the exact call SEQUENCE the live contract needs (the mock records
+// commitUndo/triggerUndo calls; their semantics are the live probe's to ground). The host normally
+// passes its FlcmHost as the eval-wrapper parameter __flcmHost; these tests run in global scope, so
+// they install it on globalThis instead (same free-identifier resolution — the pattern the harness
+// uses too).
+import { test, afterEach, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { createFigmaMock } from "../../harness/figma-mock.mjs";
+import { enterMutatingVerb, committedVerbCount, mutationQueueIdle } from "./mutation-lock.js";
+import { image } from "./flcm.js";
+import { render } from "./render.js";
+
+let figma = createFigmaMock();
+
+beforeEach(() => {
+  figma = createFigmaMock();
+});
+
+// One shared slot so a test can install both capabilities without the second clobbering the first,
+// seeded COMPLETE: FlcmHost has no optional members, so the preamble is entitled to call either
+// method on any host that exists. The seeds are the do-nothing answers — no images, never cancelled —
+// and each helper below overrides only the one its tests exercise.
+const hostSlot = (): Record<string, unknown> => {
+  const g = globalThis as Record<string, unknown>;
+  if (!g.__flcmHost) {
+    g.__flcmHost = { registerRead() {}, callServer: async () => ({}), isRunCancelled: () => false, isRunFinished: () => false };
+  }
+  return g.__flcmHost as Record<string, unknown>;
+};
+
+const installCancelFlag = (check: () => boolean): void => {
+  hostSlot().isRunCancelled = check;
+};
+
+afterEach(() => {
+  delete (globalThis as Record<string, unknown>).__flcmHost;
+});
+
+const installImageChannel = (respond: () => Promise<Record<string, string>>): void => {
+  hostSlot().callServer = respond;
+};
+
+const installRunFinished = (finished: () => boolean): void => {
+  hostSlot().isRunFinished = finished;
+};
+
+const noPrep = async (): Promise<void> => undefined;
+// The pass-through gate: these tests pin the scaffold, and a gate that decides nothing is the
+// shape every non-document verb has.
+const noGate = (): void => undefined;
+
+test("verbs serialize WHOLE: a queued verb's preparation never starts before the running one finishes", async () => {
+  const events: string[] = [];
+  const slow = enterMutatingVerb(
+    "render",
+    async () => {
+      events.push("a:prepare");
+      await new Promise((r) => setTimeout(r, 20));
+    },
+    () => {
+      events.push("a:gate");
+    },
+    () => {
+      events.push("a:apply");
+    },
+  );
+  const queued = enterMutatingVerb(
+    "render",
+    async () => {
+      events.push("b:prepare");
+    },
+    () => {
+      events.push("b:gate");
+    },
+    () => {
+      events.push("b:apply");
+    },
+  );
+  await Promise.all([slow, queued]);
+  // b:prepare after a:apply is the serialization guarantee: a queued verb's prepare resolves its
+  // targets and loads its resources against the canvas as the running verb leaves it.
+  assert.deepEqual(events, ["a:prepare", "a:gate", "a:apply", "b:prepare", "b:gate", "b:apply"]);
+});
+
+test("a sibling of a rejected verb is still outstanding until the queue drains", async () => {
+  const landed: string[] = [];
+  let caught: string | null = null;
+  try {
+    await Promise.all([
+      enterMutatingVerb("edit", async () => { throw new Error("Input must be a valid number"); }, noGate, () => {}),
+      // Its slot was reserved synchronously, but its prepare suspends the way a real render's font
+      // and image loads do — so it cannot possibly have landed when the batch rejects.
+      enterMutatingVerb(
+        "render",
+        async () => { await new Promise((r) => setTimeout(r, 5)); },
+        noGate,
+        () => { landed.push("survivor"); },
+      ),
+    ]);
+  } catch (err) {
+    caught = (err as Error).message;
+  }
+  // The reply used to go out at exactly this point, over a canvas still about to change.
+  assert.match(caught!, /valid number/);
+  assert.deepEqual(landed, []);
+  assert.equal(await mutationQueueIdle(), 1);
+  assert.deepEqual(landed, ["survivor"]);
+  // Idle on an empty queue is immediate and counts nothing.
+  assert.equal(await mutationQueueIdle(), 0);
+});
+
+test("a runtime whose run has already replied refuses to write, and says so as a finished run", async () => {
+  installRunFinished(() => true);
+  let ran = false;
+  await assert.rejects(
+    enterMutatingVerb("render", async () => { ran = true; }, noGate, () => { ran = true; }),
+    /already finished and replied/,
+  );
+  assert.equal(ran, false);
+  assert.deepEqual(figma.undoLog, []);
+});
+
+test("gate and apply are synchronous BY TYPE: an async one is a compile error, not a runtime surprise", () => {
+  // Never invoked — this pins the SyncOnly<T> teeth via tsc (pnpm validate type-checks tests):
+  // an async apply would return at its first await, letting the success commit run mid-writes;
+  // an async gate would let the seal land on a decision not yet made.
+  const rejectedByCompiler = () =>
+    // @ts-expect-error — T infers to Promise<number>, which SyncOnly resolves to never
+    enterMutatingVerb("edit", noPrep, noGate, async () => 42);
+  const gateRejectedByCompiler = () =>
+    // @ts-expect-error — G infers to Promise<number>, which SyncOnly resolves to never
+    enterMutatingVerb(
+      "edit",
+      noPrep,
+      async () => 42,
+      () => 1,
+    );
+  void rejectedByCompiler;
+  void gateRejectedByCompiler;
+});
+
+test("a successful verb is one sealed step: entry seal, then success commit — no trigger", async () => {
+  const before = committedVerbCount();
+  assert.equal(await enterMutatingVerb("edit", noPrep, noGate, () => 42), 42);
+  assert.deepEqual(figma.undoLog, ["commit", "commit"]);
+  assert.equal(committedVerbCount(), before + 1);
+});
+
+test("every sealed step carries the stamp write, and a stamp that fails to write never triggers a rollback", async () => {
+  const stamp = (): string => figma.root.getPluginData("flcm/undo-step");
+  const first = stamp();
+  await enterMutatingVerb("edit", noPrep, noGate, () => 1);
+  const second = stamp();
+  assert.notEqual(second, first);
+  await enterMutatingVerb("edit", noPrep, noGate, () => 2);
+  assert.notEqual(stamp(), second);
+  // A stamp failure means the step is EMPTY of this verb's writes — a triggerUndo would pop the
+  // previous verb's step, the one thing the stamp exists to prevent.
+  const setPluginData = figma.root.setPluginData;
+  figma.root.setPluginData = () => {
+    throw new Error("root refused");
+  };
+  figma.undoLog.length = 0;
+  await assert.rejects(
+    enterMutatingVerb("edit", noPrep, noGate, () => {
+      throw new Error("apply must never run");
+    }),
+    /root refused/,
+  );
+  assert.deepEqual(figma.undoLog, ["commit"]);
+  figma.root.setPluginData = setPluginData;
+});
+
+test("a preparation reject leaves ZERO undo residue — no seal, no rollback, chain unpoisoned", async () => {
+  const before = committedVerbCount();
+  await assert.rejects(
+    enterMutatingVerb(
+      "edit",
+      async () => {
+        throw new Error("bad delta");
+      },
+      noGate,
+      () => {
+        throw new Error("apply must never run");
+      },
+    ),
+    /bad delta/,
+  );
+  assert.deepEqual(figma.undoLog, []);
+  assert.equal(committedVerbCount(), before);
+  assert.equal(await enterMutatingVerb("edit", noPrep, noGate, () => "next"), "next");
+});
+
+test("a GATE refusal is a prepare refusal's twin: zero undo calls, no stamp, apply never runs", async () => {
+  const before = committedVerbCount();
+  const stamp = figma.root.getPluginData("flcm/undo-step");
+  await assert.rejects(
+    enterMutatingVerb(
+      "edit",
+      noPrep,
+      () => {
+        throw new Error("the parent is free-form now");
+      },
+      () => {
+        throw new Error("apply must never run");
+      },
+    ),
+    /free-form now/,
+  );
+  // The gate runs BEFORE the seal: a refusal there must not mint a step, and must not stamp —
+  // a stamped-but-empty step would be exactly the residue the phase rule exists to prevent.
+  assert.deepEqual(figma.undoLog, []);
+  assert.equal(figma.root.getPluginData("flcm/undo-step"), stamp);
+  assert.equal(committedVerbCount(), before);
+  assert.equal(await enterMutatingVerb("edit", noPrep, noGate, () => "next"), "next");
+});
+
+test("a failed APPLY seals its partial writes and pops exactly that step (commit-then-undo)", async () => {
+  const before = committedVerbCount();
+  await assert.rejects(
+    enterMutatingVerb("edit", noPrep, noGate, () => {
+      throw new Error("boom");
+    }),
+    /boom/,
+  );
+  // Entry seal, failure seal, then the pop — never a bare trigger over uncommitted writes
+  // (triggerUndo reverts the last COMMITTED step; bare, it would eat the previous step too).
+  assert.deepEqual(figma.undoLog, ["commit", "commit", "trigger"]);
+  // A rolled-back verb never counts as committed — the pointer error reports only verbs that stand.
+  assert.equal(committedVerbCount(), before);
+  // And the chain isn't poisoned: the next verb runs.
+  assert.equal(await enterMutatingVerb("edit", noPrep, noGate, () => "next"), "next");
+});
+
+test("a cancelled run is refused at the lock, before preparation or any undo call", async () => {
+  installCancelFlag(() => true);
+  let ran = false;
+  await assert.rejects(
+    enterMutatingVerb(
+      "render",
+      async () => {
+        ran = true;
+      },
+      noGate,
+      () => {
+        ran = true;
+      },
+    ),
+    /cancelled by the server/,
+  );
+  assert.equal(ran, false);
+  // Refusal precedes the entry seal — a refused verb must not mint an empty undo step.
+  assert.deepEqual(figma.undoLog, []);
+});
+
+test("cancellation arriving DURING preparation refuses before the seal — no zombie apply", async () => {
+  let cancelled = false;
+  installCancelFlag(() => cancelled);
+  let applied = false;
+  await assert.rejects(
+    enterMutatingVerb(
+      "edit",
+      async () => {
+        // The font/image awaits are the run's long suspension points — this models a CANCEL
+        // landing exactly there.
+        await new Promise((r) => setTimeout(r, 5));
+        cancelled = true;
+      },
+      noGate,
+      () => {
+        applied = true;
+      },
+    ),
+    /cancelled by the server/,
+  );
+  assert.equal(applied, false);
+  assert.deepEqual(figma.undoLog, []);
+});
+
+test("cancellation arriving mid-apply lets it finish but refuses the queued next verb", async () => {
+  let cancelled = false;
+  installCancelFlag(() => cancelled);
+  // apply is synchronous by type (the sealed span cannot suspend), so "mid-apply" is a flag set
+  // inside it: the running verb completes and commits, the queued one is refused at its turn.
+  const first = enterMutatingVerb("render", noPrep, noGate, () => {
+    cancelled = true;
+    return "done";
+  });
+  const second = enterMutatingVerb("render", noPrep, noGate, () => "ran");
+  assert.equal(await first, "done");
+  await assert.rejects(second, /cancelled by the server/);
+});
+
+test("render enters the lock: a cancelled run creates no node", async () => {
+  installCancelFlag(() => true);
+  await assert.rejects(render({ type: "FRAME", width: 10, height: 10 }), /cancelled by the server/);
+  assert.equal(figma.currentPage.children.length, 0);
+});
+
+// The next three pin render's hand-rolled settle-both (prepare loads images and fonts
+// concurrently; no Promise.allSettled below the QuickJS lib floor): both loads get their
+// rejection handler BEFORE either is awaited, the EARLIEST failure is the one reported, and a
+// rejection reason of `undefined` still counts as failure — every path exits prepare, so the
+// canvas and the undo stack stay untouched.
+
+const treeWithFontsAndImage = () => ({
+  type: "FRAME",
+  layout: { mode: "column" },
+  children: [
+    { type: "TEXT", text: "hi" },
+    { type: "RECTANGLE", width: 10, height: 10, fill: image("https://cdn.example.com/a.jpg") },
+  ],
+});
+
+test("a font failure while images are still pending wins as the FIRST failure", async () => {
+  figma.listAvailableFontsAsync = () => Promise.reject(new Error("font index down"));
+  installImageChannel(
+    () => new Promise((_, reject) => setTimeout(() => reject(new Error("image late")), 20)),
+  );
+  // Reporting "image late" here would mean the font handler attached only after the image await
+  // settled — the shape that also leaves an early font rejection transiently unhandled.
+  await assert.rejects(render(treeWithFontsAndImage()), /font index down/);
+  assert.deepEqual(figma.undoLog, []);
+  assert.equal(figma.currentPage.children.length, 0);
+});
+
+test("an image failure while fonts are still pending rejects with zero undo residue", async () => {
+  figma.listAvailableFontsAsync = () => new Promise((resolve) => setTimeout(() => resolve([]), 20));
+  installImageChannel(() => Promise.reject(new Error("image blocked")));
+  await assert.rejects(render(treeWithFontsAndImage()), /image blocked/);
+  assert.deepEqual(figma.undoLog, []);
+  assert.equal(figma.currentPage.children.length, 0);
+});
+
+test("a resource load rejecting with `undefined` still fails prepare — never a sealed apply over missing bytes", async () => {
+  installImageChannel(() => Promise.reject(undefined));
+  await assert.rejects(
+    render({
+      type: "RECTANGLE",
+      width: 10,
+      height: 10,
+      fill: image("https://cdn.example.com/a.jpg"),
+    }),
+    (err: unknown) => err === undefined,
+  );
+  // A sentinel-based settle would read this as success and fail INSIDE the sealed apply span:
+  // undoLog would show commit/commit/trigger instead of staying empty.
+  assert.deepEqual(figma.undoLog, []);
+  assert.equal(figma.currentPage.children.length, 0);
+});

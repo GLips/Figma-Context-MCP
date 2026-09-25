@@ -1,0 +1,281 @@
+{
+  "name": "Component Variants",
+  "nodes": [
+    {
+      "id": "11:1",
+      "name": "Components Board",
+      "type": "FRAME",
+      "width": "contextual",
+      "height": "contextual",
+      "designedWidth": "600px",
+      "designedHeight": "400px",
+      "children": [
+        {
+          "id": "11:2",
+          "name": "Button",
+          "type": "COMPONENT_SET",
+          "width": 260,
+          "height": 60,
+          "left": 0,
+          "top": 0
+        },
+        {
+          "id": "11:7",
+          "name": "Primary Button",
+          "type": "INSTANCE",
+          "width": 120,
+          "height": 40,
+          "left": 300,
+          "top": 10,
+          "fill": "fill_93e41386",
+          "borderRadius": "6px",
+          "componentId": "11:5",
+          "componentProperties": {
+            "Left Icon": false
+          },
+          "overrides": {
+            "11:6": {
+              "text": "Save"
+            },
+            "11:15": {
+              "visible": false
+            }
+          },
+          "elided": {
+            "children": 1286
+          }
+        },
+        {
+          "id": "11:8",
+          "name": "Card",
+          "type": "COMPONENT",
+          "width": 200,
+          "height": 120,
+          "left": 0,
+          "top": 100,
+          "layout": "layout_5597a813"
+        },
+        {
+          "id": "11:12",
+          "name": "Card Instance",
+          "type": "INSTANCE",
+          "width": 200,
+          "height": 140,
+          "left": 300,
+          "top": 100,
+          "layout": "layout_5597a813",
+          "componentId": "11:8",
+          "componentProperties": {
+            "Icon": "11:5"
+          },
+          "overrides": {
+            "11:9": {
+              "fill": "fill_93e41386",
+              "componentId": "11:5"
+            },
+            "11:10": {
+              "height": 40,
+              "children": [
+                {
+                  "id": "11:20",
+                  "name": "Filled Line",
+                  "type": "TEXT",
+                  "text": "Hello world",
+                  "textStyle": "style_9f723b14",
+                  "fill": "fill_314185fc"
+                },
+                {
+                  "id": "11:21",
+                  "name": "Filled Line 2",
+                  "type": "TEXT",
+                  "text": "Second line",
+                  "textStyle": "style_9f723b14",
+                  "fill": "fill_314185fc"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "11:2": {
+      "type": "COMPONENT_SET",
+      "name": "Button",
+      "key": "k-button-set",
+      "propertyDefinitions": {
+        "Variant": {
+          "type": "variant",
+          "defaultValue": "Secondary",
+          "variantOptions": [
+            "Secondary",
+            "Primary"
+          ]
+        },
+        "Left Icon": {
+          "type": "boolean",
+          "defaultValue": true
+        }
+      },
+      "children": [
+        {
+          "id": "11:3",
+          "name": "Variant=Secondary",
+          "type": "COMPONENT",
+          "width": 120,
+          "height": 40,
+          "left": 10,
+          "top": 10,
+          "fill": "fill_1288b06a",
+          "borderRadius": "6px"
+        },
+        {
+          "id": "11:5",
+          "name": "Variant=Primary",
+          "type": "COMPONENT",
+          "width": 120,
+          "height": 40,
+          "left": 130,
+          "top": 10,
+          "fill": "fill_93e41386",
+          "borderRadius": "6px"
+        }
+      ]
+    },
+    "11:3": {
+      "type": "COMPONENT",
+      "name": "Variant=Secondary",
+      "key": "k-secondary",
+      "componentSetId": "11:2",
+      "children": [
+        {
+          "id": "11:14",
+          "name": "Icon",
+          "type": "RECTANGLE",
+          "width": 16,
+          "height": 16,
+          "left": 4,
+          "top": 12,
+          "fill": "fill_314185fc",
+          "componentPropertyReferences": {
+            "visible": "Left Icon"
+          }
+        },
+        {
+          "id": "11:4",
+          "name": "Label",
+          "type": "TEXT",
+          "width": 88,
+          "height": 20,
+          "left": 16,
+          "top": 10,
+          "text": "Button",
+          "textStyle": "style_9f723b14",
+          "fill": "fill_314185fc"
+        }
+      ]
+    },
+    "11:5": {
+      "type": "COMPONENT",
+      "name": "Variant=Primary",
+      "key": "k-primary",
+      "componentSetId": "11:2",
+      "children": [
+        {
+          "id": "11:15",
+          "name": "Icon",
+          "type": "RECTANGLE",
+          "width": 16,
+          "height": 16,
+          "left": 4,
+          "top": 12,
+          "fill": "fill_93230492",
+          "componentPropertyReferences": {
+            "visible": "Left Icon"
+          }
+        },
+        {
+          "id": "11:6",
+          "name": "Label",
+          "type": "TEXT",
+          "width": 88,
+          "height": 20,
+          "left": 16,
+          "top": 10,
+          "text": "Button",
+          "textStyle": "style_9f723b14",
+          "fill": "fill_93230492"
+        }
+      ]
+    },
+    "11:8": {
+      "type": "COMPONENT",
+      "name": "Card",
+      "key": "k-card",
+      "propertyDefinitions": {
+        "Icon": {
+          "type": "instance_swap",
+          "defaultValue": "11:3"
+        },
+        "Content": {
+          "type": "slot"
+        }
+      },
+      "children": [
+        {
+          "id": "11:9",
+          "name": "Icon",
+          "type": "INSTANCE",
+          "width": 120,
+          "height": 40,
+          "fill": "fill_1288b06a",
+          "componentId": "11:3",
+          "componentPropertyReferences": {
+            "componentId": "Icon"
+          }
+        },
+        {
+          "id": "11:10",
+          "name": "Content",
+          "type": "SLOT",
+          "width": 200,
+          "height": 20,
+          "layout": {
+            "mode": "column"
+          },
+          "componentPropertyReferences": {
+            "slot": "Content"
+          },
+          "children": [
+            {
+              "id": "11:11",
+              "name": "Placeholder",
+              "type": "TEXT",
+              "text": "Slot content",
+              "textStyle": "style_9f723b14",
+              "fill": "#808080"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "styles": {
+    "fill_1288b06a": "#E6E6E6",
+    "fill_314185fc": "#000000",
+    "style_9f723b14": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 14,
+      "lineHeight": "20px"
+    },
+    "fill_93e41386": "#3366FF",
+    "fill_93230492": "#FFFFFF",
+    "layout_5597a813": {
+      "mode": "column",
+      "gap": "8px"
+    }
+  },
+  "templates": {}
+}

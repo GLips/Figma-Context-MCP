@@ -1,0 +1,25 @@
+{
+  "name": "@framelink/plugin",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dogfood": "node harness/dogfood.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "exports": {
+    "./schema": "./src/preamble/schema.ts",
+    "./node-to-snapshot": "./src/preamble/node-to-snapshot.ts"
+  },
+  "dependencies": {
+    "@framelink/core": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.138.0",
+    "esbuild": "^0.28.1",
+    "typescript": "^6.0.3"
+  }
+}

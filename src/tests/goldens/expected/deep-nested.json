@@ -1,0 +1,81 @@
+{
+  "name": "Deep Nested",
+  "nodes": [
+    {
+      "id": "8:1",
+      "name": "Chip Row",
+      "type": "FRAME",
+      "width": "contextual",
+      "height": "contextual",
+      "designedWidth": "220px",
+      "designedHeight": "28px",
+      "layout": {
+        "mode": "row",
+        "gap": "8px"
+      },
+      "children": [
+        {
+          "id": "8:2",
+          "name": "Chip",
+          "template": "EL-4530f333",
+          "children": [
+            {
+              "id": "8:2:t",
+              "name": "Tag",
+              "template": "EL-18f1c885"
+            }
+          ]
+        },
+        {
+          "id": "8:3",
+          "name": "Chip",
+          "template": "EL-4530f333",
+          "children": [
+            {
+              "id": "8:3:t",
+              "name": "Tag",
+              "template": "EL-18f1c885"
+            }
+          ]
+        },
+        {
+          "id": "8:4",
+          "name": "Chip",
+          "template": "EL-4530f333",
+          "children": [
+            {
+              "id": "8:4:t",
+              "name": "Tag",
+              "template": "EL-18f1c885"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "components": {},
+  "styles": {},
+  "templates": {
+    "EL-4530f333": {
+      "type": "FRAME",
+      "width": 60,
+      "height": 28,
+      "fill": "#E6E6E6",
+      "borderRadius": "14px"
+    },
+    "EL-18f1c885": {
+      "type": "TEXT",
+      "width": 44,
+      "height": 16,
+      "left": 8,
+      "top": 6,
+      "text": "Tag",
+      "textStyle": {
+        "fontFamily": "Inter",
+        "fontWeight": 500,
+        "fontSize": 12
+      },
+      "fill": "#333333"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import type { GetFileResponse, GetFileNodesResponse, Node } from "@figma/rest-api-spec";
-import type { SimplifiedDesign, SimplifiedNode } from "~/extractors/types.js";
-import type { SimplifiedFill } from "~/transformers/style.js";
+import type { SimplifiedDesign, SimplifiedNode } from "@framelink/core";
+import type { SimplifiedFill } from "@framelink/core";
 
 export type GetFigmaDataMetrics = {
   rawSizeKb: number;
@@ -32,7 +32,7 @@ export type GetFigmaDataMetrics = {
   /** Simplified nodes with `type === "TEXT"`. */
   textNodeCount: number;
   /**
-   * Simplified nodes whose fills or strokes reference a globalVars style
+   * Simplified nodes whose fills or strokes reference a hoisted style
    * containing at least one image-backed fill (IMAGE or PATTERN).
    */
   imageNodeCount: number;
@@ -49,12 +49,12 @@ export type GetFigmaDataMetrics = {
 };
 
 /**
- * Collect globalVars style keys whose value contains at least one image-backed
- * fill (IMAGE or PATTERN). Covers both plain fill arrays and stroke objects
- * whose `colors` array holds fills. Used to classify simplified nodes as
- * "image nodes" via their `fills`/`strokes` key references.
+ * Whether a paint slot's value (one paint, or a stack) holds at least one
+ * image-backed paint (IMAGE or PATTERN). Used to classify simplified nodes as
+ * "image nodes" via their `fill`/`stroke` values or style-table references.
  */
-function hasImageFill(fills: SimplifiedFill[]): boolean {
+function hasImageFill(value: SimplifiedFill | SimplifiedFill[]): boolean {
+  const fills = Array.isArray(value) ? value : [value];
   return fills.some(
     (fill) =>
       typeof fill === "object" &&
@@ -66,7 +66,7 @@ function hasImageFill(fills: SimplifiedFill[]): boolean {
 function collectImageStyleKeys(design: SimplifiedDesign): Set<string> {
   const keys = new Set<string>();
 
-  for (const [key, value] of Object.entries(design.globalVars.styles)) {
+  for (const [key, value] of Object.entries(design.styles)) {
     if (Array.isArray(value)) {
       if (hasImageFill(value)) keys.add(key);
     } else if (
@@ -104,21 +104,22 @@ export function measureSimplifiedDesign(design: SimplifiedDesign): {
   let imageNodeCount = 0;
   let componentPropertyCount = 0;
 
-  // A template reference keeps no body of its own — type, fills, and strokes
+  // A template reference keeps no body of its own — type, fill, and stroke
   // live in the shared element. Resolve through it so metrics stay accurate
-  // whether or not a node was deduplicated.
-  const isImageStyle = (value: SimplifiedNode["fills"]): boolean =>
+  // whether or not a node was deduplicated. A string is a ref only if the
+  // styles table knows it; otherwise it is an inline color, never an image.
+  const isImageStyle = (value: SimplifiedNode["fill"]): boolean =>
     typeof value === "string"
       ? imageStyleKeys.has(value)
-      : Array.isArray(value) && hasImageFill(value);
+      : value !== undefined && hasImageFill(value);
 
   const walk = (node: SimplifiedNode, depth: number): void => {
     simplifiedNodeCount++;
     if (depth > maxDepth) maxDepth = depth;
-    const body = node.template ? design.elements[node.template] : node;
+    const body = node.template ? design.templates[node.template] : node;
     if (body?.type === "INSTANCE") instanceCount++;
     if (body?.type === "TEXT") textNodeCount++;
-    if (isImageStyle(body?.fills) || isImageStyle(body?.strokes)) {
+    if (isImageStyle(body?.fill) || isImageStyle(body?.stroke)) {
       imageNodeCount++;
     }
     // Read through `body`: a deduplicated instance keeps only id/name/template,
@@ -139,8 +140,7 @@ export function measureSimplifiedDesign(design: SimplifiedDesign): {
     textNodeCount,
     imageNodeCount,
     componentPropertyCount,
-    componentCount:
-      Object.keys(design.components).length + Object.keys(design.componentSets).length,
+    componentCount: Object.keys(design.components).length,
   };
 }
 

@@ -1,0 +1,69 @@
+// Types
+export type {
+  NodeCounter,
+  NodeDelta,
+  SimplifiedComponentEntry,
+  SimplifiedDesign,
+  SimplifiedNode,
+  WarningRecord,
+  StyleRefPrefix,
+  StyleTable,
+  TraversalOptions,
+  WalkScheduler,
+  StyleValue,
+  TemplateBody,
+} from "./types.js";
+// Canonical layout vocabulary — the flattened per-axis sizing union and the
+// container-config shape. Re-exported here so consumers (the plugin's slim
+// read projection) source them from the core barrel, not a deep path.
+export type { SimplifiedDimension, SimplifiedLayout } from "./transformers/layout.js";
+// Beyond-CSS effect object forms — re-exported so the plugin sources them from the barrel for the
+// read↔create symmetry guard (see plugin effects.test.ts).
+export type {
+  SimplifiedGlass,
+  SimplifiedNoise,
+  SimplifiedTexture,
+  SimplifiedProgressiveBlur,
+} from "./transformers/effects.js";
+
+// The rounding every emitted number passes through. Exported from the barrel so the plugin's write side
+// (render's handle geometry) rounds identically to the read side — one numeric currency at the agent edge.
+export { pixelRound } from "./utils.js";
+
+// Figma's "container parent" exception, exported from the barrel for the same reason:
+// the plugin adapter and the REST adapter must agree on which node types their children's
+// coordinates skip, or the two producers place every group child differently.
+export { isCoordinateTransparentType } from "./utils.js";
+
+// Both producers place children of a rotated container with this; forking it puts every child
+// of a tilted group in a different spot on each side.
+export { rotateIntoParentFrame } from "./utils.js";
+
+// Box arithmetic, shared by both directions: read asks whether a grid's children overlap, write asks how
+// much of a render root landed on its page neighbours. One implementation, so the two agree on the edge
+// case that matters — boxes that merely touch are not overlapping.
+export { rectIntersectionArea, rectsOverlap, anyRectsOverlap } from "./rect.js";
+
+// Figma's per-axis sizing flag → the canonical fill/hug/fixed word. Exported for the plugin's write side,
+// which reports a rendered node's sizing intent (bridge.intentOf) off the live node: resolveAxisDimension
+// takes the fill/hug word straight from this mapper, so sourcing it here rather than re-deriving it is what
+// makes render's `intent` and find's `width`/`height` the same answer by construction.
+export { convertSizing } from "./transformers/layout/common.js";
+
+// Full runtime reads; project owns the wire representation.
+export { simplify } from "./simplify.js";
+export type { SimplifyOptions, SimplifyResult } from "./simplify.js";
+
+// The REST adapter hashes text styles with this; two producers stringifying differently would
+// emit different style refs for identical styling.
+export { stableStringify } from "./utils.js";
+
+export type { SimplifiedFill } from "./transformers/style.js";
+
+// Deliberately absent: `walkNodes`, `createRefStyleTable`, `STYLE_REF_FIELDS` — see internal.ts.
+
+export { project, projectReadNode, isElision } from "./project.js";
+export type { ProjectOptions } from "./project.js";
+export type { Elision } from "./types.js";
+
+export { projectNames } from "./project-names.js";

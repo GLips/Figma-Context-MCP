@@ -1,0 +1,43 @@
+{
+  "name": "Named Styles",
+  "nodes": [
+    {
+      "id": "7:1",
+      "name": "Heading A",
+      "type": "TEXT",
+      "text": "Alpha",
+      "textStyle": "Heading / Large",
+      "fill": "fill_314185fc"
+    },
+    {
+      "id": "7:2",
+      "name": "Heading B",
+      "type": "TEXT",
+      "text": "Beta",
+      "textStyle": "Heading / Large (161:300)",
+      "fill": "fill_314185fc"
+    },
+    {
+      "id": "7:3",
+      "name": "Swatch",
+      "type": "RECTANGLE",
+      "fill": "Brand / Orange"
+    }
+  ],
+  "components": {},
+  "styles": {
+    "Heading / Large": {
+      "fontFamily": "Inter",
+      "fontWeight": 400,
+      "fontSize": 12
+    },
+    "fill_314185fc": "#000000",
+    "Heading / Large (161:300)": {
+      "fontFamily": "Inter",
+      "fontWeight": 600,
+      "fontSize": 14
+    },
+    "Brand / Orange": "#FF8000"
+  },
+  "templates": {}
+}

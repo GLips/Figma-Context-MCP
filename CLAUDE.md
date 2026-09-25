@@ -1,179 +1,50 @@
 # Framelink MCP for Figma
 
-Framelink MCP for Figma is a Model Context Protocol (MCP) server that gives AI coding tools (Cursor, etc.) access to Figma design data. It fetches Figma files/nodes via the Figma API, simplifies the response to include only relevant layout and styling information, and serves it to AI clients.
+## Overview
 
-## Build & Development Commands
+An MCP server (`figma-developer-mcp` on npm) that gives AI coding tools access to Figma designs. It has two halves:
 
-```bash
-pnpm install          # Install dependencies
-pnpm build            # Build with tsup (outputs to dist/)
-pnpm dev              # Development mode with watch + auto-restart (HTTP)
-pnpm dev:cli          # Development mode (stdio)
-pnpm test             # Run Vitest tests
-pnpm type-check       # TypeScript type checking only
-pnpm lint             # ESLint
-pnpm format           # Prettier formatting
-pnpm inspect          # Run MCP inspector for debugging
-```
+- **Read** — fetches files/nodes from the Figma REST API and simplifies them into a compact, LLM-shaped view of layout, styling, and component data.
+- **Write ("code mode")** — an agent authors `flcm` code that a companion Figma plugin executes against the live document, over a local WebSocket relay.
 
-### Running the Server
+It runs as a long-lived local process on user machines holding a user's Figma token, so treat auth handling, the WS relay, and anything touching the filesystem as a real trust boundary.
 
-```bash
-pnpm start            # HTTP mode (default port 3333)
-pnpm start:cli        # stdio mode for MCP clients
-```
+## Commands
 
-### Running a Single Test
+`pnpm validate` is the single CI gate: tests, formatting, linting, etc.
 
-```bash
-pnpm test -- path/to/test.ts
-pnpm test -- --testNamePattern="pattern"
-```
-
-### Releasing
-
-Releases are automated via [release-please](https://github.com/googleapis/release-please). On merge to `main`, release-please reads conventional commit prefixes (`fix:`, `feat:`, `feat!:`) and maintains a release PR. Merging the release PR publishes to npm via OIDC trusted publishing.
-
-### PR Title Convention
-
-PRs are squash-merged, so the PR title becomes the commit message that release-please parses. Always use [Conventional Commit](https://www.conventionalcommits.org/) prefixes in PR titles.
+`pnpm run` for full list of commands.
 
 ## Architecture
 
-### Entry Points
+A pnpm workspace with two private members, both bundled into `dist` by the root build and never published on their own:
 
-- `src/bin.ts` — CLI entry point, calls `startServer()`
-- `src/server.ts` — Server initialization, handles stdio vs HTTP mode selection
-- `src/mcp-server.ts` — Library re-exports for external consumers (`createServer`, `startServer`, etc.)
-- `src/index.ts` — Library exports (extractors, types)
+- `core/` (`@framelink/core`) — the shared read transform. Depends on nothing; both producers depend on it.
+- `plugin/` (`@framelink/plugin`) — the Figma plugin, and the `flcm` schema the root reads for docs.
 
-### Transport Modes
+The root package is the shipped product. The arrows only point one way — `plugin → core`, `root → core`, `root → plugin` — so no member reaches back into another's source. Two things enforce that: each member declares its dependency in its own `package.json`, and `core` declares none at all.
 
-The server supports two transports (configured in `src/server.ts`):
+### Read path
 
-- **stdio** — For direct MCP client integration (activated with `--stdio` flag or `NODE_ENV=cli`)
-- **StreamableHTTP** — Stateless HTTP transport at `/mcp` (also served at `/sse` for backward compatibility with existing client configs)
+`src/services/figma.ts` (REST client, PAT or OAuth) → `src/adapters/rest/` (wire format → plan-neutral `NodeSnapshot`) → `@framelink/core` (snapshot → simplified output). The tools live in `src/mcp/tools/`: `get_figma_data`, `download_figma_images`.
 
-### Core Data Flow
+### Write path ("code mode")
 
-1. **MCP Tools** (`src/mcp/tools/`) — Define tool schemas and handlers
+`plugin/src/preamble/schema.ts` is the single source of the `flcm` authoring surface — types, validation, and generated docs all derive from it. The preamble itself ships from the **server**, sent with every `EXECUTE_CODE` (ADR-0010), so a DSL change needs no plugin re-import; the only thing the plugin hands it is `FlcmHost` (`plugin/src/preamble/host.ts`), and changing THAT does need one. `src/commercial/plugin-bridge/` is the WS relay to the plugin (port block, approval gate, version-skew policy, trusted image fetch), and `src/commercial/tools/code-mode-tools.ts` registers `figma_execute_code`, `get_flcm_reference`, `get_screenshot`. Write-path tests live in `src/commercial/tests/`.
 
-   - `get_figma_data` — Fetches and simplifies Figma design data
-   - `download_figma_images` — Downloads images from Figma
+The relay starts with the server in both transports, but the code-mode tools are **dynamically advertised**: hidden from `tools/list` until a plugin connects, then latched on for the process lifetime. `--code-mode` forces them always-on.
 
-2. **Figma Service** (`src/services/figma.ts`) — API client for Figma REST API
+## Rules of the road
 
-   - Handles auth (Personal Access Token or OAuth)
-   - Methods: `getRawFile()`, `getRawNode()`, `downloadImages()`
+- **Every output field costs context budget.** Omit values an LLM can infer — emit only deviations from the default. (`strokeAlign: INSIDE` matches the CSS `border` an LLM already writes, so it's dropped; only `OUTSIDE`/`CENTER` are emitted.)
+- **`@framelink/core` must stay Figma-type-free.** It consumes `NodeSnapshot`, never REST or plugin types — that's what lets both the REST adapter and the plugin feed it. Gated by `core/tests/figma-free.test.ts`; a core change that shifts output fails both the goldens and the REST↔plugin parity snapshots.
+- **Generated files are never hand-edited.** `plugin/docs/authoring/flcm.md` and `src/commercial/tools/flcm-docs/examples-code.generated.ts` come from the schema via `scripts/gen-flcm-doc.ts`. Change the schema, run `pnpm docs:gen`; `docs:check` fails the build on drift.
+- **The plugin preamble must stay zod-free.** It runs in QuickJS; `buildSandboxPreamble()` fails the build if zod appears anywhere in the preamble's input graph. Validation there is hand-rolled on purpose.
+- **zod 4 is the root dependency.** The flcm surface uses the v4 API from `"zod"`; the older read-tool schemas still import `"zod/v3"`. Migrate those deliberately, not as a drive-by.
+- **Config lives in `src/config.ts`** — one exception: `FRAMELINK_STATE_DIR` is read directly by `plugin-bridge/approval-store.ts`, where the approved session token is persisted so a single Allow survives a restart.
+- **Write-path code goes in a commercial root, with the header.** The write path is commercial-licensed (LICENSING.md): new write-path code lives under `src/commercial/` or `plugin/` (or is added to `COMMERCIAL_PATHS`) and opens with the `LicenseRef-Framelink-Commercial` SPDX header. `pnpm check:license-headers` fails on a missing header or a header outside those roots; `--write` adds missing ones.
+- **`~/` is a path alias for `src/`** (tsconfig + vitest).
 
-3. **Extractor System** (`src/extractors/`) — Transforms raw Figma API responses
+## Scope
 
-   - `design-extractor.ts` — Entry point, parses API response and calls extractors
-   - `node-walker.ts` — Recursive traversal applying extractors to each node
-   - `built-in.ts` — Built-in extractors: `layoutExtractor`, `textExtractor`, `visualsExtractor`, `componentExtractor`
-   - Extractors are composable; `allExtractors` combines all built-ins
-
-4. **Transformers** (`src/transformers/`) — Convert specific Figma properties
-   - `layout.ts` — Layout/positioning transforms
-   - `style.ts` — Visual styling (fills, strokes)
-   - `effects.ts` — Effects (shadows, blurs)
-   - `text.ts` — Text content and styling
-   - `component.ts` — Component metadata
-
-### Configuration
-
-`src/config.ts` handles CLI args and environment variables:
-
-- `FIGMA_API_KEY` or `--figma-api-key` — Personal Access Token
-- `FIGMA_OAUTH_TOKEN` or `--figma-oauth-token` — OAuth Bearer token
-- `PORT` or `--port` — HTTP server port (default: 3333)
-- `OUTPUT_FORMAT` or `--format` — Output format: `tree` (default), `yaml`, or `json`
-- `--json` — Back-compat alias for `--format=json`
-- `--skip-image-downloads` — Disable image download tool
-
-### Path Alias
-
-The codebase uses `~/` as an alias for `src/` (configured in tsconfig.json and vitest.config.ts).
-
-## Philosophy
-
-From CONTRIBUTING.md — important context for development:
-
-1. **Unix Philosophy** — Tools should have one job and few arguments. Keep tools simple to avoid confusing LLMs.
-2. **Focused Scope** — The server only handles "ingesting designs for AI consumption." Out of scope: image manipulation, CMS syncing, code generation, third-party integrations.
-3. **Project-level Config** — Options unlikely to change between requests should be CLI arguments, not tool parameters.
-
-## Token Efficiency
-
-The simplified output is consumed by LLMs, so every field costs context budget. Keep it lean:
-
-- Omit default values where LLMs can reliably infer the expectation without explicit data — emit only deviations. (e.g. `strokeAlign: INSIDE` matches the default CSS `border` an LLM already produces, so it is dropped; only `OUTSIDE`/`CENTER` are emitted.)
-
-## Quality
-
-This codebase will outlive you. Every shortcut becomes someone else's burden. Every hack compounds into technical debt that slows the whole team down.
-
-For each proposed change, examine the existing system and redesign it into the most elegant solution that would have emerged if the change had been a foundational assumption from the start.
-
-You are not just writing code. You are shaping the future of this project. The patterns you establish will be copied. The corners you cut will be cut again.
-
-Fight entropy. Leave the codebase better than you found it.
-
-## Comment Policy
-
-### Unacceptable Comments
-
-- Comments that repeat what code does
-- Commented-out code (delete it)
-- Obvious comments ("increment counter")
-- Comments instead of good naming
-
-### Great Comments
-
-- **Why this exists** — what problem does this solve, why is it valuable
-- **Why it works this way** — important design decisions and their rationale
-- **Why NOT** — approaches you considered and rejected, to prevent re-attempting failed ideas
-- **Warnings** — non-obvious gotchas, ordering dependencies, "this must happen before X"
-- **Domain bridges** — when code implements complex domain logic (finance calculations, protocol specs, algorithms) that can't fully express the underlying concept
-- **Looks wrong** — when code appears unused, redundant, or incorrect but exists for a non-obvious reason (e.g., interface contracts for test implementations, load-bearing side effects)
-- **Negative space** — when code deliberately doesn't handle something and that absence is intentional (e.g., "Does not retry—caller handles backoff" prevents someone from "helpfully" adding retry logic that breaks upstream assumptions)
-
-## Testing Philosophy
-
-Write tests. Not too many. Mostly integration.
-
-- Every test has a cost: maintenance, false positives, slower CI. Tests must earn their place.
-- Most features need 2-5 tests. Some need zero.
-- Zero tests is valid for: simple CRUD, styling, config changes, framework-convention code, etc.
-- Design for testability using "functional core, imperative shell": keep pure business logic separate from code that does IO.
-
-### Principles
-
-- **Test behavior, not implementation.** Tests should verify what the code does, not how it does it. Only use methods available on the public interface to verify behavior.
-- **Don't test what the type system guarantees.** If TypeScript enforces it at compile time, a runtime test adds no value.
-- **Don't test the framework.** Don't verify that Express routes, React renders, or ORM queries work — test _your_ logic.
-- **Prefer real implementations over mocks.** Mocks couple tests to implementation details and hide real bugs. Only mock at system boundaries (network, filesystem, time).
-
-### Only test behavior where:
-
-- A failure would frustrate or block real users
-- The behavior is non-obvious and could regress silently
-- It's a critical integration point or state transition
-
-### Skip testing:
-
-- Implementation details, private methods, trivial code
-- Edge cases that won't occur in practice
-- Variations that test the same underlying behavior
-
-## Error Handling
-
-Trust internal code and framework guarantees. Only validate at system boundaries — user input, external APIs, file I/O. Don't add try/catch, fallbacks, or defensive checks for scenarios that can't happen in practice. Let errors propagate naturally; the caller that knows how to handle them should be the one catching them.
-
-## External Libraries
-
-Use the context7 MCP first to gather information on unfamiliar libraries or APIs. If that fails, you may search the code directly or search the web for more detail.
-
-## Communication Style
-
-When reviewing plans, providing feedback, or analyzing approaches, be genuinely critical. Flag real risks, tradeoffs, and things that will break rather than being agreeable. Grounded, opinionated analysis is more valuable than polite agreement.
+The server ingests designs for AI consumption and executes authored design edits — not image manipulation, CMS syncing, or code generation. Tools do one job with few arguments; options unlikely to change per-request are CLI arguments, not tool parameters. See CONTRIBUTING.md.
