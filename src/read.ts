@@ -64,7 +64,7 @@ export type ReadServerOptions = {
   };
   /** Wraps every tool call: the host's admission and rate limits. */
   guardToolCall?: ToolCallGuard;
-  /** get_figma_data's output format. Default `tree`, the most compact. */
+  /** get_figma_data's format when a call names none (its `format` param). Default `tree`, the most compact. */
   outputFormat?: OutputFormat;
   /** Called once per finished tool call. Throwing here never affects the call. */
   observe?: (event: ReadToolObservation) => void;

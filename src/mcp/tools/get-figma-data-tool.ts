@@ -47,7 +47,7 @@ const parameters = {
     .enum(["tree", "yaml", "json"])
     .optional()
     .describe(
-      "Leave this unset if you are reading the design yourself. tree, the default, is the format built for an AI to read: compact, and far cheaper in tokens than json. json is ONLY for code that parses the result, such as a program in code mode; it costs far more tokens and is no easier for you to read. yaml is for a person reading it.",
+      "Leave this unset if you are reading the design yourself. tree, the default, is the format built for an AI to read: compact, and far cheaper in tokens than json. json is ONLY for a program that calls this tool and parses its output; it costs far more tokens and is no easier for you to read. yaml is for a person reading it.",
     ),
 };
 
