@@ -306,6 +306,7 @@ describe("the MCP tools' waiting policy", () => {
       );
       const handle = handleIn(text)!;
       expect(handle).toBeDefined();
+      expect(checkIn.structuredContent).toMatchObject({ status: "working", run: handle });
 
       const awaiting = mcp.awaitRun(handle);
       await vi.advanceTimersByTimeAsync(10_000);
@@ -314,6 +315,10 @@ describe("the MCP tools' waiting policy", () => {
       expect(reply.isError).toBeFalsy();
       expect(textOf(reply)).toMatch(/Session: [a-z]+-[a-z]+-[a-z]+-[a-z]+ /);
       expect(textOf(reply)).toContain("done");
+      expect(reply.structuredContent).toMatchObject({
+        status: "completed",
+        session: /Session: (\S+)/.exec(textOf(reply))![1],
+      });
       // Held for repeat fetches, and charged once, when the run itself settled.
       expect(await mcp.awaitRun(handle)).toEqual(reply);
       expect(mcp.charged()).toBe(1);

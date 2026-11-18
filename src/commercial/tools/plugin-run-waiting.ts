@@ -13,6 +13,7 @@ import { unsubmittedWaitText } from "~/commercial/plugin-bridge/call-wait.js";
 import { PLUGIN_ANSWER_MS } from "~/commercial/plugin-bridge/run-ledger.js";
 import { runCheckInText } from "~/commercial/plugin-bridge/run-outcome-text.js";
 import type { DetachedRunKind, DetachedRunOutcome, RunHandle } from "./detached-runs.js";
+import { workingRunOutput } from "./plugin-run-output.js";
 
 /**
  * How long after it started an MCP call answers without its run's reply. Clients give up at about
@@ -191,5 +192,6 @@ export function checkedInReply<Facts>(
         ].join("\n"),
       },
     ],
+    structuredContent: workingRunOutput(run.document, handle),
   };
 }

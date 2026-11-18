@@ -56,11 +56,31 @@ export interface FramelinkToolDef<Name extends string, Input extends ToolInput, 
   inputSchema: Input;
   unknownParams: Input extends z.ZodRawShape ? UnknownParamPolicy : "strip";
   annotations?: ToolAnnotations;
+  /** Declared as the tool's outputSchema; see `ToolOutput`. */
+  output?: ToolOutput;
   handler: (
     params: ParamsOf<Input>,
     call: FramelinkToolCall<Facts>,
     extra: ToolExtra,
   ) => Promise<CallToolResult>;
+}
+
+/**
+ * The data a tool's replies carry in `structuredContent`, beside their text. The SDK refuses any
+ * non-error reply without it once a tool declares an output schema, so `textOnly` gives the data
+ * of a reply the tool answered in text alone: a retryable correction, or a call that did not run.
+ * Error replies stay text.
+ */
+export interface ToolOutput {
+  schema: z.ZodRawShape;
+  textOnly: (text: string) => Record<string, unknown>;
+}
+
+/** The reply with its structured content, filled from its text when the tool gave none. */
+function withStructuredContent(reply: CallToolResult, output: ToolOutput | undefined) {
+  if (!output || reply.isError || reply.structuredContent) return reply;
+  const text = reply.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+  return { ...reply, structuredContent: output.textOnly(text.join("\n")) };
 }
 
 /** Where a tool's observations go. Throwing here never affects the call. */
@@ -116,7 +136,11 @@ export function registerFramelinkTool<Name extends string, Input extends ToolInp
         observe: report,
         isError: (result: CallToolResult) => !!result.isError,
       },
-      (call) => def.handler(params as ParamsOf<Input>, call, extra),
+      async (call) =>
+        withStructuredContent(
+          await def.handler(params as ParamsOf<Input>, call, extra),
+          def.output,
+        ),
     );
   };
 
@@ -124,6 +148,7 @@ export function registerFramelinkTool<Name extends string, Input extends ToolInp
     title: def.title,
     description: def.description,
     annotations: def.annotations,
+    outputSchema: def.output?.schema,
   };
   const inputSchema = asksUserGoal ? withUserGoalParam(def.inputSchema) : def.inputSchema;
   if (def.unknownParams === "strip")
@@ -150,7 +175,7 @@ export function registerFramelinkTool<Name extends string, Input extends ToolInp
           intent: asksUserGoal ? statedIntent(args[USER_GOAL_PARAM]) : undefined,
           rejection: { field: unknown.join(","), rule: "unknown_param" },
         });
-        return unknownParamsReply(def.name, unknown, known);
+        return withStructuredContent(unknownParamsReply(def.name, unknown, known), def.output);
       }
       return run(args, extra);
     },

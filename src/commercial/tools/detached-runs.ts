@@ -219,9 +219,9 @@ export class DetachedRunRegistry<Run> {
   }
 }
 
-/** Roughly what a reply holds in memory: its text and its base64 image data. */
+/** Roughly what a reply holds in memory: its text, its base64 image data and its structured data. */
 function replyBytes(reply: CallToolResult): number {
-  let bytes = 0;
+  let bytes = reply.structuredContent ? JSON.stringify(reply.structuredContent).length * 2 : 0;
   for (const item of reply.content)
     if (item.type === "text") bytes += item.text.length * 2;
     else if (item.type === "image") bytes += item.data.length;

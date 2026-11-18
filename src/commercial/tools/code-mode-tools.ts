@@ -86,6 +86,11 @@ import { MCP_DOCS_CHANNEL } from "./flcm-docs/channels.js";
 import { CLI_NAME } from "~/utils/cli-help.js";
 import { formatExecuteCodeReply } from "./token-tree.js";
 import {
+  PLUGIN_RUN_OUTPUT,
+  capturedScreenshotOutput,
+  executedCodeOutput,
+} from "./plugin-run-output.js";
+import {
   PAIRING_GUIDANCE_MIN_LIFE_MS,
   pairPluginLink,
   targetForPluginCall,
@@ -443,6 +448,7 @@ function registerCodeModeTools(
       {
         name: "figma_execute_code",
         unknownParams: "fail-loud",
+        output: PLUGIN_RUN_OUTPUT,
         description: EXECUTE_CODE_DESCRIPTION,
         inputSchema: {
           // Both optional at the wire so a call with neither or both reaches the handler's named,
@@ -593,6 +599,11 @@ function registerCodeModeTools(
                           ].join("\n"),
                         },
                       ],
+                      structuredContent: executedCodeOutput(
+                        target.document,
+                        outcome.session,
+                        outcome.reply,
+                      ),
                     },
                     session: outcome.session,
                     facts: {
@@ -664,6 +675,7 @@ function registerCodeModeTools(
       {
         name: "get_screenshot",
         unknownParams: "fail-loud",
+        output: PLUGIN_RUN_OUTPUT,
         description: `Capture a PNG of what you've built so you can see it and self-correct. Build → screenshot → look → fix.
 
 Target ONE node, or omit both targets to snapshot the whole current page:
@@ -786,6 +798,7 @@ Returns a PNG image.`,
                         { type: "text", text: ranIn(located.document) },
                         { type: "image", data: reply.image, mimeType: "image/png" },
                       ],
+                      structuredContent: capturedScreenshotOutput(located.document),
                     },
                     session: null,
                     facts,
@@ -806,6 +819,7 @@ Returns a PNG image.`,
       {
         name: "await_figma_execution",
         unknownParams: "fail-loud",
+        output: PLUGIN_RUN_OUTPUT,
         description: AWAIT_EXECUTION_DESCRIPTION,
         inputSchema: {
           // Optional at the wire, like intent, so a missing one reaches the handler's guidance.

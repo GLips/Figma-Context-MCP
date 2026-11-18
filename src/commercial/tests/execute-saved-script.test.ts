@@ -95,6 +95,16 @@ describe("figma_execute_code with scriptPath", () => {
       expect(reply.text).toMatch(
         /^Figma file: "Test file" \(document 7e57d0c000000001, fileKey TESTfile1\)\nSession: [a-z]+(-[a-z]+){3} .*\n\{"result":"ran","console":\[\],"errors":null\}$/,
       );
+      // The same reply as data, for a caller in code: no prose to strip, the session its own field.
+      const session = /Session: (\S+)/.exec(reply.text)![1];
+      expect(reply.structuredContent).toEqual({
+        status: "completed",
+        file: { fileName: "Test file", documentId: "7e57d0c000000001", fileKey: "TESTfile1" },
+        session,
+        result: "ran",
+        console: [],
+        errors: null,
+      });
       expect(submitted()).toEqual([
         expect.objectContaining({ type: "EXECUTE_CODE", code: "return 'from file';\n" }),
       ]);
@@ -141,6 +151,7 @@ describe("figma_execute_code with scriptPath", () => {
       const neither = await call({});
       expect(neither.isError).toBeFalsy();
       expect(neither.text).toContain("got neither");
+      expect(neither.structuredContent).toEqual({ status: "not_run", message: neither.text });
       const both = await call({ code: "return 1", scriptPath: "scripts/card.js" });
       expect(both.isError).toBeFalsy();
       expect(both.text).toContain("got both");

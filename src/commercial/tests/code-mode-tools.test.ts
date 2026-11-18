@@ -41,7 +41,12 @@ function listToolsWith(presence: PluginPresence) {
     const result = await client.request({ method: "tools/list" }, ListToolsResultSchema);
     return result.tools.map((t) => t.name);
   };
-  return { names, close: () => Promise.all([client.close(), server.close()]) };
+  const tool = async (name: string) => {
+    await ready;
+    const result = await client.request({ method: "tools/list" }, ListToolsResultSchema);
+    return result.tools.find((t) => t.name === name);
+  };
+  return { names, tool, close: () => Promise.all([client.close(), server.close()]) };
 }
 
 describe("code-mode write tools are advertised whenever a plugin is expected", () => {
@@ -61,6 +66,16 @@ describe("code-mode write tools are advertised whenever a plugin is expected", (
     const tools = await names();
     expect(tools).not.toContain("figma_execute_code");
     expect(tools).toContain("get_figma_data");
+    await close();
+  });
+});
+
+describe("code-mode tools declare the data their replies carry", () => {
+  it("lists an outputSchema for each tool that answers with a plugin run's data", async () => {
+    const { tool, close } = listToolsWith("connected");
+    for (const name of ["figma_execute_code", "get_screenshot", "await_figma_execution"])
+      expect((await tool(name))?.outputSchema?.properties).toHaveProperty("status");
+    expect((await tool("get_flcm_reference"))?.outputSchema).toBeUndefined();
     await close();
   });
 });
