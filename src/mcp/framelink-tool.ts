@@ -69,7 +69,8 @@ export interface FramelinkToolDef<Name extends string, Input extends ToolInput, 
  * The data a tool's replies carry in `structuredContent`, beside their text. The SDK refuses any
  * non-error reply without it once a tool declares an output schema, so `textOnly` gives the data
  * of a reply the tool answered in text alone: a retryable correction, or a call that did not run.
- * Error replies stay text.
+ * Error replies stay text. A reply for work that did happen must carry its own structuredContent,
+ * or it reads as text-only here.
  */
 export interface ToolOutput {
   schema: z.ZodRawShape;
