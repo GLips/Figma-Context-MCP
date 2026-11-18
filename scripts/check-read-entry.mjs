@@ -66,19 +66,22 @@ function checkPackedConsumer(buildFirst) {
   if (buildFirst) run("pnpm", ["build"], root);
   const scratch = mkdtempSync(join(tmpdir(), "read-entry-consumer-"));
   try {
-    const [{ filename }] = JSON.parse(
-      execFileSync(
-        "npm",
-        [
-          "pack",
-          "--ignore-scripts",
-          "--json",
-          "--pack-destination",
-          scratch,
-          "--cache",
-          join(scratch, "npm-cache"),
-        ],
-        { cwd: root, encoding: "utf8" },
+    // npm 11 prints an array of packed packages, npm 12 an object keyed by package name.
+    const [{ filename }] = Object.values(
+      JSON.parse(
+        execFileSync(
+          "npm",
+          [
+            "pack",
+            "--ignore-scripts",
+            "--json",
+            "--pack-destination",
+            scratch,
+            "--cache",
+            join(scratch, "npm-cache"),
+          ],
+          { cwd: root, encoding: "utf8" },
+        ),
       ),
     );
     const consumer = join(scratch, "consumer");
