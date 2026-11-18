@@ -88,5 +88,30 @@ describe("download_figma_images", () => {
       "- unrenderable.png: not downloaded, Figma returned no image for it",
     ]);
     expect(fs.readdirSync(path.join(imageDir, "out")).sort()).toEqual(["hero.png", "icon.svg"]);
+    // The same outcome as data, readable without the summary line.
+    const out = path.join(imageDir, "out");
+    expect(result.structuredContent).toEqual({
+      downloaded: 2,
+      requested: 3,
+      directory: out,
+      images: [
+        {
+          fileName: "icon.svg",
+          status: "written",
+          path: path.join(out, "icon.svg"),
+          width: 16,
+          height: 24,
+        },
+        {
+          fileName: "hero.png",
+          aliases: ["hero-2.png"],
+          status: "written",
+          path: path.join(out, "hero.png"),
+          width: 40,
+          height: 20,
+        },
+        { fileName: "unrenderable.png", status: "not_rendered" },
+      ],
+    });
   });
 });

@@ -11,6 +11,7 @@ import {
   type FigmaFileKey,
 } from "~/utils/figma-url.js";
 import { Logger } from "~/utils/logger.js";
+import type { ToolOutput } from "../framelink-tool.js";
 
 const nodeId = z.string().regex(FIGMA_NODE_ID_PATTERN, FIGMA_NODE_ID_FORMAT_MESSAGE);
 
@@ -46,6 +47,45 @@ const parameters = {
     ),
 };
 
+// Loose objects with their key fields typed: the shapes are get-figma-comments.ts's, and a field
+// added there must not make the SDK refuse a reply it can't validate.
+const COMMENT_REPLY_SHAPE = {
+  id: z.string(),
+  author: z.looseObject({ id: z.string(), handle: z.string() }),
+  createdAt: z.string(),
+  message: z.string(),
+};
+
+/** A located thread as data, shared with watch_figma_feedback's comments. */
+export const COMMENT_THREAD_OUTPUT = z.looseObject({
+  ...COMMENT_REPLY_SHAPE,
+  resolvedAt: z.string().optional(),
+  handled: z.literal(true).optional(),
+  anchor: z.looseObject({ kind: z.enum(["node", "page", "canvas"]) }),
+  inferredTarget: z
+    .looseObject({ id: z.string(), name: z.string(), type: z.string(), path: z.string() })
+    .optional(),
+  replies: z.array(z.looseObject(COMMENT_REPLY_SHAPE)).optional(),
+});
+
+export const GET_FIGMA_COMMENTS_OUTPUT: ToolOutput = {
+  schema: {
+    total: z.number().optional().describe("Matching threads."),
+    targets: z
+      .array(z.looseObject({ kind: z.enum(["node", "page"]), id: z.string(), threads: z.number() }))
+      .optional()
+      .describe("include: counts — threads per node, most first."),
+    unlocated: z.number().optional().describe("Threads on a bare canvas point."),
+    threads: z.array(COMMENT_THREAD_OUTPUT).optional().describe("include: full — the threads."),
+    watermark: z
+      .string()
+      .optional()
+      .describe("The newest comment's time: pass it back as since next time."),
+    message: z.string().optional().describe("Why the call did not run, when it did not."),
+  },
+  textOnly: (message) => ({ message }),
+};
+
 const parametersSchema = z.object(parameters);
 export type GetFigmaCommentsParams = z.input<typeof parametersSchema>;
 
@@ -71,7 +111,10 @@ async function handleGetFigmaComments(
     const { fileKey, options } = parseGetFigmaCommentsParams(params);
     const result = await getFigmaComments(figmaService, fileKey, options);
     onComplete({ durationMs: Date.now() - startedAt });
-    return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify(result) }],
+      structuredContent: { ...result },
+    };
   } catch (error) {
     onComplete({ durationMs: Date.now() - startedAt, error });
     // Loud on purpose: this is the one place an agent asked for comments, so a missing

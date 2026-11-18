@@ -16,6 +16,8 @@ import {
 } from "./framelink-tool.js";
 import type { ToolExtra } from "./progress.js";
 import {
+  DOWNLOAD_IMAGES_OUTPUT,
+  GET_FIGMA_COMMENTS_OUTPUT,
   downloadFigmaImageDestinationTool,
   downloadFigmaImagesTool,
   getFigmaCommentsTool,
@@ -121,6 +123,7 @@ export function registerReadTools(
       description: getFigmaCommentsTool.description,
       inputSchema: getFigmaCommentsTool.parameters,
       unknownParams: "strip",
+      output: GET_FIGMA_COMMENTS_OUTPUT,
       annotations: READ_ANNOTATIONS,
       handler: (
         params: GetFigmaCommentsParams,
@@ -145,6 +148,7 @@ export function registerReadTools(
         description: downloadFigmaImagesTool.getDescription(images.imageDir),
         inputSchema: downloadFigmaImagesTool.parametersSchema,
         unknownParams: "strip",
+        output: DOWNLOAD_IMAGES_OUTPUT,
         annotations: DISK_DOWNLOAD_ANNOTATIONS,
         handler: (
           params: DownloadImagesParams,
@@ -186,6 +190,7 @@ export function registerReadTools(
         description: downloadFigmaImageDestinationTool.getDescription(images.retentionDays),
         inputSchema: downloadFigmaImageDestinationTool.parametersSchema,
         unknownParams: "strip",
+        output: DOWNLOAD_IMAGES_OUTPUT,
         // Exports into the host's own storage: nothing of the user's changes.
         annotations: READ_ANNOTATIONS,
         handler: (

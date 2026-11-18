@@ -15,6 +15,8 @@ import {
 import { Logger } from "~/utils/logger.js";
 import { CLI_NAME } from "~/utils/cli-help.js";
 import { retryableToolReply } from "../fail-loud-params.js";
+import type { ToolOutput } from "../framelink-tool.js";
+import { COMMENT_THREAD_OUTPUT } from "./get-figma-comments-tool.js";
 import { startProgressHeartbeat, type ToolExtra } from "../progress.js";
 
 const parameters = {
@@ -37,6 +39,25 @@ const parameters = {
     .describe(
       `How long to wait for something new, at most ${WATCH_TIMEOUT_MAX_SECONDS} (the default).`,
     ),
+};
+
+export const WATCH_FIGMA_FEEDBACK_OUTPUT: ToolOutput = {
+  schema: {
+    status: z
+      .enum(["feedback", "quiet", "not_run"])
+      .describe(
+        "feedback: something new below. quiet: the watch timed out with nothing new. not_run: nothing was watched; message says why.",
+      ),
+    comments: z.array(COMMENT_THREAD_OUTPUT).optional(),
+    annotations: z
+      .array(z.looseObject({ id: z.string() }))
+      .optional()
+      .describe("Layers whose annotations changed, with their notes as they are now."),
+    cursor: z.string().optional().describe("Pass back as cursor to keep watching from here."),
+    notes: z.array(z.string()).optional(),
+    message: z.string().optional(),
+  },
+  textOnly: (message) => ({ status: "not_run", message }),
 };
 
 const parametersSchema = z.object(parameters);
@@ -87,7 +108,10 @@ async function handleWatchFigmaFeedback(
       signal: extra.signal,
     });
     onComplete({ durationMs: Date.now() - startedAt, status: result.status });
-    return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify(result) }],
+      structuredContent: { ...result },
+    };
   } catch (error) {
     if (error instanceof FeedbackCursorError) {
       onComplete({ durationMs: Date.now() - startedAt });

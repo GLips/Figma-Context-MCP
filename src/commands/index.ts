@@ -46,7 +46,7 @@ type CliCounterpart =
 export const MCP_TOOL_CLI_COUNTERPARTS: Record<string, CliCounterpart> = {
   get_figma_data: {
     command: "fetch",
-    inputs: { fileKey: "--file-key", nodeId: "--node-id", depth: "--depth" },
+    inputs: { fileKey: "--file-key", nodeId: "--node-id", depth: "--depth", format: "--format" },
     figmaRest: true,
   },
   get_figma_comments: {

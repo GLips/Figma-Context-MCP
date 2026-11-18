@@ -11,6 +11,7 @@ import {
 } from "./framelink-tool.js";
 import type { ToolExtra } from "./progress.js";
 import {
+  WATCH_FIGMA_FEEDBACK_OUTPUT,
   watchFigmaFeedbackTool,
   type WatchFigmaFeedbackOutcome,
   type WatchFigmaFeedbackParams,
@@ -30,6 +31,7 @@ export function registerFeedbackWatchTool(
       description: watchFigmaFeedbackTool.description,
       inputSchema: watchFigmaFeedbackTool.parameters,
       unknownParams: "fail-loud",
+      output: WATCH_FIGMA_FEEDBACK_OUTPUT,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       handler: (
         params: WatchFigmaFeedbackParams,

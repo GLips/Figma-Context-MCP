@@ -1,5 +1,7 @@
 // zod/v3 — see get-figma-data-tool.ts: classic-API schemas kept as-is across the zod-4 bump.
 import { z } from "zod/v3";
+import { z as z4 } from "zod";
+import type { ToolOutput } from "../framelink-tool.js";
 import {
   downloadFigmaImages as runDownloadFigmaImages,
   type DownloadImagesOutcome,
@@ -99,7 +101,64 @@ export type DownloadImagesParams = z.infer<typeof parametersSchema>;
 const destinationParametersSchema = z.object(sharedParameters);
 export type DownloadImageDestinationParams = z.infer<typeof destinationParametersSchema>;
 
-type TextToolResult = { isError?: boolean; content: Array<{ type: "text"; text: string }> };
+type TextToolResult = {
+  isError?: boolean;
+  content: Array<{ type: "text"; text: string }>;
+  structuredContent?: DownloadedImagesData;
+};
+
+/** One requested image as data: whether it was saved, and where. */
+type DownloadedImageData = {
+  fileName: string;
+  status: "written" | "not_rendered" | "failed";
+  path?: string;
+  url?: string;
+  width?: number;
+  height?: number;
+  cropped?: boolean;
+  cssVariables?: string;
+  aliases?: string[];
+  error?: string;
+};
+
+type DownloadedImagesData = {
+  downloaded: number;
+  requested: number;
+  directory?: string;
+  images: DownloadedImageData[];
+};
+
+// Claude Code shows its model this data instead of the text, so each field reads on its own.
+export const DOWNLOAD_IMAGES_OUTPUT: ToolOutput = {
+  schema: {
+    downloaded: z4.number().optional().describe("How many images were saved."),
+    requested: z4.number().optional().describe("How many distinct images were asked for."),
+    directory: z4.string().optional().describe("The absolute directory the images were saved in."),
+    images: z4
+      .array(
+        z4.object({
+          fileName: z4.string(),
+          status: z4
+            .enum(["written", "not_rendered", "failed"])
+            .describe("written: saved. not_rendered: Figma returned no image. failed: see error."),
+          path: z4.string().optional().describe("The saved file's absolute path."),
+          url: z4.string().optional().describe("A link to the saved image."),
+          width: z4.number().optional(),
+          height: z4.number().optional(),
+          cropped: z4.boolean().optional(),
+          cssVariables: z4.string().optional(),
+          aliases: z4
+            .array(z4.string())
+            .optional()
+            .describe("Other requested file names this same image satisfies; not written."),
+          error: z4.string().optional(),
+        }),
+      )
+      .optional(),
+    message: z4.string().optional().describe("Why the call did not run, when it did not."),
+  },
+  textOnly: (message) => ({ message }),
+};
 
 /** A localPath the schema accepted but the image directory refuses — codes only, never the path. */
 export type LocalPathRejection = {
@@ -121,7 +180,12 @@ async function downloadAndList(
     destination: ImageDestination;
   },
   { extra, onComplete }: DownloadHandlerOptions,
-): Promise<{ summary: string; imagesList: string; isError: true | undefined }> {
+): Promise<{
+  summary: string;
+  imagesList: string;
+  data: DownloadedImagesData;
+  isError: true | undefined;
+}> {
   await sendProgress(extra, 0, 3, "Resolving image downloads");
 
   let stopHeartbeat: (() => void) | undefined;
@@ -169,9 +233,31 @@ async function downloadAndList(
     })
     .join("\n");
 
+  const images = downloads.map(({ fileName, aliases, outcome }): DownloadedImageData => {
+    const named = { fileName, ...(aliases.length > 0 && { aliases }) };
+    if (outcome.status === "not_rendered") return { ...named, status: "not_rendered" };
+    if (outcome.status === "failed")
+      return {
+        ...named,
+        status: "failed",
+        error: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
+      };
+    const { location, finalDimensions, wasCropped, cssVariables } = outcome.result;
+    return {
+      ...named,
+      status: "written",
+      ...(location.kind === "file" ? { path: location.path } : { url: location.url }),
+      width: finalDimensions.width,
+      height: finalDimensions.height,
+      ...(wasCropped && { cropped: true }),
+      ...(cssVariables && { cssVariables }),
+    };
+  });
+
   return {
     summary: `Downloaded ${successCount} of ${downloads.length} images`,
     imagesList,
+    data: { downloaded: successCount, requested: downloads.length, images },
     // Partial failures are listed per file; only a call that wrote nothing because downloads
     // failed is an error.
     isError:
@@ -223,7 +309,7 @@ async function downloadFigmaImages(
     }
     const resolvedPath = resolution.resolvedPath;
 
-    const { summary, imagesList, isError } = await downloadAndList(
+    const { summary, imagesList, data, isError } = await downloadAndList(
       figmaService,
       { fileKey, nodes, pngScale, destination: createDiskImageDestination(resolvedPath) },
       options,
@@ -231,6 +317,7 @@ async function downloadFigmaImages(
 
     return {
       isError,
+      ...(!isError && { structuredContent: { ...data, directory: resolvedPath } }),
       content: [
         {
           type: "text" as const,
@@ -255,12 +342,16 @@ async function downloadFigmaImagesToDestination(
 ): Promise<TextToolResult> {
   try {
     const { fileKey, nodes, pngScale } = destinationParametersSchema.parse(params);
-    const { summary, imagesList, isError } = await downloadAndList(
+    const { summary, imagesList, data, isError } = await downloadAndList(
       figmaService,
       { fileKey, nodes, pngScale, destination },
       options,
     );
-    return { isError, content: [{ type: "text" as const, text: `${summary}:\n${imagesList}` }] };
+    return {
+      isError,
+      content: [{ type: "text" as const, text: `${summary}:\n${imagesList}` }],
+      ...(!isError && { structuredContent: data }),
+    };
   } catch (error) {
     return downloadFailure(params.fileKey, error);
   }

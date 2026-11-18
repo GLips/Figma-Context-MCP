@@ -146,7 +146,21 @@ function redactToolResult(result: CallToolResult): CallToolResult {
     content: result.content.map((item) =>
       item.type === "text" ? { ...item, text: redactRequestSecrets(item.text) } : item,
     ),
+    ...(result.structuredContent && {
+      structuredContent: redactStrings(result.structuredContent),
+    }),
   };
+}
+
+/** Every string inside plain JSON data, redacted; the data's shape is kept. */
+function redactStrings<T>(value: T): T {
+  if (typeof value === "string") return redactRequestSecrets(value) as T;
+  if (Array.isArray(value)) return value.map(redactStrings) as T;
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, redactStrings(item)]),
+    ) as T;
+  return value;
 }
 
 function errorFields(error: unknown): Pick<ReadToolObservation, "errorCategory" | "httpStatus"> {

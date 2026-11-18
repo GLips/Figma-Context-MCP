@@ -4,7 +4,11 @@
  */
 import { z } from "zod";
 import type { ServerExtension } from "~/mcp/index.js";
-import { registerFramelinkTool, type FramelinkToolCall } from "~/mcp/framelink-tool.js";
+import {
+  registerFramelinkTool,
+  type FramelinkToolCall,
+  type ToolOutput,
+} from "~/mcp/framelink-tool.js";
 import type { ToolExtra } from "~/mcp/progress.js";
 import type { FigmaService } from "~/services/figma.js";
 import {
@@ -40,6 +44,21 @@ const parameters = {
     .describe(
       "true when this reply settles the thread, so it drops out of unresolved reads until someone replies again. false when it asks a question or leaves work open.",
     ),
+};
+
+const REPLY_TO_FIGMA_COMMENT_OUTPUT: ToolOutput = {
+  schema: {
+    kind: z.literal("posted").optional().describe("posted: the reply is on the thread."),
+    threadId: z.string().optional().describe("The thread's root comment id."),
+    reply: z
+      .looseObject({ id: z.string(), createdAt: z.string(), message: z.string() })
+      .optional()
+      .describe("The reply as posted, in get_figma_comments' shape."),
+    handled: z.boolean().optional().describe("Whether the thread is marked handled."),
+    handledMarkError: z.string().optional().describe("Why marking it handled failed."),
+    message: z.string().optional().describe("Why nothing was posted, when nothing was."),
+  },
+  textOnly: (message) => ({ message }),
 };
 
 const parametersSchema = z.object(parameters);
@@ -79,7 +98,10 @@ async function handleReplyToFigmaComment(
       };
     }
     call.record({ outcome: result.handledMarkError ? "mark_failed" : "posted" });
-    return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify(result) }],
+      structuredContent: { ...result },
+    };
   } catch (error) {
     call.record({ outcome: "failed" });
     const message = error instanceof Error ? error.message : JSON.stringify(error);
@@ -109,6 +131,7 @@ export function commentReplyExtension(): ServerExtension {
           description: REPLY_TO_FIGMA_COMMENT_DESCRIPTION,
           inputSchema: parameters,
           unknownParams: "fail-loud",
+          output: REPLY_TO_FIGMA_COMMENT_OUTPUT,
           // Adds a reply and sets a reaction; never edits or deletes a comment. Posting twice posts twice.
           annotations: {
             readOnlyHint: false,

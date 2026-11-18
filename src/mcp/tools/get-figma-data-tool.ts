@@ -43,6 +43,12 @@ const parameters = {
     .describe(
       "How many levels of children to include. Only for when the user asks for a depth; the elided map is how to go deeper.",
     ),
+  format: z
+    .enum(["tree", "yaml", "json"])
+    .optional()
+    .describe(
+      "Leave this unset if you are reading the design yourself. tree, the default, is the format built for an AI to read: compact, and far cheaper in tokens than json. json is ONLY for code that parses the result, such as a program in code mode; it costs far more tokens and is no easier for you to read. yaml is for a person reading it.",
+    ),
 };
 
 const parametersSchema = z.object(parameters);
@@ -76,6 +82,7 @@ async function getFigmaData(
     const fileKey = figmaFileKey(parsed.fileKey);
     nodeId = parsed.nodeId === undefined ? undefined : figmaNodeId(parsed.nodeId);
     const depth = parsed.depth;
+    const format = parsed.format ?? outputFormat;
 
     Logger.log(
       `Fetching ${depth ? `${depth} layers deep` : "all layers"} of ${
@@ -92,7 +99,7 @@ async function getFigmaData(
     };
     let stopHeartbeat: (() => Promise<void>) | undefined;
 
-    const result = await runGetFigmaData(figmaService, { fileKey, nodeId, depth }, outputFormat, {
+    const result = await runGetFigmaData(figmaService, { fileKey, nodeId, depth }, format, {
       onPhaseStart: async (phase, progress) => {
         const step = steps[phase];
         if (!step) return;
@@ -115,8 +122,12 @@ async function getFigmaData(
     Logger.log(`Successfully extracted data: ${result.metrics.simplifiedNodeCount} nodes`);
     Logger.log("Sending result to client");
 
+    // No outputSchema: a tree or YAML reply has no data, and the SDK refuses a reply without data
+    // from a tool that declares one. Claude Code shows its model only the data when there is some,
+    // so the compact tree must stay text alone.
     return {
       content: [{ type: "text" as const, text: result.formatted }],
+      ...(format === "json" && { structuredContent: JSON.parse(result.formatted) }),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : JSON.stringify(error);

@@ -99,6 +99,73 @@ describe("createReadServer", () => {
     expect(textOf(result)).not.toContain(TOKEN);
   });
 
+  it("returns get_figma_data as structuredContent only when the call asks for json", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          name: "Data file",
+          lastModified: "2026-01-01T00:00:00Z",
+          thumbnailUrl: "",
+          version: "1",
+          document: { id: "0:0", name: "Document", type: "DOCUMENT", children: [] },
+          components: {},
+          componentSets: {},
+          styles: {},
+        }),
+      ),
+    );
+    const { client } = await connect();
+
+    const tree = await client.callTool({ name: "get_figma_data", arguments: { fileKey: "abc" } });
+    expect(tree.structuredContent).toBeUndefined();
+
+    const json = await client.callTool({
+      name: "get_figma_data",
+      arguments: { fileKey: "abc", format: "json" },
+    });
+    expect(json.isError).toBeFalsy();
+    expect(json.structuredContent).toEqual(JSON.parse(textOf(json)));
+  });
+
+  it("redacts the resolved credential from a reply's data too", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("/comments")
+          ? Response.json({
+              comments: [
+                {
+                  id: "1",
+                  file_key: "abc",
+                  parent_id: "",
+                  user: { id: "u1", handle: "Ada" },
+                  created_at: "2026-01-01T00:00:00Z",
+                  resolved_at: null,
+                  message: `my token is ${TOKEN}`,
+                  client_meta: { x: 1, y: 2 },
+                  reactions: [],
+                },
+              ],
+            })
+          : Response.json({
+              name: "Data file",
+              document: { id: "0:0", name: "Document", type: "DOCUMENT", children: [] },
+            }),
+      ),
+    );
+    const { client } = await connect();
+
+    const result = await client.callTool({
+      name: "get_figma_comments",
+      arguments: { fileKey: "abc", include: "full" },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(JSON.stringify(result.structuredContent)).toContain("my token is [REDACTED]");
+    expect(JSON.stringify(result.structuredContent)).not.toContain(TOKEN);
+  });
+
   it("aborts a tool call's Figma request when the client cancels the call", async () => {
     const figmaSignals: AbortSignal[] = [];
     vi.stubGlobal(
