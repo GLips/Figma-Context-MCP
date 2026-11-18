@@ -104,6 +104,7 @@ describe("figma_execute_code with scriptPath", () => {
         result: "ran",
         console: [],
         errors: null,
+        message: expect.stringContaining("Pass session to figma_execute_code"),
       });
       expect(submitted()).toEqual([
         expect.objectContaining({ type: "EXECUTE_CODE", code: "return 'from file';\n" }),

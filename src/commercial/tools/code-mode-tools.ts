@@ -869,12 +869,17 @@ Returns a PNG image.`,
             call.record({ run_status: found.status });
             if (!cancel) return found.outcome.reply;
             const { reply } = found.outcome;
+            const note = `Nothing to cancel: run ${handle} had already finished.`;
+            const data = reply.structuredContent;
             return {
               ...reply,
-              content: [
-                { type: "text", text: `Nothing to cancel: run ${handle} had already finished.` },
-                ...reply.content,
-              ],
+              content: [{ type: "text", text: note }, ...reply.content],
+              ...(data && {
+                structuredContent: {
+                  ...data,
+                  message: data.message ? `${note} ${String(data.message)}` : note,
+                },
+              }),
             };
           }
           const { working } = found;

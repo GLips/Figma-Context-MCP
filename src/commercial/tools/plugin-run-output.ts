@@ -4,7 +4,8 @@
  */
 // What a plugin run's reply carries as data, for a caller in code (MCP structuredContent). One shape
 // for figma_execute_code, get_screenshot and await_figma_execution, which hands back either one's
-// reply. The text blocks beside it are unchanged, for the agents that read them.
+// reply. The text blocks beside it are unchanged, for the agents that read them. Claude Code shows
+// its model the data alone, so everything the text tells an agent to do is in `message` too.
 import { z } from "zod";
 import type { CallDocument } from "~/commercial/plugin-bridge/bridge.js";
 import type { SessionHandle } from "~/commercial/plugin-bridge/session-handle.js";
@@ -37,7 +38,10 @@ export const PLUGIN_RUN_OUTPUT: ToolOutput = {
       .optional()
       .describe("Why the code threw, or null when it ran to the end."),
     run: z.string().optional().describe("The run handle of a working run."),
-    message: z.string().optional().describe("Why a not_run call did not run, and what to do."),
+    message: z
+      .string()
+      .optional()
+      .describe("What to do next: why a call did not run, or how to continue a session or run."),
   },
   textOnly: (message) => ({ status: "not_run", message }),
 };
@@ -53,7 +57,15 @@ export function executedCodeOutput(
   reply: { result?: unknown; console: string[]; errors: string | null },
 ): Record<string, unknown> {
   const { result, console, errors } = withoutTokenMarks(reply);
-  return { status: "completed", file: fileOutput(document), session, result, console, errors };
+  return {
+    status: "completed",
+    file: fileOutput(document),
+    session,
+    result,
+    console,
+    errors,
+    message: "Pass session to figma_execute_code to continue with this session's values.",
+  };
 }
 
 /** A finished screenshot: its PNG is the reply's image block alone, never copied into the data. */
@@ -62,6 +74,10 @@ export function capturedScreenshotOutput(document: CallDocument): Record<string,
 }
 
 /** A run still going when its call answered. */
-export function workingRunOutput(document: CallDocument, run: RunHandle): Record<string, unknown> {
-  return { status: "working", file: fileOutput(document), run };
+export function workingRunOutput(
+  document: CallDocument,
+  run: RunHandle,
+  message: string,
+): Record<string, unknown> {
+  return { status: "working", file: fileOutput(document), run, message };
 }

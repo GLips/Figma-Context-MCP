@@ -179,19 +179,14 @@ export function checkedInReply<Facts>(
     state: run.bridge.runState(run.executionId),
     now,
   });
+  const guidance = [
+    `${status} It has not been cancelled.`,
+    `Run: ${handle} (status: working). Call await_figma_execution with this run to wait ` +
+      `for its result, or with cancel: true to stop it. Its result is kept ` +
+      `${Math.round(resultTtlMs / 60_000)} minutes after it finishes.`,
+  ];
   return {
-    content: [
-      {
-        type: "text",
-        text: [
-          lead,
-          `${status} It has not been cancelled.`,
-          `Run: ${handle} (status: working). Call await_figma_execution with this run to wait ` +
-            `for its result, or with cancel: true to stop it. Its result is kept ` +
-            `${Math.round(resultTtlMs / 60_000)} minutes after it finishes.`,
-        ].join("\n"),
-      },
-    ],
-    structuredContent: workingRunOutput(run.document, handle),
+    content: [{ type: "text", text: [lead, ...guidance].join("\n") }],
+    structuredContent: workingRunOutput(run.document, handle, guidance.join(" ")),
   };
 }
