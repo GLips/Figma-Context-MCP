@@ -81,8 +81,11 @@ export default defineConfig({
           }
           copyDistributionLicenses(process.cwd(), "dist");
           // The package carries the Figma plugin, built from this checkout with this version, for
-          // the server to install (src/commercial/plugin-bridge/plugin-folder.ts).
-          await buildShippedFigmaPlugin("dist/figma-plugin");
+          // the server to install (src/commercial/plugin-bridge/plugin-folder.ts). Not in dev: the
+          // dev server would install unreleased code under the release's number into the real
+          // folder, where the release itself would then count it current. Dev imports
+          // plugin/manifest.json instead.
+          if (!isDev) await buildShippedFigmaPlugin("dist/figma-plugin");
         });
       },
     } satisfies Plugin,
