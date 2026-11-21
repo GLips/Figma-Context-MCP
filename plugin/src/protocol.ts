@@ -26,7 +26,8 @@
 export const PROTOCOL_VERSION = 26;
 
 // The changelog. Nothing has ever shipped at any version, so there is deliberately no compat path:
-// the fix for skew is always a re-import, and the refusal names it.
+// the fix for skew is to close and reopen the plugin, which loads the files the newer server
+// installed (plugin-folder.ts), or to update the server; the refusal names which.
 /*
  * v2: mid-run image requests in the reverse direction, and the run-scoped CANCEL.
  * v3: EXECUTE_CODE carries the flcm std-lib; the plugin holds none of its own (ADR-0010).
@@ -579,7 +580,8 @@ function parseAnnotationCursor(value: unknown): AnnotationCursor | undefined {
  */
 export type ServerRequest =
   // FROZEN: every plugin build, past and future, must parse this frame and answer HELLO_RESULT, so a
-  // mismatched build is still told to re-import. The plugin words that notice itself from the number.
+  // mismatched build is still told which side to update. The plugin words that notice itself from
+  // the number.
   | { type: "HELLO"; serverProtocol: number }
   // Prove possession of the credential `credentialId` names, by signing `nonce` (linkProofMessage).
   | { type: "AUTHENTICATE"; credentialId: string; nonce: string }

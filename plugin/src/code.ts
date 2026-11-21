@@ -31,11 +31,15 @@ import {
 import type { ConnKey, HostInbound, PanelControl } from "./panel.js";
 
 
-/** The toast for a server on another protocol. Worded here, so a peer can't author it. */
+/**
+ * The toast for a server on another protocol. Worded here, so a peer can't author it. Every build
+ * users hold keeps this text forever, so it names only what stays true: a newer server has already
+ * replaced this plugin's files on disk, and Figma loads them when the plugin is next opened.
+ */
 function skewNotice(serverProtocol: number): string {
   const fix =
     serverProtocol > PROTOCOL_VERSION
-      ? "Re-import the latest Framelink plugin (Plugins → Development → Import plugin from manifest…), re-open it, then retry."
+      ? "Your MCP server has updated this plugin: close Framelink and open it again, then retry."
       : "Update the Framelink MCP server to the latest figma-developer-mcp, restart it, then retry.";
   return (
     `Framelink: a connected server speaks plugin protocol v${serverProtocol}, and this plugin ` +

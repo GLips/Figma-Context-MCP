@@ -5,7 +5,8 @@
 // The flcm std-lib generator — the sole seam every consumer goes through. The SERVER build
 // (tsup.config.ts, which injects the result into the shipped bundle) and harness/dogfood.mjs each
 // call buildSandboxPreamble(); neither learns the fragment layout or order. The plugin no longer
-// calls it at all — ADR-0010 moved the runtime onto the server so DSL changes skip the re-import.
+// calls it at all — ADR-0010 moved the runtime onto the server, so a DSL change reaches an open plugin
+// with the next run.
 //
 // What it emits is a FACTORY EXPRESSION, not a paste-in blob: `eval(preamble)(host)` takes the
 // FlcmHost and returns { flcm, session, agentFigma }, the bindings agent code receives. That shape

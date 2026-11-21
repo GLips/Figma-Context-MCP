@@ -9,8 +9,8 @@ import { FlcmError, describeFailure } from "./flcm-error.js";
 // Why it's named and typed rather than a pair of loose free identifiers: once the flcm runtime ships
 // from the SERVER (ADR-0010), this is the entire compatibility surface between an installed plugin
 // and a newer server. The DSL itself can change freely — verbs, vocabulary, parsers, appliers all
-// ride the server release train — but a change to THIS forces every user through a manual manifest
-// re-import. So it stays deliberately tiny, and an incompatible change to it bumps PROTOCOL_VERSION.
+// ride the server release train — but an incompatible change to THIS bumps PROTOCOL_VERSION, and
+// every open plugin is then refused until its user closes and reopens it. So it stays deliberately tiny.
 //
 // What earns a place here: only a service that needs plugin-owned state the sandbox can't see — the
 // reverse bridge, run cancellation, or plugin-run storage. Read egress is NOT one: its policy is the

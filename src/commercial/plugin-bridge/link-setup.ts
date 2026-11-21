@@ -206,8 +206,8 @@ export class LinkSetup {
   /**
    * HELLO, then AUTHENTICATE. A plugin predating HELLO answers with an envelope ERROR, a silent one
    * times out, and a malformed answer is refused at parse — each reads as the protocol floor and is
-   * refused, so every link settles. A mismatched build was told by HELLO itself to re-import (the
-   * plugin words that toast) and is sent nothing more.
+   * refused, so every link settles. A mismatched build was told by HELLO itself which side to update
+   * (the plugin words that toast) and is sent nothing more.
    */
   private async setUp(link: RelayConnection): Promise<void> {
     const hello = await this.options

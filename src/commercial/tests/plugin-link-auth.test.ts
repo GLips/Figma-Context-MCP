@@ -59,7 +59,7 @@ it("an unpaired link is sent only the setup envelope, and nothing it sends is he
   expect(new Set(socket.frames.map((frame) => frame.type))).toEqual(new Set(["AUTHENTICATE"]));
 });
 
-it("a plugin on another protocol is told to re-import by HELLO alone and sent nothing else", async () => {
+it("an older plugin is told to close and reopen by HELLO alone and sent nothing else", async () => {
   vi.spyOn(Logger, "log").mockImplementation(() => {});
   const bridge = create();
   const socket = new FakePluginSocket(false, null);
@@ -71,7 +71,7 @@ it("a plugin on another protocol is told to re-import by HELLO alone and sent no
 
   const resolution = await bridge.resolveLink();
   expect(resolution).toMatchObject({ kind: "incompatible" });
-  expect(JSON.stringify(resolution)).toContain("re-import the latest Framelink plugin");
+  expect(JSON.stringify(resolution)).toContain("close the Framelink plugin and open it again");
   expect(socket.frames.map((frame) => frame.type)).toEqual(["HELLO"]);
   expect(await bridge.offerPairing()).toEqual({ kind: "none" });
 });

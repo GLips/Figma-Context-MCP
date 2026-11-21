@@ -19,7 +19,7 @@ import type { WriteNode } from "./ir.js";
  *
  * `noteOverlap` is for a root the agent placed on the page without seeing it: the note goes through
  * the CONSOLE channel, which every installed plugin already returns. A new field on
- * EXECUTE_CODE_RESULT would be a protocol bump (a manual manifest re-import) for an advisory;
+ * EXECUTE_CODE_RESULT would be a protocol bump (every open plugin refused until reopened) for an advisory;
  * ADR-0010 buys exactly this — placement feedback ships with the server.
  */
 export function landTree(parent: any, place: (node: any) => void, tree: WriteNode, ctx: RenderCtx, path: string, noteOverlap: boolean): any {

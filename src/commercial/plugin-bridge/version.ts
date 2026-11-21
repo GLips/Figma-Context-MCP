@@ -29,8 +29,8 @@ export function refuseProtocolSkew(version: HelloReply | null): string | null {
     : `the connected plugin (protocol v${protocol})`;
   const fix =
     protocol < PROTOCOL_VERSION
-      ? `is older, so nothing was run. Fix: in Figma desktop, re-import the latest Framelink plugin ` +
-        `(Plugins → Development → Import plugin from manifest…), re-open it, then retry.`
+      ? `is older, so nothing was run. Fix: this server has already updated the plugin's files, so ` +
+        `in Figma, close the Framelink plugin and open it again, then retry.`
       : `is newer, so nothing was run. Fix: update this Framelink MCP server to the latest ` +
         `figma-developer-mcp, restart it, then retry.`;
   return (
