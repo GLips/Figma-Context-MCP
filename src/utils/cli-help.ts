@@ -1,10 +1,13 @@
 import type { cli } from "cleye";
-import packageJson from "../../package.json" with { type: "json" };
 
 type HelpOptions = Exclude<NonNullable<Parameters<typeof cli>[0]["help"]>, false>;
 
-/** The installed binary's name, as npm links it from package.json's `bin`. */
-export const CLI_NAME = Object.keys(packageJson.bin)[0];
+/**
+ * The installed binary's name, as npm links it from package.json's `bin` (cli-name.test.ts holds
+ * them equal). Not imported from package.json: the bundle would carry the whole file, dev scripts
+ * and all.
+ */
+export const CLI_NAME = "figma-developer-mcp";
 
 /**
  * `--help` for a subcommand. cleye uses `help.description` both as the command's row in the parent's
