@@ -14,7 +14,7 @@ import { codeModeExtension } from "~/commercial/tools/code-mode-tools.js";
 import { createServer } from "~/mcp/index.js";
 import type { PluginBridge } from "~/commercial/plugin-bridge/bridge.js";
 import type { PluginBridgeRuntime } from "~/commercial/plugin-bridge/index.js";
-import { FRAMELINK_PLUGIN_INSTALL_URL } from "~/commercial/tools/plugin-read-route.js";
+import { FRAMELINK_PLUGIN_INSTALL_URL } from "~/commercial/plugin-bridge/plugin-install-route.js";
 import { createTestWriteAccess } from "./fixtures/write-access.js";
 
 /**

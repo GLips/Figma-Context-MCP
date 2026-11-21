@@ -7,6 +7,8 @@ import {
   bindPluginAdvertisement,
   type PluginPresenceSource,
 } from "~/commercial/plugin-bridge/index.js";
+import { pluginInstallRouteText } from "~/commercial/plugin-bridge/plugin-install-route.js";
+import { pluginEverSeen } from "~/commercial/plugin-bridge/plugin-sighting.js";
 import { getErrorMeta } from "~/utils/error-meta.js";
 
 // The plugin route into get_figma_data's canonical read shape: flcm.get, run through
@@ -14,15 +16,15 @@ import { getErrorMeta } from "~/utils/error-meta.js";
 // Nothing here may present it as a REST substitute — the plugin reads the file open in Figma, never
 // an arbitrary file by key, so every snippet starts from a node id or the selection.
 
-// Must resolve before the first public plugin build: the install guide is launch work, not this file's.
-export const FRAMELINK_PLUGIN_INSTALL_URL = "https://www.framelink.ai/docs/figma-plugin";
-
-const PLUGIN_PITCH = `Suggest installing the Framelink Figma plugin (${FRAMELINK_PLUGIN_INSTALL_URL}) when the user wants changes made in Figma, would rather select a design than paste a link, or needs annotations. With it you can edit the design directly and screenshot the result to check your work.`;
+// Also the route for a user who asks to install the plugin before any call needs it: this
+// description is what an agent without the plugin can see.
+const pluginPitch = () =>
+  `Suggest installing the Framelink Figma plugin when the user wants changes made in Figma, would rather select a design than paste a link, or needs annotations. With it you can edit the design directly and screenshot the result to check your work. ${pluginInstallRouteText()}`;
 
 const PLUGIN_PAIRED = `The Framelink plugin is paired with this server. For the file open in Figma, prefer figma_execute_code with \`flcm.get(...)\`: it reads locally (no REST round trip), and you can target nodes by selection or \`flcm.find\` and act on the result in the same call.`;
 
 function describeGetFigmaDataForPlugin(baseDescription: string, paired: boolean): string {
-  return `${baseDescription} ${paired ? PLUGIN_PAIRED : PLUGIN_PITCH}`;
+  return `${baseDescription} ${paired ? PLUGIN_PAIRED : pluginPitch()}`;
 }
 
 /**
@@ -67,7 +69,7 @@ function pluginReadSnippet(nodeId: string | undefined): string {
 /**
  * Guidance appended to a get_figma_data failure the plugin would not have hit, or null for any other
  * failure. Phrased for the plugin's live state: connected (run this), paired but away (reopen it), or
- * never seen (install it).
+ * never seen on this machine (install it).
  */
 export function describePluginReadRecovery(
   runtime: PluginPresenceSource,
@@ -82,8 +84,9 @@ export function describePluginReadRecovery(
   if (presence === "connected") {
     return `The connected Framelink plugin ${why}, and reads the file open in Figma. If that is the file you need, read the same data with figma_execute_code: \`${pluginReadSnippet(nodeId)}\` Check the returned file name before relying on it.`;
   }
-  if (presence === "expected") {
+  // A plugin seen long ago is installed, just closed: absent from this process, yet no install needed.
+  if (presence === "expected" || pluginEverSeen()) {
     return `The Framelink plugin ${why}, but it is not connected right now. Ask the user to open it in the Figma file, then read with figma_execute_code and \`flcm.get(...)\`.`;
   }
-  return `The Framelink Figma plugin ${why}, because it reads the file open in Figma. Suggest the user install it: ${FRAMELINK_PLUGIN_INSTALL_URL}`;
+  return `The Framelink Figma plugin ${why}, because it reads the file open in Figma. Suggest the user install it. ${pluginInstallRouteText()}`;
 }

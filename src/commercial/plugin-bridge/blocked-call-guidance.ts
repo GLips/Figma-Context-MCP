@@ -16,6 +16,8 @@ import {
   type WaitingBlock,
 } from "./call-target.js";
 import type { OpenDocument, OpenDocumentSnapshot } from "./open-files.js";
+import { pluginInstallRouteText } from "./plugin-install-route.js";
+import { pluginEverSeen } from "./plugin-sighting.js";
 
 /** How long a disconnection counts as a redial blip before the reply escalates to a person. */
 export const PLUGIN_RECONNECT_WINDOW_MS = 30_000;
@@ -36,9 +38,10 @@ export function linkGuidance(resolution: UnlinkedResolution, surface: GuidanceSu
     case "incompatible":
       return resolution.refusal;
     case "disconnected":
-      return surface === "reference"
+      if (surface !== "reference") return pluginDisconnectedNotSubmittedText(resolution.elapsedMs);
+      return pluginEverSeen()
         ? "No compatible Figma plugin is connected. Open the Framelink plugin in Figma, then check its connection before executing code. The reference is available below."
-        : pluginDisconnectedNotSubmittedText(resolution.elapsedMs);
+        : `No Framelink plugin has connected to this server yet. ${pluginInstallRouteText()} The reference is available below.`;
     case "unpaired":
       return unpairedGuidance(surface);
     case "credential-unusable":
@@ -361,11 +364,23 @@ export function pluginDisconnectedNotSubmittedText(elapsedMs: number | null): st
       `within a few seconds. This call was not submitted. Wait a few seconds, then retry.`
     );
   }
-  return `Blocked: the Framelink plugin is disconnected. This call was not submitted. ${pluginDisconnectedAction()}`;
+  const lead = pluginEverSeen()
+    ? "the Framelink plugin is disconnected"
+    : "no Framelink plugin has ever connected on this machine";
+  return `Blocked: ${lead}. This call was not submitted. ${pluginDisconnectedAction()}`;
 }
 
-/** The person's action once a disconnection has outlasted any wait. */
+/**
+ * The person's action once a disconnection has outlasted any wait: open the plugin, or, when no
+ * plugin has ever connected here, install it first.
+ */
 export function pluginDisconnectedAction(): string {
+  if (!pluginEverSeen())
+    return (
+      `Required before retrying: the user installs the Framelink plugin and opens it in the ` +
+      `intended Figma file, with this server running. ${pluginInstallRouteText()} ` +
+      `${REPORT_TO_PERSON} the plugin is open — retrying sooner fails the same way.`
+    );
   return (
     `Required before retrying: someone opens the Framelink plugin in the intended Figma file, with ` +
     `this server running. ${REPORT_TO_PERSON} the plugin is open — retrying sooner fails the same way.`

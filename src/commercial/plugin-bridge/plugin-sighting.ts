@@ -28,12 +28,25 @@ export function recordPluginSighting(now = Date.now()): void {
 
 /** Whether a plugin authenticated with a server on this state dir within the recent window. */
 export function pluginSeenRecently(now = Date.now()): boolean {
+  const at = lastPluginSighting();
+  return at !== null && now - at <= RECENT_SIGHTING_MS;
+}
+
+/**
+ * Whether a plugin has ever authenticated with a server on this state dir. Never is the user who may
+ * not have the plugin at all, so a reply needing it gives the install route, not "open the plugin".
+ */
+export function pluginEverSeen(): boolean {
+  return lastPluginSighting() !== null;
+}
+
+function lastPluginSighting(): number | null {
   try {
     const { at } = JSON.parse(readFileSync(join(resolveStateDir(), SIGHTING_FILE), "utf8")) as {
       at?: unknown;
     };
-    return typeof at === "number" && now - at <= RECENT_SIGHTING_MS;
+    return typeof at === "number" ? at : null;
   } catch {
-    return false;
+    return null;
   }
 }
