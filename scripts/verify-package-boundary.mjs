@@ -38,6 +38,28 @@ export function assertPackageFiles(files) {
       throw new Error(`Lab content found in published artifact: ${file.path}`);
   }
 }
+// The Figma plugin folder the server installs (plugin/build.mjs buildShippedFigmaPlugin).
+const SHIPPED_PLUGIN_FILES = ["manifest.json", "code.js", "ui.html", "version.json"];
+
+/**
+ * The shipped plugin is the one this package's version names, and its manifest loads only files that
+ * ship beside it: a manifest pointing at a missing file is a plugin Figma can't run.
+ * @param {Map<string, string>} contents @param {{version: string}} pkg
+ */
+export function assertShippedPlugin(contents, pkg) {
+  const folder = "package/dist/figma-plugin/";
+  const { version } = JSON.parse(contents.get(`${folder}version.json`) ?? "{}");
+  if (version !== pkg.version)
+    throw new Error(
+      `Shipped Figma plugin is version ${version}, but the package is ${pkg.version}.`,
+    );
+  const manifest = JSON.parse(contents.get(`${folder}manifest.json`) ?? "{}");
+  for (const file of [manifest.main, manifest.ui])
+    if (!contents.has(folder + file))
+      throw new Error(`Shipped Figma plugin manifest names a file that doesn't ship: ${file}`);
+  if (!contents.get(`${folder}code.js`)?.includes(JSON.stringify(version)))
+    throw new Error("Shipped Figma plugin code.js doesn't carry the package version.");
+}
 export function assertSourceBoundary(root) {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   // Only when present: this runs from `prepack` to decide if the ROOT is publishable, and must not
@@ -75,30 +97,34 @@ export function verifyPackage(root, buildFirst = true) {
   try {
     // Build only the published application. No workspace-recursive build is allowed.
     if (buildFirst) execFileSync("pnpm", ["build"], { cwd: root, stdio: "inherit" });
-    const packed = JSON.parse(
-      execFileSync(
-        "npm",
-        [
-          "pack",
-          "--ignore-scripts",
-          "--json",
-          "--pack-destination",
-          scratch,
-          "--cache",
-          join(scratch, "npm-cache"),
-        ],
-        {
-          cwd: root,
-          encoding: "utf8",
-        },
+    // npm 11 prints an array of packed packages, npm 12 an object keyed by package name.
+    const [packed] = Object.values(
+      JSON.parse(
+        execFileSync(
+          "npm",
+          [
+            "pack",
+            "--ignore-scripts",
+            "--json",
+            "--pack-destination",
+            scratch,
+            "--cache",
+            join(scratch, "npm-cache"),
+          ],
+          {
+            cwd: root,
+            encoding: "utf8",
+          },
+        ),
       ),
     );
-    const archive = join(scratch, packed[0].filename);
+    const archive = join(scratch, packed.filename);
     const paths = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" }).trim().split("\n");
     for (const required of [
       "package/dist/index.js",
       "package/dist/bin.js",
-      "package/dist/mcp-server.js",
+      "package/dist/read.js",
+      ...SHIPPED_PLUGIN_FILES.map((file) => `package/dist/figma-plugin/${file}`),
     ]) {
       if (!paths.includes(required)) throw new Error(`Missing production entry: ${required}`);
     }
@@ -115,11 +141,12 @@ export function verifyPackage(root, buildFirst = true) {
     const contents = new Map(files.map((file) => [file.path, file.content]));
     for (const file of licenseFiles) {
       const expected = readFileSync(join(root, file), "utf8");
-      for (const prefix of ["package/", "package/dist/"]) {
+      for (const prefix of ["package/", "package/dist/", "package/dist/figma-plugin/"]) {
         if (contents.get(prefix + file) !== expected)
           throw new Error(`Missing or stale distribution license document: ${prefix}${file}`);
       }
     }
+    assertShippedPlugin(contents, JSON.parse(readFileSync(join(root, "package.json"), "utf8")));
     // The bundles can't say which of their sources are commercial; this manifest is what does.
     const manifestPath = `package/dist/${COMMERCIAL_MANIFEST_PATH}`;
     const manifest = contents.get(manifestPath);
@@ -136,7 +163,7 @@ export function verifyPackage(root, buildFirst = true) {
       }
     }
     console.log(
-      `Package boundary passed: ${paths.length} tarball entries; license documents, banners, and commercial-files manifest verified; no lab code, assets, or captures.`,
+      `Package boundary passed: ${paths.length} tarball entries; license documents, banners, commercial-files manifest and the Figma plugin at the package version verified; no lab code, assets, or captures.`,
     );
   } finally {
     rmSync(scratch, { recursive: true, force: true });

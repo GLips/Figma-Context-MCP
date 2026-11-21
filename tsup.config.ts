@@ -2,6 +2,8 @@ import { defineConfig } from "tsup";
 import type { Plugin } from "esbuild";
 // @ts-expect-error — plain .mjs generator with no declarations; this config is outside tsconfig's `include`.
 import { buildSandboxPreambleModule } from "./plugin/src/preamble/index.mjs";
+// @ts-expect-error — plain .mjs build script with no declarations.
+import { buildShippedFigmaPlugin } from "./plugin/build.mjs";
 // @ts-expect-error — shared build helper is plain .mjs.
 import { copyDistributionLicenses, licenseBanner } from "./scripts/distribution-licenses.mjs";
 
@@ -69,7 +71,7 @@ export default defineConfig({
         // injection), and the published package throws on the first execute_code a user makes.
         // Nothing downstream of here can tell the two builds apart, so say it at the only moment
         // that can.
-        build.onEnd(() => {
+        build.onEnd(async () => {
           if (!injected) {
             throw new Error(
               "the flcm std-lib was never injected — the onLoad filter above matched nothing, so " +
@@ -78,6 +80,9 @@ export default defineConfig({
             );
           }
           copyDistributionLicenses(process.cwd(), "dist");
+          // The package carries the Figma plugin, built from this checkout with this version, for
+          // the server to install (src/commercial/plugin-bridge/plugin-folder.ts).
+          await buildShippedFigmaPlugin("dist/figma-plugin");
         });
       },
     } satisfies Plugin,
