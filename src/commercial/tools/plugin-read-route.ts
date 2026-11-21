@@ -16,10 +16,16 @@ import { getErrorMeta } from "~/utils/error-meta.js";
 // Nothing here may present it as a REST substitute — the plugin reads the file open in Figma, never
 // an arbitrary file by key, so every snippet starts from a node id or the selection.
 
+const PLUGIN_USES =
+  "when the user wants changes made in Figma, would rather select a design than paste a link, or needs annotations. With it you can edit the design directly and screenshot the result to check your work.";
+
 // Also the route for a user who asks to install the plugin before any call needs it: this
-// description is what an agent without the plugin can see.
+// description is what an agent without the plugin can see. A machine that has paired one has it
+// installed, so its user is only reminded to open it.
 const pluginPitch = () =>
-  `Suggest installing the Framelink Figma plugin when the user wants changes made in Figma, would rather select a design than paste a link, or needs annotations. With it you can edit the design directly and screenshot the result to check your work. ${pluginInstallRouteText()}`;
+  pluginEverSeen()
+    ? `Suggest opening the Framelink Figma plugin in the file ${PLUGIN_USES}`
+    : `Suggest installing the Framelink Figma plugin ${PLUGIN_USES} ${pluginInstallRouteText()}`;
 
 const PLUGIN_PAIRED = `The Framelink plugin is paired with this server. For the file open in Figma, prefer figma_execute_code with \`flcm.get(...)\`: it reads locally (no REST round trip), and you can target nodes by selection or \`flcm.find\` and act on the result in the same call.`;
 

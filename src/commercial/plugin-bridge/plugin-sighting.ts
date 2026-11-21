@@ -35,6 +35,8 @@ export function pluginSeenRecently(now = Date.now()): boolean {
 /**
  * Whether a plugin has ever authenticated with a server on this state dir. Never is the user who may
  * not have the plugin at all, so a reply needing it gives the install route, not "open the plugin".
+ * A plugin opened but never paired leaves no sighting, so its user is shown the route too, worded
+ * as not yet paired.
  */
 export function pluginEverSeen(): boolean {
   return lastPluginSighting() !== null;

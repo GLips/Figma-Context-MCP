@@ -41,7 +41,7 @@ export function linkGuidance(resolution: UnlinkedResolution, surface: GuidanceSu
       if (surface !== "reference") return pluginDisconnectedNotSubmittedText(resolution.elapsedMs);
       return pluginEverSeen()
         ? "No compatible Figma plugin is connected. Open the Framelink plugin in Figma, then check its connection before executing code. The reference is available below."
-        : `No Framelink plugin has connected to this server yet. ${pluginInstallRouteText()} The reference is available below.`;
+        : `No Framelink plugin has paired with this machine yet. ${pluginInstallRouteText()} The reference is available below.`;
     case "unpaired":
       return unpairedGuidance(surface);
     case "credential-unusable":
@@ -366,7 +366,7 @@ export function pluginDisconnectedNotSubmittedText(elapsedMs: number | null): st
   }
   const lead = pluginEverSeen()
     ? "the Framelink plugin is disconnected"
-    : "no Framelink plugin has ever connected on this machine";
+    : "no Framelink plugin has paired with this machine yet";
   return `Blocked: ${lead}. This call was not submitted. ${pluginDisconnectedAction()}`;
 }
 
