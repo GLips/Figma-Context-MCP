@@ -5,12 +5,6 @@
 import { Logger } from "~/utils/logger.js";
 import { PluginBridge, type PluginLink } from "./bridge.js";
 import { pluginSeenRecently, recordPluginSighting } from "./plugin-sighting.js";
-import {
-  figmaPluginDir,
-  installFigmaPlugin,
-  shippedFigmaPluginDir,
-  type FigmaPluginInstall,
-} from "./plugin-folder.js";
 import { createLocalImageReader, type LocalImageReader } from "./images.js";
 import { ImageUploadStore } from "./image-intake.js";
 import { startUploadEndpoint, type UploadEndpoint } from "./upload-endpoint.js";
@@ -182,11 +176,6 @@ export function startPluginBridge({
   // Surface where the plugin link credential lives — a 0600 secret, so an operator should be able to
   // locate and inspect it at startup. Override via FRAMELINK_STATE_DIR. Grants live in the plugin.
   Logger.log(`Plugin pairing persisted under ${resolveStateDir()}`);
-  installFigmaPlugin({ shippedDir: shippedFigmaPluginDir(), pluginDir: figmaPluginDir() }).then(
-    (install) => Logger.log(describeFigmaPluginInstall(install)),
-    (err: Error) =>
-      Logger.log(`Couldn't install the Figma plugin in ${figmaPluginDir()}: ${err.message}`),
-  );
   const seenAtStart = pluginSeenRecently();
   // Callbacks awaiting the first plugin connection; null once it has happened (the latch fired).
   // One variable, not a boolean + array pair, so "latched but callbacks still queued" can't exist.
@@ -226,22 +215,6 @@ export function startPluginBridge({
       else cb();
     },
   };
-}
-
-function describeFigmaPluginInstall(install: FigmaPluginInstall): string {
-  const dir = figmaPluginDir();
-  switch (install.kind) {
-    case "installed":
-      return install.replaced
-        ? `Updated the Figma plugin in ${dir} from v${install.replaced} to v${install.version}.`
-        : `Installed the Figma plugin v${install.version} in ${dir}.`;
-    case "current":
-      return `The Figma plugin in ${dir} is v${install.version}, this server's own.`;
-    case "newer-kept":
-      return `Kept the newer Figma plugin v${install.installed} in ${dir}; this server ships v${install.shipped}.`;
-    case "nothing-shipped":
-      return "This build ships no Figma plugin (running from source), so none was installed.";
-  }
 }
 
 /** Background write-access work reports its own failures; it must never become an unhandled rejection. */

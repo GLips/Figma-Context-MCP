@@ -6,6 +6,7 @@ import type { WebSocket } from "ws";
 import { DEFAULT_FRAMELINK_API_URL } from "~/config.js";
 import { Logger } from "~/utils/logger.js";
 import { pluginDisconnectedNotSubmittedText } from "./blocked-call-guidance.js";
+import { startFigmaPluginInstall } from "./plugin-folder.js";
 import {
   targetPluginCall,
   type CallTarget,
@@ -236,6 +237,7 @@ export class PluginBridge {
 
   /** Bind the first free port in the block; `onConnect` runs as each socket is accepted. */
   start(ports: readonly number[], onConnect?: () => void): void {
+    startFigmaPluginInstall();
     this.onConnect = onConnect;
     this.listener.start(ports);
   }

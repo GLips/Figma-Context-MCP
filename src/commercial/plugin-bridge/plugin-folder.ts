@@ -10,6 +10,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/p
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveStateDir } from "~/commercial/state-dir.js";
+import { Logger } from "~/utils/logger.js";
 
 // The last file written, so a folder an install died in still reads as the older release, and the
 // next server to start finishes the job.
@@ -35,6 +36,39 @@ export function figmaPluginManifestPath(): string {
  */
 export function shippedFigmaPluginDir(): string {
   return fileURLToPath(new URL("./figma-plugin/", import.meta.url));
+}
+
+/**
+ * Install the shipped plugin in the background, logging what happened. Every relay start calls it
+ * (PluginBridge.start): each command that can meet a plugin can also tell its user to import or
+ * reopen it, which is only true once the folder holds this release.
+ */
+export function startFigmaPluginInstall(): void {
+  installFigmaPlugin({ shippedDir: shippedFigmaPluginDir(), pluginDir: figmaPluginDir() }).then(
+    (install) => {
+      const line = describeFigmaPluginInstall(install);
+      if (line) Logger.log(line);
+    },
+    (err: Error) =>
+      Logger.log(`Couldn't install the Figma plugin in ${figmaPluginDir()}: ${err.message}`),
+  );
+}
+
+// Running from source ships nothing to install, so that says nothing.
+function describeFigmaPluginInstall(install: FigmaPluginInstall): string | null {
+  const dir = figmaPluginDir();
+  switch (install.kind) {
+    case "installed":
+      return install.replaced
+        ? `Updated the Figma plugin in ${dir} from v${install.replaced} to v${install.version}.`
+        : `Installed the Figma plugin v${install.version} in ${dir}.`;
+    case "current":
+      return `The Figma plugin in ${dir} is v${install.version}, this server's own.`;
+    case "newer-kept":
+      return `Kept the newer Figma plugin v${install.installed} in ${dir}; this server ships v${install.shipped}.`;
+    case "nothing-shipped":
+      return null;
+  }
 }
 
 export type FigmaPluginInstall =
