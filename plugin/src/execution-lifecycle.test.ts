@@ -13,7 +13,7 @@ import { DOCUMENT_ID_KEY, RUN_STATUS_INTERVAL_MS, linkProofMessage } from "./pro
 import type { ConnKey, HostInbound, HostOutbound, PanelControl, PanelRender } from "./panel.js";
 
 const bundle = (entry: string) =>
-  buildSync({ entryPoints: [new URL(entry, import.meta.url).pathname], bundle: true, write: false, format: "iife" })
+  buildSync({ entryPoints: [new URL(entry, import.meta.url).pathname], bundle: true, write: false, format: "iife", define: { FRAMELINK_PLUGIN_VERSION: '"test"' } })
     .outputFiles[0].text;
 const code = bundle("./code.ts");
 const uiScript = bundle("./ui.ts");

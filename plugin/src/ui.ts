@@ -8,6 +8,7 @@
 // envelope and owns every decision; this file only reports clicks and its own measured height.
 // Messages both ways are typed in panel.ts. build.mjs inlines the bundle into dist/ui.html.
 import { PLUGIN_LEAD_REDIAL_MS, WS_PORT_BLOCK, type WriteAccessNotice } from "./protocol.js";
+import { PLUGIN_VERSION } from "./plugin-version.js";
 import type {
   ActivityOutcome,
   ConnKey,
@@ -148,6 +149,7 @@ function render(state: PanelRender): void {
     for (const prompt of state.prompts) detail.appendChild(promptCard(prompt));
     for (const row of state.grantRows) detail.appendChild(grantRowCard(row));
     if (state.activity.length) detail.appendChild(activityFeed(state.activity));
+    detail.appendChild(el("div", "status-line", "Framelink plugin v" + PLUGIN_VERSION));
   }
   reportHeight();
 }

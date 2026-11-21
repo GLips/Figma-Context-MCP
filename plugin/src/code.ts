@@ -18,6 +18,7 @@ import { createLinkAuth, currentPluginOwner } from "./link-auth.js";
 import { createRunExecutor } from "./run-executor.js";
 import { createGrantPanel } from "./grant-panel.js";
 import { reply, toServer, type ReplyTo } from "./outbound.js";
+import { PLUGIN_VERSION } from "./plugin-version.js";
 import {
   LINK_SETUP_REQUEST_TYPES,
   MAX_SELECTION_NAMES,
@@ -29,9 +30,6 @@ import {
 } from "./protocol.js";
 import type { ConnKey, HostInbound, PanelControl } from "./panel.js";
 
-// The plugin release, answered beside PROTOCOL_VERSION to the server's HELLO and shown to the human
-// in a skew refusal. Informational: the server gates on the protocol alone (protocol.ts).
-const PLUGIN_VERSION = "0.1.0";
 
 /** The toast for a server on another protocol. Worded here, so a peer can't author it. */
 function skewNotice(serverProtocol: number): string {

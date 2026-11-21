@@ -3,51 +3,94 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import * as esbuild from "esbuild";
-import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { copyDistributionLicenses, licenseBanner } from "../scripts/distribution-licenses.mjs";
 
-// Figma's plugin sandbox loads a single classic script as `main`. Bundle code.ts into an IIFE so it
-// runs there directly. Neither the agent's code NOR the flcm std-lib is bundled here — both travel
-// from the server as raw strings and are eval'd at runtime (ADR-0010), which is what keeps a DSL
-// change off the manual-re-import path. Only the host shell is built.
-await esbuild.build({
-  entryPoints: ["src/code.ts"],
-  bundle: true,
-  outfile: "dist/code.js",
-  platform: "browser",
-  format: "iife",
-  target: "es2017",
-  logLevel: "info",
-  banner: { js: licenseBanner },
-  legalComments: "inline",
-});
+const pluginRoot = fileURLToPath(new URL("./", import.meta.url));
+const repoRoot = resolve(pluginRoot, "..");
 
-// A plugin's UI is one HTML document with no loadable siblings, so the relay iframe's script is bundled
-// and inlined into it. Its own bundle: it shares only types with the host, and the protocol's values.
-const ui = await esbuild.build({
-  entryPoints: ["src/ui.ts"],
-  bundle: true,
-  write: false,
-  platform: "browser",
-  format: "iife",
-  target: "es2017",
-  logLevel: "info",
-  legalComments: "inline",
-});
-const UI_SCRIPT = "<script>/* UI_SCRIPT: build.mjs inlines the ui.ts bundle here */</script>";
-const template = readFileSync(new URL("./src/ui.html", import.meta.url), "utf8");
-if (!template.includes(UI_SCRIPT)) throw new Error("src/ui.html lost its UI_SCRIPT marker");
-// A function replacement, so `$` sequences in the bundle are never read as replacement patterns.
-writeFileSync(
-  new URL("./dist/ui.html", import.meta.url),
-  template.replace(UI_SCRIPT, () => `<script>\n${ui.outputFiles[0].text}</script>`),
-);
+/**
+ * The plugin's release is the figma-developer-mcp version that ships it, stamped into both bundles,
+ * so its HELLO report, its panel and the installed folder's version.json all read one number.
+ */
+export function figmaPluginVersion() {
+  return JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version;
+}
 
-copyDistributionLicenses(
-  fileURLToPath(new URL("../", import.meta.url)),
-  fileURLToPath(new URL("./dist/", import.meta.url)),
-);
+/**
+ * Both bundles into `outDir` (code.js and ui.html) with the distribution's license documents. The
+ * dev build, `node build.mjs`, writes plugin/dist, which plugin/manifest.json names.
+ */
+export async function buildFigmaPluginBundles(outDir) {
+  const define = { FRAMELINK_PLUGIN_VERSION: JSON.stringify(figmaPluginVersion()) };
+  mkdirSync(outDir, { recursive: true });
+  // Figma's plugin sandbox loads a single classic script as `main`. Bundle code.ts into an IIFE so it
+  // runs there directly. Neither the agent's code NOR the flcm std-lib is bundled here — both travel
+  // from the server as raw strings and are eval'd at runtime (ADR-0010), which is what keeps a DSL
+  // change from needing a plugin update at all. Only the host shell is built.
+  await esbuild.build({
+    entryPoints: [join(pluginRoot, "src/code.ts")],
+    bundle: true,
+    outfile: join(outDir, "code.js"),
+    platform: "browser",
+    format: "iife",
+    target: "es2017",
+    logLevel: "warning",
+    banner: { js: licenseBanner },
+    legalComments: "inline",
+    define,
+  });
+
+  // A plugin's UI is one HTML document with no loadable siblings, so the relay iframe's script is
+  // bundled and inlined into it. Its own bundle: it shares only types with the host, and the
+  // protocol's values.
+  const ui = await esbuild.build({
+    entryPoints: [join(pluginRoot, "src/ui.ts")],
+    bundle: true,
+    write: false,
+    platform: "browser",
+    format: "iife",
+    target: "es2017",
+    logLevel: "warning",
+    legalComments: "inline",
+    define,
+  });
+  const UI_SCRIPT = "<script>/* UI_SCRIPT: build.mjs inlines the ui.ts bundle here */</script>";
+  const template = readFileSync(join(pluginRoot, "src/ui.html"), "utf8");
+  if (!template.includes(UI_SCRIPT)) throw new Error("src/ui.html lost its UI_SCRIPT marker");
+  // A function replacement, so `$` sequences in the bundle are never read as replacement patterns.
+  writeFileSync(
+    join(outDir, "ui.html"),
+    template.replace(UI_SCRIPT, () => `<script>\n${ui.outputFiles[0].text}</script>`),
+  );
+
+  copyDistributionLicenses(repoRoot, outDir);
+}
+
+/**
+ * The plugin as the npm package ships it and the server installs it (installFigmaPlugin in
+ * src/commercial/plugin-bridge/plugin-folder.ts): one flat folder whose manifest names its siblings,
+ * and version.json, which says which release the folder holds.
+ */
+export async function buildShippedFigmaPlugin(outDir) {
+  await buildFigmaPluginBundles(outDir);
+  // Only the two paths change. Everything else, the port block in devAllowedDomains above all, is the
+  // dev manifest's, so the shipped plugin can reach exactly what the dev build can.
+  const manifest = JSON.parse(readFileSync(join(pluginRoot, "manifest.json"), "utf8"));
+  writeFileSync(
+    join(outDir, "manifest.json"),
+    JSON.stringify({ ...manifest, main: "code.js", ui: "ui.html" }, null, 2) + "\n",
+  );
+  writeFileSync(
+    join(outDir, "version.json"),
+    JSON.stringify({ version: figmaPluginVersion() }) + "\n",
+  );
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  await buildFigmaPluginBundles(join(pluginRoot, "dist"));
 
 // Negative space, both deliberate: this build asserts nothing about the bundle afterwards.
 //
