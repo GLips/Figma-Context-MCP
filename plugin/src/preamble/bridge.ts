@@ -788,24 +788,42 @@ export type BatchLayoutDeltas = Record<string, WriteLayout>;
  * stores the mark and silently never honors it, the one outcome this surface rejects everywhere
  * else. Answering from the pre-batch canvas gets both backwards.
  *
- * The parent's own delta only, within ADR-0013's two-level bound. A grandparent's flip cannot turn
- * the parent into a hug: between layouts its fill is re-aimed, and into free-form it is pinned at its
- * px (flipLayoutMode). The parent's own flip keeps each literal axis's word, and a free-form frame
- * gaining a direction keeps its fixed size, so an unnamed axis hugs after exactly when it hugs now.
+ * Two levels, ADR-0013's bound: the parent's own delta, and the grandparent's alignItems. A flip
+ * keeps each literal axis's word, a free-form frame gaining a direction keeps its fixed size, and a
+ * grandparent's flip re-aims the parent's fill (or pins it at px, never a hug), so an unnamed axis
+ * hugs after exactly when it hugs now, unless the grandparent's alignItems re-states the cross fill.
  */
 function projectedParentLayoutFacts(parent: any, deltas: BatchLayoutDeltas | undefined): ParentLayoutFacts {
   const live = liveParentLayoutFacts(parent);
   const parentDelta = parent && deltas ? deltas[parent.id] : undefined;
-  if (!parentDelta) return live;
-  const mode = effectiveLayoutMode(parentDelta, parent);
+  const realigned = crossFillRealignedByGrandparent(parent, deltas);
+  if (!parentDelta && !realigned) return live;
+  const mode = parentDelta ? effectiveLayoutMode(parentDelta, parent) : live.mode;
   const parentIsAuto = mode.kind !== "free";
-  const sizing = parentDelta.sizing || {};
+  const sizing = parentDelta?.sizing || {};
+  const hugs = (axis: Axis, liveHug: boolean) => sizing[axis] !== undefined ? sizing[axis] === "hug" : realigned?.axis === axis ? realigned.hugs : liveHug;
   return {
     isPage: live.isPage, // a props-only delta never reparents
     mode,
-    hugW: parentIsAuto && (sizing.horizontal !== undefined ? sizing.horizontal === "hug" : live.hugW),
-    hugH: parentIsAuto && (sizing.vertical !== undefined ? sizing.vertical === "hug" : live.hugH),
+    hugW: parentIsAuto && hugs("horizontal", live.hugW),
+    hugH: parentIsAuto && hugs("vertical", live.hugH),
   };
+}
+
+// A grandparent's alignItems in the same batch re-states every in-flow child's cross fill:
+// "stretch" fills it, any other word clears the STRETCH, and the parent then hugs that axis if its
+// own flow restores a hug there (restoreCrossHug, or a counter hug the stretch left standing).
+function crossFillRealignedByGrandparent(parent: any, deltas: BatchLayoutDeltas | undefined): { axis: Axis; hugs: boolean } | undefined {
+  const grandparent = parent?.parent;
+  const alignItems = grandparent && deltas ? deltas[grandparent.id]?.alignItems : undefined;
+  if (!alignItems || parent.layoutPositioning === "ABSOLUTE") return undefined;
+  const grandparentMode = effectiveLayoutMode(deltas![grandparent.id], grandparent);
+  if (grandparentMode.kind !== "flow") return undefined;
+  const axis = grandparentMode.cross;
+  if (alignItems === "stretch") return { axis, hugs: false };
+  if (convertSizing(parent[AXES[axis].sizing]) !== "fill") return undefined;
+  const own = layoutModeOf(parent);
+  return { axis, hugs: own.kind === "flow" && (own.main === axis || behaviorForMode(own).rawHugs(parent, axis)) };
 }
 
 // The live-facts gate every mutating verb consults before its entry seal — one question ("can

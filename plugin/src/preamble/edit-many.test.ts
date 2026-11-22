@@ -233,6 +233,18 @@ test("cross-entry layout legality is judged against the batch's own end state, n
     ]);
     assert.deepEqual([panel.layoutSizingHorizontal, panel.layoutSizingVertical], ["FILL", "FILL"]);
     assert.equal(kid.width, 250);
+    // A non-stretch alignItems in the grandparent's delta clears that cross fill, and the panel
+    // (whose own row runs along it) falls back to hugging: now the percent IS a cycle.
+    await editMany([{ id: outerId, layout: { mode: "row" } }, { id: panelId, layout: { mode: "row" } }]);
+    await assert.rejects(
+      editMany([
+        { id: outerId, layout: { mode: "column", alignItems: "center" } },
+        { id: kidId, width: "50%" },
+      ]),
+      /is a cycle/,
+    );
+    await editMany([{ id: outerId, layout: { mode: "column", alignItems: "center" } }]);
+    assert.equal(panel.layoutSizingHorizontal, "HUG"); // what the projection predicted
   }
 });
 
