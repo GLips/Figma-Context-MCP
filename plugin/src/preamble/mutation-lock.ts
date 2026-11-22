@@ -253,9 +253,18 @@ function stampUndoStep(): string {
   return stamp;
 }
 
+/**
+ * What a prepare returns when the call's outcome already holds and nothing is to be written (remove
+ * of a node already gone). The verb keeps its place in the queue, but takes no seal, no undo step and
+ * none of the write-side checks, and doesn't count among the calls that changed the file.
+ */
+export class SettledWithoutWriting<T> {
+  constructor(readonly result: T) {}
+}
+
 export function enterMutatingVerb<P, G, T>(
   verb: string,
-  prepare: () => Promise<P>,
+  prepare: () => Promise<P | SettledWithoutWriting<T>>,
   gate: (prepared: P) => SyncOnly<G>,
   apply: (gated: G, span: ApplySpan) => SyncOnly<VerbResultBuilder<T>>,
 ): Promise<T> {
@@ -277,6 +286,10 @@ export function enterMutatingVerb<P, G, T>(
       // during them is the same kind of fact, read at the same place.
       refuseIfRunFinished();
       refuseIfCancelled();
+      if (prepared instanceof SettledWithoutWriting) {
+        registerResult(prepared.result);
+        return prepared.result;
+      }
       refuseIfDevMode();
       invalidateSceneAccess();
       beginObligationLedger();

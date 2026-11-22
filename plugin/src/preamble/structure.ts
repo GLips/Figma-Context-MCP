@@ -29,9 +29,9 @@ import type { NodeSpec, AuthoredTree } from "./schema.js";
 // enterMutatingVerb expression, so its queue slot is reserved before it can yield.
 
 import { WriteNode, Target, Handle, RemoveResult } from "./ir.js";
-import { resolveTarget, isTargetShaped } from "./target.js";
+import { resolveTarget, lookUpTarget, isTargetShaped } from "./target.js";
 import { assertNodeStillOnCanvas, LoadedPages, createLoadedPages, loadPageForWrite, assertPageLoaded } from "./freshness.js";
-import { enterMutatingVerb, compensatedMutationFailure, type VerbResultBuilder } from "./mutation-lock.js";
+import { enterMutatingVerb, compensatedMutationFailure, SettledWithoutWriting, type VerbResultBuilder } from "./mutation-lock.js";
 import {
   mintHandle, beginRenderWalk, RenderResources,
   assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, foldBuiltRootForDestination, attachLiveNode, resettleMovedNode,
@@ -301,12 +301,18 @@ export function insertAfter(sibling: Target, spec: NodeSpec): Promise<AuthoredTr
 /**
  * flcm.remove(target) — delete a node and its subtree. Returns the id it deleted (so the agent can
  * scrub any handle it still holds) plus the vacated parent's fresh geometry, since a hug parent
- * reflows the moment a child leaves.
+ * reflows the moment a child leaves. An id or handle whose node is already gone is the outcome the
+ * caller asked for, so it settles as `{ absentId }` with nothing written instead of throwing: agents
+ * cleaning up by id would otherwise wrap every remove in a catch that also hides real refusals.
+ * The other verbs keep throwing on a gone node on purpose; each needs the node to do its work.
  */
 export function remove(target: Target): Promise<RemoveResult> {
   return enterMutatingVerb(
     "remove",
-    () => resolveTarget(target),
+    async () => {
+      const found = await lookUpTarget(target);
+      return "absentId" in found ? new SettledWithoutWriting<RemoveResult>({ absentId: found.absentId }) : found.node;
+    },
     (node: any) => {
       assertNodeStillOnCanvas(node, "flcm.remove");
       assertInstanceChildListUntouched(node, "subject");
