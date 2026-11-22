@@ -555,9 +555,11 @@ test("detach notes on the new frame the component it left and the overrides it b
 test("detach still detaches an instance whose component can't be read, and says so", async () => {
   const { inst } = await chipComponent();
   inst.getMainComponentAsync = async () => null; // a library component this file can't reach
+  // An override id the scene view doesn't list (a slot child it aliases) still can't stop the detach.
+  inst._overrides = [{ id: "I999:1;2:3", overriddenFields: ["fills"] }];
   warnings.discardFrom(0);
   const handle = await detach(inst.id);
   assert.equal(handle.type, "FRAME");
   assert.match(handle.warnings[0].message, /no longer follows its component \(flcm could not read which one/);
-  assert.match(handle.warnings[0].message, /It had no overrides/);
+  assert.match(handle.warnings[0].message, /baked in as plain values: a layer flcm could not name \(fills\)\./);
 });

@@ -42,7 +42,10 @@ function describeBakedOverrides(instance: any): string {
   for (const node of layers.values()) nameCounts.set(node.name, (nameCounts.get(node.name) ?? 0) + 1);
   const entries = overrides.map(({ id, overriddenFields }) => {
     const node = layers.get(id);
+    // A miss is possible: overrides carries Figma's native ids, while the scene view can alias a
+    // moved slot child's id. The note must never be why a detach fails.
     const label = node === instance ? "the frame itself"
+      : node === undefined ? "a layer flcm could not name"
       : JSON.stringify(nameCounts.get(node.name)! > 1 ? pathWithin(instance, node) : node.name);
     return label + " (" + overriddenFields.join(", ") + ")";
   });
