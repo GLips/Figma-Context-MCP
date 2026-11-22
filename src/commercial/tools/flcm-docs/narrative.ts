@@ -441,7 +441,7 @@ export const INSTANCE_WRITE_RULES_INTRO = `Inside an INSTANCE, a layer's look is
 
 export const COMPONENTS_DETACH = `### Breaking the link — \`flcm.detach\`
 
-\`await flcm.detach(target)\` turns an instance into a FRAME with a **new id** holding new-id copies of the subtree, and returns its handle. One-way. A **nested** instance fails loud naming the enclosing one: Figma's detach would take every enclosing instance with it, so flcm makes you say so. Prefer overriding.`;
+\`await flcm.detach(target)\` turns an instance into a FRAME with a **new id** holding new-id copies of the subtree, and returns its handle. One-way. A **nested** instance fails loud naming the enclosing one: Figma's detach would take every enclosing instance with it, so flcm makes you say so. The frame comes back with a warning naming the component it left (with its variant values) and the overridden layers now baked in as plain values. Prefer overriding, or a variant for a per-placement size.`;
 
 // The section's one refusal catalogue: the cross-cutting resolution checks. Every other refusal
 // sits beside the rule it enforces, so nothing is listed twice.

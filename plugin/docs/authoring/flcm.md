@@ -903,7 +903,7 @@ Verified to land on any layer inside an instance: `name`, `text`, `fill`, `strok
 
 ### Breaking the link — `flcm.detach`
 
-`await flcm.detach(target)` turns an instance into a FRAME with a **new id** holding new-id copies of the subtree, and returns its handle. One-way. A **nested** instance fails loud naming the enclosing one: Figma's detach would take every enclosing instance with it, so flcm makes you say so. Prefer overriding.
+`await flcm.detach(target)` turns an instance into a FRAME with a **new id** holding new-id copies of the subtree, and returns its handle. One-way. A **nested** instance fails loud naming the enclosing one: Figma's detach would take every enclosing instance with it, so flcm makes you say so. The frame comes back with a warning naming the component it left (with its variant values) and the overridden layers now baked in as plain values. Prefer overriding, or a variant for a per-placement size.
 
 ### Refused before the first write
 
