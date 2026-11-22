@@ -70,6 +70,7 @@ test("a unitless 0 reads as 0px in a shorthand, and any other unitless number st
 test("blur, grid tracks and gradient stops take a unitless 0 like every other length", () => {
   assert.deepEqual(parseCssEffects({ filter: "blur(0)" }), parseCssEffects({ filter: "blur(0px)" }));
   assert.throws(() => parseCssEffects({ filter: "blur(-1px)" }), /only blur\(Npx\)/);
+  assert.deepEqual(parseCssEffects({ filter: "blur(.5PX)" }), parseCssEffects({ filter: "blur(0.5px)" }));
   assert.deepEqual(parseGridTracks("0 1fr", "gridTemplateColumns"), [{ type: "FIXED", value: 0 }, { type: "FLEX", value: 1 }]);
   assert.throws(() => parseGridTracks("0fr", "gridTemplateColumns"), /unsupported grid track/);
   assert.deepEqual(parseFill("linear-gradient(90deg, #f00 0, #00f)", "fill"), parseFill("linear-gradient(90deg, #f00 0%, #00f)", "fill"));

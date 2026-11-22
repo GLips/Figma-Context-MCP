@@ -316,17 +316,19 @@ function sideAngle(token: string, raw: string): number {
   return SIDE_ANGLE[side];
 }
 
-// `<color> [<pos>%]` stops. Position is the trailing `N%` token, or a unitless `0` (a stop position is a
-// <length-percentage>, so CSS spells 0% that way too) (the color may contain spaces, e.g.
-// `rgba(0, 0, 0, 0.5)`). Missing positions get an even spread. Stop alpha rides on the stop color.
+// `<color> [<pos>]` stops. Position is the trailing whitespace-separated `N%` token, or a unitless
+// `0`, since a stop position is a <length-percentage> and CSS spells 0% that way too. The color may
+// itself contain spaces, e.g. `rgba(0, 0, 0, 0.5)`. Missing positions get an even spread. Stop alpha
+// rides on the stop color.
 function parseStops(stops: string[], raw: string): GradientStop[] {
   if (!stops.length) throw badGradient(raw, "needs at least one color stop");
   const n = stops.length;
   return stops.map((part, i) => {
-    const m = part.match(/\s+(?:([\d.]+)%|(-?0(?:\.0+)?))$/);
-    const color = m ? part.slice(0, part.length - m[0].length).trim() : part;
-    const position = m ? (m[1] != null ? parseFloat(m[1]) / 100 : 0) : evenSpread(i, n);
-    return { position, color: parseColor(color) };
+    const m = part.match(/\s+(\S+)$/);
+    const percentPos = m && /^([\d.]+)%$/.exec(m[1]);
+    const position = percentPos ? parseFloat(percentPos[1]) / 100 : m && UNITLESS_ZERO.test(m[1]) ? 0 : undefined;
+    const color = position !== undefined ? part.slice(0, part.length - m![0].length).trim() : part;
+    return { position: position ?? evenSpread(i, n), color: parseColor(color) };
   });
 }
 
