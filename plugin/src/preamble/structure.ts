@@ -3,7 +3,8 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { registerRead } from "./egress.js";
-import type { WarningRecord } from "./warnings.js";
+import { warnings, type WarningRecord } from "./warnings.js";
+import { describeDetachedInstance } from "./detach-note.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { compileTree, treeNodes, placedTreeOf } from "./compile-tree.js";
 import type { NodeSpec, AuthoredTree } from "./schema.js";
@@ -565,15 +566,20 @@ const DETACH_SUBJECT = "flcm.detach";
  * flcm.detach(target) — break an instance's link to its component. The subtree becomes ordinary
  * layers under a FRAME with a NEW id (every sublayer id changes with it), returned as that frame's
  * handle with fresh geometry. One-way: nothing re-attaches it, so the old ids and any flcm/key
- * addressing them are worth re-reading after.
+ * addressing them are worth re-reading after. The frame carries a warning naming the component it
+ * left and the overridden layers now baked in as plain values, so the transcript keeps the step.
  */
 // A single expression on purpose: the queue slot is reserved before detach() can possibly yield,
 // which is the lock's invocation-order guarantee (see enterMutatingVerb) — don't add work above it.
 export function detach(target: Target): Promise<Handle> {
   return enterMutatingVerb(
     "detach",
-    () => resolveTarget(target),
-    (node: any) => {
+    async () => {
+      const node: any = await resolveTarget(target);
+      // Only this read is async; the note itself is built in the gate from the instance as it is then.
+      return { node, main: node.type === "INSTANCE" ? await node.getMainComponentAsync() : null };
+    },
+    ({ node, main }) => {
       assertNodeStillOnCanvas(node, DETACH_SUBJECT);
       if (node.type !== "INSTANCE") {
         throw new FlcmError(
@@ -600,12 +606,13 @@ export function detach(target: Target): Promise<Handle> {
           { node: layerOf(node) },
         );
       }
-      return node;
+      return { node, note: describeDetachedInstance(node, main) };
     },
-    (node) => {
+    ({ node, note }) => {
       const fail = beginMutatingApply(node);
       try {
         const frame = node.detachInstance();
+        warnings.add({ id: frame.id, message: note });
         return () => mintHandle(frame);
       } catch (cause) {
         throw fail(cause);
