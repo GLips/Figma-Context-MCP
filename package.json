@@ -59,6 +59,7 @@
     "probe:constraints-stretch": "tsx scripts/probe-constraints-stretch.mjs",
     "probe:queued-writes": "tsx scripts/probe-queued-writes.mjs",
     "probe:vector": "tsx scripts/probe-vector.mjs",
+    "probe:layout-flip": "tsx scripts/probe-layout-flip.mjs",
     "bench:live": "tsx scripts/bench-live.mjs",
     "docs:gen": "tsx scripts/gen-flcm-doc.ts",
     "docs:check": "tsx scripts/gen-flcm-doc.ts check",
