@@ -20,7 +20,7 @@ The earlier “17 open or deferred” total incorrectly mixed unmade decisions w
 
 “Settled” means no repeat approval is needed for the recorded scope. It does not mean implemented, tested, committed, or merged. In particular, the screenshot direction is approved for an experiment, not an unconditional slice implementation. Delivery status and historical evidence remain attached to each entry. Source changes remain uncommitted; test coverage differs by item.
 
-The ten resolved entries comprise six implemented/tested resolutions and four accepted existing behaviors. The four-entry verification group retains its batch completion gate even where individual live checks have passed. The fourteen-entry delivery group includes both undispatched features and already implemented work with residual checks; it must not be described as fourteen unimplemented fixes.
+The eleven resolved entries comprise six implemented/tested resolutions, four accepted existing behaviors, and one accepted boundary with its reporting shipped (14). The four-entry verification group retains its batch completion gate even where individual live checks have passed. The fourteen-entry delivery group includes both undispatched features and already implemented work with residual checks; it must not be described as fourteen unimplemented fixes.
 
 [Open design questions](AGENT-DX-OPEN-QUESTIONS.md) records explicit deferrals and investigation questions. First-pass evidence is historical; the current disposition takes precedence.
 

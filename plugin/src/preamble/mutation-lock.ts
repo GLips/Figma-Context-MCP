@@ -329,7 +329,7 @@ export function enterMutatingVerb<P, G, T>(
         // didn't, an edit made in Figma while the verb awaited its style links joined its undo step,
         // and Figma then undid none of it.
         if (figma.root.getPluginData(UNDO_STEP_STAMP_KEY) === stamp) {
-          // Its changes stay on the canvas, so it counts among the calls that changed the file.
+          // Its changes stay on the canvas, so it counts toward the run's documentChanged (run-executor.ts).
           recordCommittedVerb();
           throw new ConcurrentEditError({ unrolled: err });
         }
