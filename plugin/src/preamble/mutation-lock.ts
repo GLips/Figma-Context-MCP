@@ -38,7 +38,7 @@ import { beginAnnotationMutation, removeFailedAnnotationCategories } from "./ann
 import { CANCELLED_BECAUSE, hostRunCancellation, refuseIfRunFinished, reportCall } from "./host.js";
 import { openApplySpan, retargetSpanNode, type ApplySpan } from "./apply-span.js";
 import { settleApplySpan } from "./bridge.js";
-import { committedVerbCount, recordCommittedVerb } from "./verb-error.js";
+import { recordCommittedVerb } from "./verb-error.js";
 import { beginObligationLedger, retargetObligationNode } from "./obligation.js";
 import { finalizeMutatingCall, type VerifiedStyleLinks } from "./call-finalizer.js";
 import { ConcurrentEditError, FlcmError, appendToFailure, asFlcmError, describeFailure, type FlcmErrorNode } from "./flcm-error.js";
@@ -234,17 +234,13 @@ async function linkVerifiedStyles(links: VerifiedStyleLinks): Promise<void> {
   }
 }
 
-// The one place a failed call says what of the run still stands; no throw site words it. Every
-// failure leaving the lock rolled back all of its call, except an unrolled concurrent edit.
+// The one place a failed call says what of itself still stands; no throw site words it. Every
+// failure leaving the lock rolled back all of its call, except an unrolled concurrent edit, whose
+// error already says its changes stayed. The rest of the run is the server's to word
+// (FAILED_RUN_KEPT_CHANGES): a verb can't see raw figma.* writes, nor siblings that land after it.
 function sayWhatWasKept(cause: unknown): FlcmError {
-  const keptOnCanvas = cause instanceof ConcurrentEditError && cause.keptOnCanvas;
-  // A call whose changes stayed was counted already, and it isn't "before" itself.
-  const before = committedVerbCount() - (keptOnCanvas ? 1 : 0);
-  const earlier = before === 0 ? "no call before it in this run changed the file"
-    : before === 1 ? "the 1 call before it that changed the file was kept"
-    : "the " + before + " calls before it that changed the file were kept";
-  if (keptOnCanvas) return appendToFailure(cause, earlier[0].toUpperCase() + earlier.slice(1) + ".");
-  return appendToFailure(cause, "Nothing from this call was kept" + (before === 0 ? ", and " : "; ") + earlier + ".");
+  if (cause instanceof ConcurrentEditError && cause.keptOnCanvas) return cause;
+  return appendToFailure(cause, "Nothing from this call was kept.");
 }
 
 const UNDO_STEP_STAMP_KEY = "flcm/undo-step";

@@ -6,7 +6,7 @@
 // after validation passed, the agent is blind: it can't see the canvas, and re-downloading the
 // design to work out where it is costs more than the edit did. So the failure names the layer in
 // the same fields a `find` hit carries (so the agent re-targets without re-reading) and, when Figma
-// refused, Figma's own reason. What of the run still stands is the lock's to say (sayWhatWasKept).
+// refused, Figma's own reason. What of the call still stands is the lock's to say (sayWhatWasKept).
 //
 // Lives in its own module because both edit-plan.ts and structure.ts throw through it and neither
 // should import the other.
@@ -23,9 +23,8 @@ export function recordCommittedVerb(): void {
   committedVerbs++;
 }
 
-// How many mutating verbs committed so far this run. Read inside a verb's catch, it is the count
-// before the failing one (which hasn't and won't increment); read by the host after the drain, it is
-// the run's total, one of the host's two signals that the document changed (run-executor.ts executeCode).
+// How many mutating verbs committed this run. The host reads it after the drain, as one of its two
+// signals that the document changed (run-executor.ts executeCode).
 export function committedVerbCount(): number {
   return committedVerbs;
 }
