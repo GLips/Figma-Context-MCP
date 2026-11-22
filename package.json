@@ -33,7 +33,7 @@
   ],
   "scripts": {
     "build": "tsup --dts",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc --noEmit && tsc -p scripts",
     "test": "vitest run",
     "start": "node dist/bin.js",
     "start:cli": "node dist/bin.js --stdio",

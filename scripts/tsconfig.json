@@ -1,0 +1,14 @@
+{
+  // Every script that imports the server's or plugin's source is type-checked here, so a call shape
+  // that changes under it fails `pnpm type-check` instead of a live session. Kept out of the root
+  // program, which feeds `tsup --dts`.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // The .mjs files here are plain Node utilities that import no source; the gate is the .ts scripts.
+    "checkJs": false
+  },
+  "include": ["./**/*.ts"],
+  // Its own package with its own config, checked by check:read-entry against the built output.
+  "exclude": ["./read-entry-consumer"]
+}

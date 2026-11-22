@@ -31,12 +31,12 @@ const jsonBytes = Buffer.byteLength(jsonOut, "utf8");
 const treeBytes = Buffer.byteLength(treeOut, "utf8");
 
 const nodeCount = countNodes(design.nodes);
-const styleCount = Object.keys(design.globalVars.styles).length;
+const styleCount = Object.keys(design.styles).length;
 const componentCount = Object.keys(design.components).length;
 
 console.log(`Fixture: ${inputPath}`);
 console.log(`  nodes: ${nodeCount}`);
-console.log(`  globalVars styles: ${styleCount}`);
+console.log(`  styles: ${styleCount}`);
 console.log(`  components: ${componentCount}`);
 console.log();
 
