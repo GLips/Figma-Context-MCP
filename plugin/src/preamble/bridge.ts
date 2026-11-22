@@ -372,7 +372,7 @@ function applyContainer(node: any, authorized: AuthorizedLayout, tokens: Resolve
   const ownBeforeFlip = previous.word !== next.word ? flipLayoutMode(node, previous, next) : undefined;
   layoutBehavior(node).container(node, layout, previous, tokens);
   // After the container words: a grid hugs only once its tracks allow it.
-  if (ownBeforeFlip && next.kind !== "free") restateOwnSizing(node, next, ownBeforeFlip);
+  if (ownBeforeFlip) restateOwnSizing(node, next, ownBeforeFlip);
   if (layout.padding) {
     const p = layout.padding;
     writeBindable(node, "paddingTop", p.top, tokens);
@@ -413,8 +413,10 @@ function flipLayoutMode(node: any, previous: LayoutMode, next: LayoutMode): read
 // The frame's own sizing keeps its word per literal axis: Figma stores it as primary/counter, which
 // a row↔column flip would otherwise swap between width and height. A hug only survives from a
 // layout (a free-form frame hugs nothing), and a filled axis gets only what stretch() itself
-// writes: a main-axis FIXED, since a primary hug beats a stretch.
-function restateOwnSizing(node: any, next: Exclude<LayoutMode, { kind: "free" }>, own: readonly OwnAxisBeforeFlip[]): void {
+// writes: a main-axis FIXED, since a primary hug beats a stretch. Into free-form nothing hugs, so
+// every axis holds the px it showed.
+function restateOwnSizing(node: any, next: LayoutMode, own: readonly OwnAxisBeforeFlip[]): void {
+  if (next.kind === "free") { restoreSizeAfterFlip(node, { width: own[0].px, height: own[1].px }); return; }
   const words: NonNullable<WriteLayout["sizing"]> = {};
   for (const { axis, word } of own) {
     if (word === "fill") { if (next.kind === "flow" && next.main === axis) words[axis] = "fixed"; }
