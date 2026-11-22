@@ -134,7 +134,8 @@ export function resizeToPlannedSize(
 /**
  * Put back the size a node showed before a layout-mode flip moved it (a hug that took over, a fill
  * whose mark was cleared). Restores, so nothing is tracked: no word of this call asked for a size.
- * Only an axis that moved is written, since resize() fixes every axis it touches.
+ * Writes nothing when neither axis moved; otherwise resize() fixes BOTH axes of an auto-layout
+ * frame, so the caller writes its hugs back after.
  */
 export function restoreSizeAfterFlip(node: SizingNode, size: { width: number; height: number }): void {
   if (Math.abs(size.width - node.width) > 0.01 || Math.abs(size.height - node.height) > 0.01) node.resize(size.width, size.height);

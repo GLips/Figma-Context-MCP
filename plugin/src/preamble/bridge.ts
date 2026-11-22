@@ -372,7 +372,7 @@ function applyContainer(node: any, authorized: AuthorizedLayout, tokens: Resolve
   const ownBeforeFlip = previous.word !== next.word ? flipLayoutMode(node, previous, next) : undefined;
   layoutBehavior(node).container(node, layout, previous, tokens);
   // After the container words: a grid hugs only once its tracks allow it.
-  if (ownBeforeFlip) restateOwnSizing(node, next, ownBeforeFlip);
+  if (ownBeforeFlip && next.kind !== "free") behaviorForMode(next).ownSize(node, hugWordsOf(ownBeforeFlip));
   if (layout.padding) {
     const p = layout.padding;
     writeBindable(node, "paddingTop", p.top, tokens);
@@ -388,44 +388,53 @@ type OwnAxisBeforeFlip = { axis: Axis; word: string | undefined; px: number };
 
 // A flip moves every in-flow child to a new placement at once, so each child's fill follows the
 // move rule (fillAxesLostToPlacement): kept and re-aimed between row, column and grid, pinned to its
-// px into free-form. Returns the frame's own sizing per literal axis, for restateOwnSizing.
+// px into free-form. The frame's own sizing keeps its word per literal axis: Figma stores it as
+// primary/counter, which a row↔column flip would otherwise swap between width and height. Returns
+// that sizing, whose hugs the caller writes once the container words allow them.
 function flipLayoutMode(node: any, previous: LayoutMode, next: LayoutMode): readonly OwnAxisBeforeFlip[] {
-  const own = AXIS_NAMES.map(axis => ({ axis, word: convertSizing(node[AXES[axis].sizing]), px: node[AXES[axis].dimension] as number }));
+  const own = AXIS_NAMES.map(axis => ({ axis, word: ownWordBeforeFlip(node, axis, previous), px: node[AXES[axis].dimension] as number }));
   const children = (node.children ?? []).filter((child: any) => child.layoutPositioning !== "ABSOLUTE").map((child: any) => {
     // A free-form child has no fill word: a mark parked on it is inert, and STRETCH constraints describe the box.
     const filled = previous.kind === "free" ? [] : AXIS_NAMES.filter(axis => convertSizing(child[AXES[axis].sizing]) === "fill");
     const lost = fillAxesLostToPlacement(child, filled, previous.kind, next.kind);
-    return { child, kept: filled.filter(axis => !lost.includes(axis)), lost, size: { width: child.width as number, height: child.height as number } };
+    const hugs = AXIS_NAMES.filter(axis => convertSizing(child[AXES[axis].sizing]) === "hug");
+    return { child, kept: filled.filter(axis => !lost.includes(axis)), lost, hugs, size: { width: child.width as number, height: child.height as number } };
   });
   // Cleared under the OLD mode, where each mark still means the axis it filled: Figma re-reads a
   // mark on the new axes the moment the mode changes, and that size outlives clearing it after
   // [verified live, fig-125]. FREE's clear is the guard against marks parked by the UI.
   layoutBehavior(node).clearChildren(node);
   node.layoutMode = next.native;
+  fixOwnSizing(node, next, own);
   // Before the container words, so an alignItems in the same delta has the last word on cross fill.
-  for (const { child, kept, lost, size } of children) {
+  for (const { child, kept, lost, hugs, size } of children) {
     if (kept.length && next.kind !== "free") behaviorForMode(next).fill(node, child, fillContextFor(next, kept), false);
-    if (lost.length) pinAxesAt(child, lost, size);
+    if (lost.length) pinAxesAt(child, lost, hugs, size);
   }
   return own;
 }
 
-// The frame's own sizing keeps its word per literal axis: Figma stores it as primary/counter, which
-// a row↔column flip would otherwise swap between width and height. A hug only survives from a
-// layout (a free-form frame hugs nothing), and a filled axis gets only what stretch() itself
-// writes: a main-axis FIXED, since a primary hug beats a stretch. Into free-form nothing hugs, so
-// every axis holds the px it showed.
-function restateOwnSizing(node: any, next: LayoutMode, own: readonly OwnAxisBeforeFlip[]): void {
-  if (next.kind === "free") { restoreSizeAfterFlip(node, { width: own[0].px, height: own[1].px }); return; }
+// A free-form frame hugs nothing, whatever raw axis modes it left parked when it left a layout.
+function ownWordBeforeFlip(node: any, axis: Axis, previous: LayoutMode): string | undefined {
+  const word = convertSizing(node[AXES[axis].sizing]);
+  return previous.kind === "free" && word === "hug" ? "fixed" : word;
+}
+
+// Every axis but a fill is fixed at the px it showed, so the container words (a grid's track and
+// sizing checks) read sizes that are the author's, not raw modes the flip swapped. A filled axis
+// gets only what stretch() itself writes: a main-axis FIXED, since a primary hug beats a stretch.
+// Hugs come back after the container words (hugWordsOf). Into free-form nothing hugs at all.
+function fixOwnSizing(node: any, next: LayoutMode, own: readonly OwnAxisBeforeFlip[]): void {
+  const [horizontal, vertical] = own;
+  restoreSizeAfterFlip(node, { width: horizontal.word === "fill" ? node.width : horizontal.px, height: vertical.word === "fill" ? node.height : vertical.px });
+  if (next.kind === "free") return;
   const words: NonNullable<WriteLayout["sizing"]> = {};
-  for (const { axis, word } of own) {
-    if (word === "fill") { if (next.kind === "flow" && next.main === axis) words[axis] = "fixed"; }
-    else words[axis] = word === "hug" ? "hug" : "fixed";
-  }
-  const keeps = (i: 0 | 1) => own[i].word === "fill" || words[own[i].axis] === "hug";
-  // resize() fixes every axis it touches, so the hug words land after it.
-  restoreSizeAfterFlip(node, { width: keeps(0) ? node.width : own[0].px, height: keeps(1) ? node.height : own[1].px });
+  for (const { axis, word } of own) if (word !== "fill" || (next.kind === "flow" && next.main === axis)) words[axis] = "fixed";
   behaviorForMode(next).ownSize(node, words);
+}
+
+function hugWordsOf(own: readonly OwnAxisBeforeFlip[]): NonNullable<WriteLayout["sizing"]> {
+  return Object.fromEntries(own.filter(({ word }) => word === "hug").map(({ axis }) => [axis, "hug"]));
 }
 
 function fillContextFor(mode: Exclude<LayoutMode, { kind: "free" }>, axes: readonly Axis[]): ChildLayout {
@@ -434,11 +443,13 @@ function fillContextFor(mode: Exclude<LayoutMode, { kind: "free" }>, axes: reado
 }
 
 // A fill that cannot carry over keeps the px it had: fixed on its own axis, or a hug it fell back
-// to (a cross-stretched child's restored hug) would re-measure it to its content.
-function pinAxesAt(child: any, axes: readonly Axis[], size: { width: number; height: number }): void {
+// to (a cross-stretched child's restored hug) would re-measure it to its content. The child's own
+// hugs on other axes are written back after the resize, which fixes every axis it touches.
+function pinAxesAt(child: any, lost: readonly Axis[], hugs: readonly Axis[], size: { width: number; height: number }): void {
   const own = layoutModeOf(child);
-  if (own.kind !== "free") behaviorForMode(own).ownSize(child, Object.fromEntries(axes.map(axis => [axis, "fixed"])));
-  restoreSizeAfterFlip(child, { width: axes.includes("horizontal") ? size.width : child.width, height: axes.includes("vertical") ? size.height : child.height });
+  if (own.kind !== "free") behaviorForMode(own).ownSize(child, Object.fromEntries(lost.map(axis => [axis, "fixed"])));
+  restoreSizeAfterFlip(child, { width: lost.includes("horizontal") ? size.width : child.width, height: lost.includes("vertical") ? size.height : child.height });
+  if (own.kind !== "free") behaviorForMode(own).ownSize(child, Object.fromEntries(hugs.filter(axis => !lost.includes(axis)).map(axis => [axis, "hug"])));
 }
 
 // Own-axis sizing, applied AFTER children so a `hug` axis measures real content. Carries out the
