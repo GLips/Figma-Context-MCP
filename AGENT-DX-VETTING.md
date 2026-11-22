@@ -346,12 +346,14 @@ All are settled scope per REMAINING §2.
 
 ### A-44. Loose ends: probe litter and one unreproduced `editMany` miss ⚪
 
-**Status:** open.
+**Status:** fixed (fig-181).
 
 - Failed probes still leave nodes: host-side `fail()` just exits, and three probes have no `finally`. This is dev-only.
 - One `editMany` entry didn't land and couldn't be reproduced. It is recorded, and there is no action.
 
 **Fix (note):** Look at `fail()` vs. reply ordering. Otherwise, ignore unless the `editMany` miss recurs.
+
+**Outcome:** Every live probe now ends through one harness (`scripts/probes/live-probe.ts`). It names each probe's nodes with a prefix unique to the run and, however the probe ends, sweeps them in a separate run and commits the removal; if it can't, it prints the prefix to delete by hand. The original incident's cause stays unknown. The guess that the process exited before the plugin's cleanup landed is refuted: the plugin replies only after the run's own `finally` has finished. The `editMany` miss is closed by the call finalizer: a write that doesn't land now fails the call and rolls it back.
 
 **Confidence:** low · **Size:** XS · **Sources:** GTD1 §9, SE §9
 
@@ -365,7 +367,7 @@ The code clearly shows each of these. Every entry is from a read of HEAD `bcc343
 | ---- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | B-1  | Writes outlive the reply                                                                                 | Queue drained before reply, plus a "N write(s) finished after your code returned" warning (`plugin/src/code.ts:1011,1034-1040`, `43bd428`)                                   | CS §4 `[HR]`                                                                               |
 | B-2  | Instance read-modify-write drops nested edits                                                            | Echoed children lifted into `overrides[path]`; conflicts refused (`compile-tree.ts:57-61,245-295`). Numeric sizes on the echo are deliberately dropped                       | CS §5 `[HR]`                                                                               |
-| B-3  | `pin: "stretch"` resizes the authored node                                                               | `43bd428` ("covers the parent after the parent's own size settles, on both axes"); `scripts/probe-constraints-stretch.mjs`. Not re-verified live                             | CS §6 `[HR]`                                                                               |
+| B-3  | `pin: "stretch"` resizes the authored node                                                               | `43bd428` ("covers the parent after the parent's own size settles, on both axes"); `scripts/probes/constraints-stretch.ts`. Not re-verified live                             | CS §6 `[HR]`                                                                               |
 | B-4  | Stale per-request runtime bypasses cancellation (run-binding)                                            | Stored runtimes refused after the run settles (`code.ts:966-976`, `mutation-lock.ts:113-124`). The full redesign and function storage were judged not worth building (CS §8) | CS §8 `[HR]`                                                                               |
 | B-5  | No authored paint stack                                                                                  | `d006833`, top-first arrays                                                                                                                                                  | CS §7 `[HUMAN APPROVED]`                                                                   |
 | B-6  | `d` + width/height rescales the path; `svg` not themeable                                                | `1a2f2d1`                                                                                                                                                                    | CS §10 `[HR]`                                                                              |

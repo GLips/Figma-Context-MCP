@@ -1558,7 +1558,7 @@ export function createFigmaMock() {
     // and `children` is the page list the page verbs read and createPage grows.
     root: { name: "Untitled", children: [page], setPluginData: (k, v) => page.setPluginData(k, v), getPluginData: (k) => page.getPluginData(k) },
     // Undo API: RECORDED, not emulated — real history semantics are the live probe's to ground
-    // (scripts/probe-commit-undo.mjs). Tests assert the SEQUENCE of calls the verb scaffold makes
+    // (scripts/probes/commit-undo.ts). Tests assert the SEQUENCE of calls the verb scaffold makes
     // (entry seal / success commit / failure commit+trigger). The one thing a pop reverts is the
     // lock's undo-step stamp, unless a test sets undoStepMerged: live, once an edit made in Figma
     // joins a plugin's undo step, triggerUndo reverts none of that step (verified 2026-10-24).

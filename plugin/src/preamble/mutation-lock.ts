@@ -161,7 +161,7 @@ function refuseIfCancelled(): void {
  *
  * The failure path's commit is LOAD-BEARING, not a bookkeeping nicety: figma.triggerUndo() reverts
  * the last COMMITTED step and swallows uncommitted trailing writes with it (hand-verified
- * 2026-08-07; scripts/probe-commit-undo.mjs is the standing runbook). Bare triggerUndo over the
+ * 2026-08-07; scripts/probes/commit-undo.ts is the standing runbook). Bare triggerUndo over the
  * failed verb's writes would eat the previous step too. The entry seal plus the stamp are what
  * bound the pop: whatever preceded the verb — earlier verbs, raw figma.* writes, a human's edit —
  * is already sealed into its own step, and the stamp guarantees THIS verb's step exists, so

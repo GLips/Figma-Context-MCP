@@ -16,23 +16,15 @@ import { fileURLToPath } from "node:url";
 
 /**
  * The commercial source roots. A trailing slash is a directory (everything under it); anything else
- * is one exact file. Write-path scripts stay in scripts/ beside the MIT tooling, so they are listed
- * one by one — a new probe must be added here, and until it is, its header fails this gate.
+ * is one exact file. Write-path scripts stay in scripts/ beside the MIT tooling, so those outside
+ * scripts/probes/ are listed one by one: a new one must be added here, or its header fails this gate.
  */
 export const COMMERCIAL_PATHS = [
   "src/commercial/",
   "plugin/",
   "scripts/bridge-contract.mjs",
   "scripts/gen-flcm-doc.ts",
-  "scripts/probe-commit-undo.mjs",
-  "scripts/probe-grid.mjs",
-  "scripts/probe-line-fill.mjs",
-  "scripts/probe-midrun-await.mjs",
-  "scripts/probe-link.mjs",
-  "scripts/probe-constraints-stretch.mjs",
-  "scripts/probe-queued-writes.mjs",
-  "scripts/probe-vector.mjs",
-  "scripts/bench-live.mjs",
+  "scripts/probes/",
 ];
 
 const COMMERCIAL_SPDX_ID = "LicenseRef-Framelink-Commercial";

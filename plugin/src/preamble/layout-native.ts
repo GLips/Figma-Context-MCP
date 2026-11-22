@@ -89,7 +89,7 @@ function flowBehavior(mode: Extract<LayoutMode, { kind: "flow" }>): LayoutBehavi
 // node whose OWN mode is grid. Figma keeps one word per axis: `layoutSizing*` is derived from the
 // flow marks under a row/column and writes back through them, so a grid child marked STRETCH and
 // then given its own axis mode loses the mark to the second write [verified live: layoutAlign
-// "STRETCH" reads FILL, and layoutSizing* = "FIXED" resets it to INHERIT — scripts/probe-grid.mjs].
+// "STRETCH" reads FILL, and layoutSizing* = "FIXED" resets it to INHERIT — scripts/probes/grid.ts].
 // Stating the fill as the native word is what makes the order irrelevant.
 function fillAxis(child: any, axis: Axis): void { child[AXES[axis].sizing] = "FILL"; }
 
@@ -194,7 +194,7 @@ export function layoutBehavior(node: { layoutMode?: string }): LayoutBehavior { 
 /**
  * Make room for a child about to enter an implicit-row grid. Growth only: Figma would otherwise
  * grow a FIXED row of its own the moment a child lands past the last cell [observed live,
- * scripts/probe-grid.mjs], and a FIXED row in a hug-height grid is a size nobody authored. A grid
+ * scripts/probes/grid.ts], and a FIXED row in a hug-height grid is a size nobody authored. A grid
  * whose rows the author NAMED is left exactly as named, and a removal leaves its row behind — an
  * empty hug track is zero tall.
  */
