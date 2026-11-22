@@ -17,6 +17,7 @@ interface LayoutBehavior {
   /** Returns the axis a container's stretch filled, which that container word owes. */
   fill(parent: any, child: any, context: ChildLayout, crossStretch: boolean): Axis | undefined;
   clearFill(parent: any, child: any, layout: WriteLayout): void;
+  /** Drop every child's fill marks under the mode that set them, before the parent's mode changes. */
   clearChildren(parent: any): void;
   place(parent: any, child: any, context: ChildLayout): void;
 }

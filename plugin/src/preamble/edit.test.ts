@@ -16,6 +16,7 @@ import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { inNextRun } from "../../harness/next-run.js";
 import { image } from "./value-sugar.js";
 import { render, edit } from "./runtime.js";
+import { get } from "./read.js";
 
 let figma = createFigmaMock();
 
@@ -330,29 +331,62 @@ test('"hug" on a node with nothing to measure rejects; naming mode in the same d
   assert.equal(inner.primaryAxisSizingMode, "AUTO");
 });
 
-test("a direction change clears BOTH flow marks — layoutGrow too, and NONE→row does not resurrect them", async () => {
+test("a layout-mode flip keeps each child's fill on its literal axis, and pins it to px into free-form", async () => {
   const out = await render({
     type: "FRAME",
     key: "row",
     width: 300,
     height: 100,
     layout: { mode: "row" },
-    children: [{ type: "RECTANGLE", key: "grow", width: "fill", height: 40 }],
+    children: [{ type: "RECTANGLE", key: "kid", width: "fill", height: 40 }],
   });
-  const grow = await figma.getNodeByIdAsync(specNode(out, "grow").id);
-  assert.equal(grow.layoutGrow, 1);
+  const row = await figma.getNodeByIdAsync(specNode(out, "row").id);
+  const kid = await figma.getNodeByIdAsync(specNode(out, "kid").id);
+  const sizing = () => [kid.layoutSizingHorizontal, kid.layoutSizingVertical, kid.width, kid.height];
+  // Every layout reads fill as a share of itself, so the fill is re-aimed: grow ↔ stretch ↔ FILL.
+  for (const mode of ["column", "grid", "row"] as const) {
+    await edit("row", { layout: mode === "grid" ? { mode, gridTemplateColumns: "1fr" } : { mode } });
+    assert.deepEqual(sizing(), ["FILL", "FIXED", 300, 40], mode);
+  }
+  // Read after the flip, the frame pastes back as the same layout.
   await edit("row", { layout: { mode: "column" } });
-  assert.equal(grow.layoutGrow, 0);
-  // Park at NONE with a fresh mark (Figma keeps the child property; only the flip cleanup touches
-  // it), then re-enter a direction: the stale grow must not come back to life.
-  await edit("grow", { width: "fill" }); // column: width is the counter axis → STRETCH…
-  await edit("row", { layout: { mode: "row" } });
-  assert.equal(grow.layoutAlign, "INHERIT"); // …and the flip cleared it
-  await edit("grow", { width: "fill" }); // row: layoutGrow = 1 again
+  const { node: template } = await get(row);
+  delete template.id;
+  for (const child of template.children ?? []) delete child.id;
+  const rebuilt = await figma.getNodeByIdAsync((await render(template)).id);
+  const copy = rebuilt.children[0];
+  assert.deepEqual([rebuilt.layoutMode, rebuilt.width, rebuilt.height], ["VERTICAL", 300, 100]);
+  assert.deepEqual([copy.layoutSizingHorizontal, copy.width, copy.height], ["FILL", 300, 40]);
+  // Free-form reads fill as the parent's box: the child keeps its px and no mark is left parked.
   await edit("row", { layout: { mode: "none" } });
-  assert.equal(grow.layoutGrow, 1); // parked, not cleared — NONE is not a direction
+  assert.deepEqual([kid.layoutGrow, kid.layoutAlign, kid.width, kid.height], [0, "INHERIT", 300, 40]);
+  // A mark parked under free-form by the UI must not come back to life when a direction returns.
+  kid.layoutGrow = 1;
   await edit("row", { layout: { mode: "row" } });
-  assert.equal(grow.layoutGrow, 0); // NONE→row establishes a direction: no resurrection
+  assert.deepEqual([kid.layoutGrow, kid.width], [0, 300]);
+});
+
+test("a layout-mode flip keeps the frame's own hug or fixed size on each literal axis", async () => {
+  const out = await render({
+    type: "FRAME",
+    key: "box",
+    width: "hug",
+    height: 200,
+    layout: { mode: "row" },
+    children: [{ type: "RECTANGLE", width: 40, height: 40 }],
+  });
+  const box = await figma.getNodeByIdAsync(out.id);
+  const own = () => [box.layoutSizingHorizontal, box.layoutSizingVertical, box.width, box.height];
+  for (const mode of ["column", "grid", "row"] as const) {
+    await edit("box", { layout: mode === "grid" ? { mode, gridTemplateColumns: "auto" } : { mode } });
+    assert.deepEqual(own(), ["HUG", "FIXED", 40, 200], mode);
+  }
+  // Into free-form a hug becomes the px it shows; back out, every axis is fixed at that px.
+  await edit("box", { layout: { mode: "none" } });
+  assert.deepEqual([box.width, box.height], [40, 200]);
+  await render({ type: "FRAME", key: "free", width: 300, height: 200, children: [{ type: "RECTANGLE", width: 40, height: 40 }] });
+  const free = await figma.getNodeByIdAsync((await edit("free", { layout: { mode: "row" } })).id);
+  assert.deepEqual([free.layoutSizingHorizontal, free.layoutSizingVertical, free.width, free.height], ["FIXED", "FIXED", 300, 200]);
 });
 
 test("a LINE's `width` is its length: it fills under a column, and nothing else sizes it", async () => {

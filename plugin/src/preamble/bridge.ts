@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { warnings } from "./warnings.js";
-import { LAYOUT_MODES, CONSTRAINT_H, CONSTRAINT_V, layoutModeOf, effectiveLayoutMode, childLayout, placementKind, fillReading, type Axis, type ChildLayout, type LayoutMode } from "./layout-mode.js";
+import { AXES, LAYOUT_MODES, CONSTRAINT_H, CONSTRAINT_V, layoutModeOf, effectiveLayoutMode, childLayout, placementKind, fillReading, type Axis, type ChildLayout, type LayoutMode } from "./layout-mode.js";
 import { behaviorForMode, layoutBehavior, applySiblingOrder, growImplicitGridRows } from "./layout-native.js";
 import { aNodeOfType, hasContainerLayout } from "./vocabulary.js";
 import type { LiveTreeNode } from "./live-tree.js";
@@ -13,7 +13,7 @@ import type { ExposureWrite } from "./instance-exposure.js";
 import type { OverridePlan } from "./instance.js";
 import type { NodeSpec } from "./schema.js";
 import { applyBounds, assertBounds } from "./size-bounds.js";
-import { resizeToPlannedSize, trackSizing } from "./sizing-diagnostics.js";
+import { resizeToPlannedSize, restoreSizeAfterFlip, trackSizing } from "./sizing-diagnostics.js";
 import { concedeRealization } from "./obligation.js";
 import { settleAspectRatio, lockBuiltPathAspectRatio } from "./aspect-ratio.js";
 import {
@@ -369,11 +369,10 @@ function applyContainer(node: any, authorized: AuthorizedLayout, tokens: Resolve
   const next = effectiveLayoutMode(layout, node);
   // Disable wrapping under the old mode before a direction change; only live rows accept the setter.
   if (layout.wrap === false && previous.word === "row") node.layoutWrap = "NO_WRAP";
-  if (layout.mode !== undefined) {
-    if (next.kind !== "free" && previous.word !== next.word) layoutBehavior(node).clearChildren(node);
-    node.layoutMode = next.native;
-  }
+  const ownBeforeFlip = previous.word !== next.word ? flipLayoutMode(node, previous, next) : undefined;
   layoutBehavior(node).container(node, layout, previous, tokens);
+  // After the container words: a grid hugs only once its tracks allow it.
+  if (ownBeforeFlip && next.kind !== "free") restateOwnSizing(node, next, ownBeforeFlip);
   if (layout.padding) {
     const p = layout.padding;
     writeBindable(node, "paddingTop", p.top, tokens);
@@ -381,6 +380,63 @@ function applyContainer(node: any, authorized: AuthorizedLayout, tokens: Resolve
     writeBindable(node, "paddingBottom", p.bottom, tokens);
     writeBindable(node, "paddingLeft", p.left, tokens);
   }
+}
+
+const AXIS_NAMES = ["horizontal", "vertical"] as const;
+
+type OwnAxisBeforeFlip = { axis: Axis; word: string | undefined; px: number };
+
+// A flip moves every in-flow child to a new placement at once, so each child's fill follows the
+// move rule (fillAxesLostToPlacement): kept and re-aimed between row, column and grid, pinned to its
+// px into free-form. Returns the frame's own sizing per literal axis, for restateOwnSizing.
+function flipLayoutMode(node: any, previous: LayoutMode, next: LayoutMode): readonly OwnAxisBeforeFlip[] {
+  const own = AXIS_NAMES.map(axis => ({ axis, word: convertSizing(node[AXES[axis].sizing]), px: node[AXES[axis].dimension] as number }));
+  const children = (node.children ?? []).filter((child: any) => child.layoutPositioning !== "ABSOLUTE").map((child: any) => {
+    // A free-form child has no fill word: a mark parked on it is inert, and STRETCH constraints describe the box.
+    const filled = previous.kind === "free" ? [] : AXIS_NAMES.filter(axis => convertSizing(child[AXES[axis].sizing]) === "fill");
+    const lost = fillAxesLostToPlacement(child, filled, previous.kind, next.kind);
+    return { child, kept: filled.filter(axis => !lost.includes(axis)), lost, size: { width: child.width as number, height: child.height as number } };
+  });
+  // Cleared under the OLD mode, where each mark still means the axis it filled: Figma re-reads a
+  // mark on the new axes the moment the mode changes, and that size outlives clearing it after
+  // [verified live, fig-125]. FREE's clear is the guard against marks parked by the UI.
+  layoutBehavior(node).clearChildren(node);
+  node.layoutMode = next.native;
+  // Before the container words, so an alignItems in the same delta has the last word on cross fill.
+  for (const { child, kept, lost, size } of children) {
+    if (kept.length && next.kind !== "free") behaviorForMode(next).fill(node, child, fillContextFor(next, kept), false);
+    if (lost.length) pinAxesAt(child, lost, size);
+  }
+  return own;
+}
+
+// The frame's own sizing keeps its word per literal axis: Figma stores it as primary/counter, which
+// a row↔column flip would otherwise swap between width and height. A hug only survives from a
+// layout (a free-form frame hugs nothing), and a filled axis gets only what stretch() itself
+// writes: a main-axis FIXED, since a primary hug beats a stretch.
+function restateOwnSizing(node: any, next: Exclude<LayoutMode, { kind: "free" }>, own: readonly OwnAxisBeforeFlip[]): void {
+  const words: NonNullable<WriteLayout["sizing"]> = {};
+  for (const { axis, word } of own) {
+    if (word === "fill") { if (next.kind === "flow" && next.main === axis) words[axis] = "fixed"; }
+    else words[axis] = word === "hug" ? "hug" : "fixed";
+  }
+  const keeps = (i: 0 | 1) => own[i].word === "fill" || words[own[i].axis] === "hug";
+  // resize() fixes every axis it touches, so the hug words land after it.
+  restoreSizeAfterFlip(node, { width: keeps(0) ? node.width : own[0].px, height: keeps(1) ? node.height : own[1].px });
+  behaviorForMode(next).ownSize(node, words);
+}
+
+function fillContextFor(mode: Exclude<LayoutMode, { kind: "free" }>, axes: readonly Axis[]): ChildLayout {
+  const layout: WriteLayout = { sizing: Object.fromEntries(axes.map(axis => [axis, "fill"])) };
+  return mode.kind === "flow" ? { kind: "flow", mode, layout } : { kind: "grid", layout };
+}
+
+// A fill that cannot carry over keeps the px it had: fixed on its own axis, or a hug it fell back
+// to (a cross-stretched child's restored hug) would re-measure it to its content.
+function pinAxesAt(child: any, axes: readonly Axis[], size: { width: number; height: number }): void {
+  const own = layoutModeOf(child);
+  if (own.kind !== "free") behaviorForMode(own).ownSize(child, Object.fromEntries(axes.map(axis => [axis, "fixed"])));
+  restoreSizeAfterFlip(child, { width: axes.includes("horizontal") ? size.width : child.width, height: axes.includes("vertical") ? size.height : child.height });
 }
 
 // Own-axis sizing, applied AFTER children so a `hug` axis measures real content. Carries out the
@@ -706,10 +762,7 @@ function liveParentLayoutFacts(parent: any): ParentLayoutFacts {
   };
 }
 
-// Every layout delta the current verb is applying, by node id. A batch hands the WHOLE map rather
-// than one parent's delta because the projection below has to reach the grandparent: a container's
-// direction write clears its children's flow marks, so whether a parent's `fill` survives is the
-// grandparent's answer, not the parent's.
+// Every layout delta the current verb is applying, by node id.
 export type BatchLayoutDeltas = Record<string, WriteLayout>;
 
 /**
@@ -722,53 +775,23 @@ export type BatchLayoutDeltas = Record<string, WriteLayout>;
  * stores the mark and silently never honors it, the one outcome this surface rejects everywhere
  * else. Answering from the pre-batch canvas gets both backwards.
  *
- * TWO levels deep, and no further (ADR-0013): the parent's own delta, plus the grandparent's for
- * the one question the parent cannot answer about itself (does its fill survive). Projecting the
- * whole chain would mean simulating the batch; depth-ordered apply lands the rest correctly, and
- * anything still wrong is an apply-time refusal under invariant 2. A stated rule, not a derivation
- * — a verb that widens it re-argues the ADR rather than extending this function.
+ * The parent's own delta only, within ADR-0013's two-level bound. A grandparent's flip cannot turn
+ * the parent into a hug: between layouts its fill is re-aimed, and into free-form it is pinned at its
+ * px (flipLayoutMode). The parent's own flip keeps each literal axis's word, and a free-form frame
+ * gaining a direction keeps its fixed size, so an unnamed axis hugs after exactly when it hugs now.
  */
 function projectedParentLayoutFacts(parent: any, deltas: BatchLayoutDeltas | undefined): ParentLayoutFacts {
   const live = liveParentLayoutFacts(parent);
   const parentDelta = parent && deltas ? deltas[parent.id] : undefined;
   if (!parentDelta) return live;
-  const nextMode = effectiveLayoutMode(parentDelta, parent);
-  const parentIsAuto = nextMode.kind !== "free";
+  const mode = effectiveLayoutMode(parentDelta, parent);
+  const parentIsAuto = mode.kind !== "free";
   const sizing = parentDelta.sizing || {};
-  // Does the delta ESTABLISH a direction (off→row/column, or a row↔column flip)? Then the live
-  // effective sizing is the wrong reading for an axis the delta doesn't name, in the one direction
-  // that matters: it was measured under the OLD direction. A free-form frame reports "hugs nothing"
-  // (nothing hugs off auto-layout) while its raw axis modes wait underneath — live, a fresh frame
-  // turned row comes up primary AUTO, counter FIXED — so the instant `mode:"row"` lands its width
-  // hugs, and a sibling entry's percent width against it is the cycle assertPercentResolvable
-  // exists to name. Same swap on a row↔column flip: the axis each raw mode governs moves with the
-  // direction.
-  const establishesDirection = parentIsAuto && parentDelta.mode != null && parentDelta.mode !== layoutModeOf(parent).word;
-  // A fill is a MARK on the parent, honored by the grandparent's flow — so a grandparent whose own
-  // delta re-aims that flow (any direction change: applyContainer clears every child's flow marks,
-  // and "none" leaves them parked and inert) stops honoring it, and the parent falls back to its
-  // raw axis mode. Read from the batch, not the canvas, or the carve-out below saves a parent the
-  // batch is about to un-fill.
-  const grandparent = parent ? parent.parent : null;
-  const grandparentDelta = grandparent && deltas ? deltas[grandparent.id] : undefined;
-  const fillSurvives =
-    !grandparentDelta || grandparentDelta.mode == null || grandparentDelta.mode === layoutModeOf(grandparent).word;
-  const unnamedAxisHugs = function (isWidth: boolean): boolean {
-    if (!parentIsAuto) return false; // hug is meaningless off auto-layout
-    // The live effective reading holds unless the batch invalidates what produced it — either the
-    // parent's own direction moved (so each raw mode governs a different axis now) or its fill
-    // stopped being honored. Then read the raw modes, exactly as applyOwnSizing will.
-    if (!establishesDirection && fillSurvives) return isWidth ? live.hugW : live.hugH;
-    // Fill is realized from ABOVE, so where it survives it still isn't a hug (the same case
-    // parentHugFacts reads effective sizing for).
-    if (fillSurvives && convertSizing(parent[isWidth ? "layoutSizingHorizontal" : "layoutSizingVertical"]) === "fill") return false;
-    return behaviorForMode(nextMode).rawHugs(parent, isWidth ? "horizontal" : "vertical");
-  };
   return {
     isPage: live.isPage, // a props-only delta never reparents
-    mode: effectiveLayoutMode(parentDelta, parent),
-    hugW: sizing.horizontal !== undefined ? parentIsAuto && sizing.horizontal === "hug" : unnamedAxisHugs(true),
-    hugH: sizing.vertical !== undefined ? parentIsAuto && sizing.vertical === "hug" : unnamedAxisHugs(false),
+    mode,
+    hugW: parentIsAuto && (sizing.horizontal !== undefined ? sizing.horizontal === "hug" : live.hugW),
+    hugH: parentIsAuto && (sizing.vertical !== undefined ? sizing.vertical === "hug" : live.hugH),
   };
 }
 
@@ -853,13 +876,22 @@ const NO_CARRIED_AXES: ReadonlySet<Axis> = new Set();
 // the call's write point and finalizer hold it to that px). Between layouts (row, column, grid) it
 // is re-aimed instead. A fill this call writes over another sizing is read fresh wherever it lands.
 function rederiveCarriedFill(node: any, wl: WriteLayout, overrides: WriteLayout | undefined, carried: ReadonlySet<Axis>, landing: ChildLayout["kind"]): void {
-  if (fillReading(landing) === fillReading(placementKind(layoutModeOf(node.parent), node.layoutPositioning === "ABSOLUTE"))) return;
-  for (const [axis, dim] of [["horizontal", "width"], ["vertical", "height"]] as const) {
-    if (wl.sizing?.[axis] !== "fill" || (overrides?.sizing?.[axis] !== undefined && !carried.has(axis))) continue;
-    wl.sizing[axis] = "fixed";
+  const filled = AXIS_NAMES.filter(axis => wl.sizing?.[axis] === "fill" && (overrides?.sizing?.[axis] === undefined || carried.has(axis)));
+  const from = placementKind(layoutModeOf(node.parent), node.layoutPositioning === "ABSOLUTE");
+  for (const axis of fillAxesLostToPlacement(node, filled, from, landing)) {
+    const dim = AXES[axis].dimension;
+    wl.sizing![axis] = "fixed";
     wl.dimensions = { ...wl.dimensions, [dim]: node[dim] };
-    concedeRealization(node, { kind: "carried-fill", axis: dim, realized: node[dim] });
   }
+}
+
+// THE answer to what a node's fill means once its placement changes, for a move and a flip alike:
+// kept where both placements read fill as a layout share, otherwise lost at the px it has now —
+// conceded here, so the call's write point and finalizer hold it to that px. Returns the lost axes.
+function fillAxesLostToPlacement(node: any, filled: readonly Axis[], from: ChildLayout["kind"], to: ChildLayout["kind"]): readonly Axis[] {
+  if (fillReading(from) === fillReading(to)) return [];
+  for (const axis of filled) concedeRealization(node, { kind: "carried-fill", axis: AXES[axis].dimension, realized: node[AXES[axis].dimension] });
+  return filled;
 }
 
 /**

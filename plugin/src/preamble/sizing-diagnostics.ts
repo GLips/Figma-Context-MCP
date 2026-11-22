@@ -131,6 +131,14 @@ export function resizeToPlannedSize(
     concedeRealization(node, { kind: "write-time-resize-miss", axis, realized: actual });
   }
 }
+/**
+ * Put back the size a node showed before a layout-mode flip moved it (a hug that took over, a fill
+ * whose mark was cleared). Restores, so nothing is tracked: no word of this call asked for a size.
+ * Only an axis that moved is written, since resize() fixes every axis it touches.
+ */
+export function restoreSizeAfterFlip(node: SizingNode, size: { width: number; height: number }): void {
+  if (Math.abs(size.width - node.width) > 0.01 || Math.abs(size.height - node.height) > 0.01) node.resize(size.width, size.height);
+}
 // Project each child's own corners into the container's coordinates. Absolute transforms avoid
 // the special coordinate convention of children under groups and handle rotated containers.
 function overflow(container: SizingNode, child: SizingNode): { axis: "x" | "y"; amount: number } {
