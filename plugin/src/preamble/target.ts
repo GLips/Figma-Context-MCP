@@ -58,37 +58,51 @@ function scanKey(key: string, root: ScanRoot): SceneNode[] {
   return keyedDescendants(root).filter((n) => isReadableSceneNode(n) && readKey(n) === key);
 }
 
-// Resolve a target to a live node, or throw. `within` scopes the key scan (default: current page); it is
-// itself a target, resolved by the same rules, so `within: 'card'` searches inside the node keyed "card".
-export async function resolveTarget(target: Target, within?: Target): Promise<SceneNode> {
+// What a target names in the document: a live node, or an id naming none. Only an id or a handle can
+// come back absent — a lookup by id is document-wide, so "no live node" is a true statement — while a
+// key that matches nothing throws, since a key search covers one scope and a miss there is more often
+// a typo or the wrong page.
+export type TargetLookup = { node: SceneNode } | { absentId: string };
+
+// Look a target up. `within` scopes the key scan (default: current page); it is itself a target,
+// resolved by the same rules, so `within: 'card'` searches inside the node keyed "card".
+export async function lookUpTarget(target: Target, within?: Target): Promise<TargetLookup> {
   invalidateSceneAccess();
-  if (typeof target === "string") return resolveString(target, within);
+  if (typeof target === "string") return lookUpString(target, within);
   if (hasId(target)) {
     // An `id` field is live identity only: a key there (an editMany entry's id) is never searched for.
     if (!isNodeIdShaped(target.id)) {
       throw new FlcmError("authoring", `${JSON.stringify(target.id)} isn't a node id (ids look like "12:34"). An id field takes the layer's id, not its key: look the id up with flcm.findOne({ key: ${JSON.stringify(target.id)} }).`);
     }
-    const node = await byId(target.id);
-    if (!node) throw new FlcmError("authoring", `no live node has the id ${JSON.stringify(target.id)}: it may have been deleted. Find it again with flcm.find.`);
-    return node;
+    return lookUpId(target.id);
   }
   throw new FlcmError("authoring", `cannot resolve target ${JSON.stringify(target)} — pass a node id, an flcm/key, or a handle.`);
+}
+
+// Resolve a target to a live node, or throw. Every verb but remove needs the node to do its work.
+export async function resolveTarget(target: Target, within?: Target): Promise<SceneNode> {
+  const found = await lookUpTarget(target, within);
+  if ("absentId" in found) {
+    throw new FlcmError("authoring", `no live node has the id ${JSON.stringify(found.absentId)}: it may have been deleted. Find it again with flcm.find.`);
+  }
+  return found.node;
+}
+
+async function lookUpId(id: string): Promise<TargetLookup> {
+  const node = await byId(id);
+  return node ? { node } : { absentId: id };
 }
 
 // A bare string is read by its shape: one spelled like a node id is an id, anything else is an flcm/key.
 // Keys can't take an id's shape (compile-nodes.ts base), so the two never compete, and an id costs one
 // lookup with no search of the page.
-async function resolveString(target: string, within?: Target): Promise<SceneNode> {
+async function lookUpString(target: string, within?: Target): Promise<TargetLookup> {
   if (!target.trim()) {
     throw new FlcmError("authoring", "empty target — pass a node id, an flcm/key, or a handle.");
   }
-  if (isNodeIdShaped(target)) {
-    const node = await byId(target);
-    if (!node) throw new FlcmError("authoring", `no live node has the id ${JSON.stringify(target)}: it may have been deleted. Find it again with flcm.find.`);
-    return node;
-  }
+  if (isNodeIdShaped(target)) return lookUpId(target);
   const byKey = scanKey(target, await resolveScanRoot(within));
-  if (byKey.length === 1) return byKey[0];
+  if (byKey.length === 1) return { node: byKey[0] };
   if (byKey.length > 1) {
     throw new FlcmError(
       "authoring",
