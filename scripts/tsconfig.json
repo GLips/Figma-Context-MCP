@@ -5,7 +5,8 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    // The .mjs files here are plain Node utilities that import no source; the gate is the .ts scripts.
+    // The .mjs files stay unchecked: the Node utilities import no source, and bridge-contract.mjs,
+    // which does, runs in every validate (`pnpm contract`), so a call shape it drifts from fails there.
     "checkJs": false
   },
   "include": ["./**/*.ts"],

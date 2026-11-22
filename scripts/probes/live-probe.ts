@@ -38,6 +38,7 @@ import {
 } from "../../src/commercial/plugin-bridge/session-handle.js";
 import { terminalPairingCodeAsker } from "../../src/commercial/commands/terminal-pairing.js";
 import { figmaFileKey } from "../../src/utils/figma-url.js";
+import { exitProcessAfterFlush } from "../../src/process-exit.js";
 
 // A person may be finding the plugin window: long enough not to rush them.
 const PROBE_GRANT_WAIT_MS = 10 * 60_000;
@@ -65,6 +66,11 @@ export interface LiveProbe {
   execute(code: string, options?: { session?: ProbeSession }): Promise<ExecuteCodeResult>;
   /** `execute`, failing the probe on a sandbox error: the run's result, as the probe's code shaped it. */
   evaluate<T>(code: string): Promise<T>;
+  /**
+   * Remove this run's nodes now, for a probe that must not carry one phase's nodes into the next
+   * (the bench's timings). The harness still sweeps when the probe ends.
+   */
+  sweep(): Promise<number>;
   /** End the probe as failed. The harness still sweeps before it exits. */
   fail(reason: string): never;
 }
@@ -183,6 +189,10 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
   ): Promise<ExecuteCodeResult> {
     const targeted = await target(session.create ? null : session.handle, signal, targeting);
     const run = { type: "EXECUTE_CODE", code, preamble, intent, session } as const;
+    signal.throwIfAborted();
+    // Set before sending: a Ctrl-C while the run is out must still say what to delete by hand.
+    const wroteBefore = mayHaveWritten;
+    mayHaveWritten = true;
     let reply;
     try {
       // The id targeting minted: the run's Allow prompt was keyed by it, and the run is the same call.
@@ -193,15 +203,16 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
         { signal },
       );
     } catch (error) {
-      if (!(error instanceof BridgeRequestError && error.outcome === "not-submitted"))
-        mayHaveWritten = true;
+      if (error instanceof BridgeRequestError && error.outcome === "not-submitted")
+        mayHaveWritten = wroteBefore;
       throw error;
     }
-    if (reply.type !== "EXECUTE_CODE_RESULT")
+    if (reply.type !== "EXECUTE_CODE_RESULT") {
+      mayHaveWritten = wroteBefore;
       fail(
         `the plugin refused the run (${reply.type === "NOT_GRANTED" ? reply.reason : reply.type}); nothing executed.`,
       );
-    mayHaveWritten = true;
+    }
     return reply as ExecuteCodeResult;
   }
 
@@ -215,11 +226,14 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
       if (reply.errors) fail(`the probe script errored in the sandbox:\n${reply.errors}`);
       return reply.result as T;
     },
+    sweep: () => sweep(),
     fail,
   };
 
-  // The plugin runs one write at a time and a cancelled run keeps its place until its code returns,
-  // so the sweep, queued behind it, can't start while that run is still making nodes.
+  // The plugin runs one write at a time, and a cancelled run has answered before the sweep is sent.
+  // Its leftover code is refused at its next figma.* access or flcm verb, so it can't make a node
+  // the sweep misses, unless it writes through a node it already holds after an await (held.clone()).
+  // Probe code must not.
   async function sweep(): Promise<number> {
     const removed = await submit(
       `
@@ -244,6 +258,7 @@ return removed;`,
     `Delete every top-level layer whose name starts with "${cleanupPrefix}" by hand.`;
 
   let started = false;
+  let sweeping = false;
   async function begin(): Promise<void> {
     if (started) return; // a reconnect must not start the probe twice
     started = true;
@@ -258,6 +273,7 @@ return removed;`,
     else console.error(`\n❌ FAIL — ${verdict.reason}`);
     let swept = !mayHaveWritten;
     if (mayHaveWritten) {
+      sweeping = true;
       try {
         log(`cleanup removed ${await sweep()} probe node(s)`);
         swept = true;
@@ -268,17 +284,18 @@ return removed;`,
       }
     }
     bridge.stop();
-    process.exit(verdict.pass && swept ? 0 : 1);
+    // Litter left in the file fails the exit even after a PASS; the printed verdict stays the finding.
+    await exitProcessAfterFlush(verdict.pass && swept ? 0 : 1);
   }
 
   process.on("SIGINT", () => {
-    if (started && !interrupted.signal.aborted) {
+    if (started && !sweeping && !interrupted.signal.aborted) {
       log("interrupted: cancelling the run in flight, then cleaning up (Ctrl-C again to quit now)");
       interrupted.abort(new ProbeFailure("interrupted"));
       return;
     }
     if (mayHaveWritten) console.error(`\nQuit before cleanup. ${byHand()}`);
-    process.exit(130);
+    void exitProcessAfterFlush(130);
   });
 
   console.log(

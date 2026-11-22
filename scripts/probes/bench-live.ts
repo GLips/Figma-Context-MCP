@@ -16,7 +16,7 @@
 //   1. pnpm build:plugin in this checkout, then close and reopen the plugin if it is stale.
 //   2. Open the plugin in a file with a page the bench may fill (BENCH_PAGE).
 //   3. FIGMA_DOCUMENT=<document id> pnpm bench:live [scenario…] — Allow this project once in the plugin.
-// The fixture stays between runs on purpose; everything a scenario makes is swept when the bench ends.
+// The fixture stays between runs on purpose; what each scenario makes is swept before the next.
 // Env: BENCH_PAGE (page name, required), BENCH_INSTANCES (fixture size, default 200).
 // `pnpm bench:live fixture-reset` deletes the fixture; the next run rebuilds it at the new size.
 
@@ -303,6 +303,8 @@ async function runBench(probe: LiveProbe, page: string): Promise<string> {
     const { wallMs, result } = await run(benchCode(scenario(fixture)));
     printSteps(name, wallMs, result);
     report.scenarios[name] = { wallMs, ...result };
+    // Before the next scenario is timed, so each one runs on the fixture alone.
+    await probe.sweep();
   }
   mkdirSync("logs", { recursive: true });
   const path = `logs/bench-live-${report.at.replace(/[:.]/g, "-")}.json`;
