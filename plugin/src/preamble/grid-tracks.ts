@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import { cssPxLength } from "./css-length.js";
 import { FlcmError } from "./flcm-error.js";
 
 // Figma's native tracks and the read template are two representations of the same tracks.
@@ -24,10 +25,12 @@ export function parseGridTracks(raw: string, path: string): GridTrack[] {
       continue;
     }
     if (token === "auto" || token === "fit-content(100%)") { tracks.push({ type: "HUG" }); continue; }
+    const px = cssPxLength(token);
+    if (px !== undefined && px >= 0 && Number.isFinite(px)) { tracks.push({ type: "FIXED", value: px }); continue; }
     const normalized = /^minmax\(\s*0(?:px)?\s*,\s*(\d+(?:\.\d+)?fr)\s*\)$/.exec(token)?.[1] ?? token;
-    const match = /^(\d+(?:\.\d+)?)(px|fr)$/.exec(normalized);
-    if (!match || !Number.isFinite(Number(match[1])) || (match[2] === "fr" && Number(match[1]) <= 0)) throw new FlcmError("authoring", "unsupported grid track " + JSON.stringify(token) + "; use Npx, Nfr, auto, fit-content(100%), repeat(N, tracks), or minmax(0, Nfr).", { path });
-    tracks.push({ type: match[2] === "px" ? "FIXED" : "FLEX", value: Number(match[1]) });
+    const flex = /^(\d+(?:\.\d+)?)fr$/.exec(normalized);
+    if (!flex || !(Number(flex[1]) > 0) || !Number.isFinite(Number(flex[1]))) throw new FlcmError("authoring", "unsupported grid track " + JSON.stringify(token) + "; use Npx, Nfr, auto, fit-content(100%), repeat(N, tracks), or minmax(0, Nfr).", { path });
+    tracks.push({ type: "FLEX", value: Number(flex[1]) });
   }
   return tracks;
 }
