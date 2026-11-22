@@ -248,7 +248,10 @@ export const RAW_FIGMA = `The full Figma plugin API is in scope alongside \`flcm
 
 ${sample("rawFigma")}
 
-Raw \`figma.*\` gives up every guarantee this DSL makes (fills are 0–1 assigned as a new array, fonts load before \`characters\`, a node is invisible until appended), so use it for plumbing and come back to \`flcm\` to author.`;
+Raw \`figma.*\` gives up every guarantee this DSL makes (fills are 0–1 assigned as a new array, a node is invisible until appended), so use it for plumbing and come back to \`flcm\` to author. Raw code owes two things flcm handles for you:
+
+- **Load a text's font before setting \`characters\` or a font word on it:** \`await figma.loadFontAsync(node.fontName)\`, or each of \`node.getRangeAllFontNames(0, node.characters.length)\` when it mixes fonts. Load before the writes; a repeat load of a font in the same run costs nothing.
+- **A mixed value reads as \`figma.mixed\`**, a Symbol, not a value: it breaks \`JSON.stringify\` and string coercion. Inspect with \`flcm.get\`, which reads mixed text as runs.`;
 
 export const PAGES = `The current page is the default scope: \`render\` places roots on it, and \`selection\`, a key lookup and a \`find\` without \`within\` search it. An id or handle reaches its node on any page of the open file, and \`within\` can name another page. \`flcm.page\` reads and switches the current page, and makes pages without switching to them:
 
@@ -324,6 +327,7 @@ export const EDIT_RULES = `### Rules
 - **Container edits ripple.** \`layout.alignItems: "stretch"\` sets every live child's stretch mark and any other value clears them all, since Figma doesn't record which child stretched because of its container; a child that should keep filling needs its own \`"fill"\`. Changing direction clears both flow marks on every in-flow child.
 - **Layout legality is create's, checked against live facts** before any write. Percents resolve against the live parent.
 - **Text words read the live node.** \`text\` replaces the whole text in its leading run's style, so earlier bold spans and per-range colors are lost; style the new text in the same edit. A partial \`textStyle\` font change keeps the rest of the live font. A text that already mixes fonts has no single base, so a partial font change, or a run without its own \`fontFamily\`, rejects; set \`textStyle.fontFamily\` in the same edit, or give every run its family.
+- **Fonts load themselves.** Every verb loads each font it writes, the node's own included, once per run; an flcm script never calls \`figma.loadFontAsync\`.
 - **Inside an INSTANCE, edits are overrides;** *What an instance takes* lists which ones Figma keeps.
 - **No \`x\`/\`y\`.** Position with \`left\`/\`top\` or \`position\`; resize behavior is \`constraints\`.
 - **One undo step, validated first.** The whole delta validates before the first write, a Figma refusal mid-apply rolls the node back, and an empty delta rejects.
@@ -334,6 +338,10 @@ export const EDIT_MANY = `### Many at once — \`flcm.editMany\`
 \`await flcm.editMany([{ id, ...changes }, …])\` applies several edit deltas as one transaction and returns a handle per entry, in order. Each entry needs a live node \`id\`; a key or a handle won't do, so locate the nodes first:
 
 ${sample("editMany")}
+
+An instance's sublayer counts: its id is \`I<instanceId>;<path>\`, as \`find({ within: inst })\` returns it, and its entry is an override. One batch can set each instance's own text:
+
+${sample("editManySublayers")}
 
 Prefer it to a loop of \`flcm.edit\` whenever more than one node changes:
 

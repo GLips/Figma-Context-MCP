@@ -372,7 +372,7 @@ const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
 const TEXT_FIELDS = fieldsFor(WORD_GROUPS.text)({
   text: prop(
     z.custom<string | TextRunInput[]>(),
-    "A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content.",
+    "A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content. flcm loads every font it writes.",
     "string | run[]",
   ),
   textStyle: prop(
@@ -862,7 +862,7 @@ interface VerbDoc {
   args: string;
   category: VerbCategory;
   // The ≤2KB quick-start spelling, when the full signature doesn't fit its budget — written in the
-  // same `flcm.`-prefixed form as `signature`, since the renderer strips the prefix from both.
+  // same `await flcm.` form as `signature`, since the renderer strips both words from either.
   // `null` means "folded into the PREVIOUS entry's combined spelling": verbs that differ only in
   // where they place (append/prepend, insertBefore/insertAfter) print as one line. The verb TABLE
   // is unaffected — it always renders the full `signature`.

@@ -333,6 +333,9 @@ await flcm.append(created.id, { type: "FRAME", name: "Hero" }); // writes onto t
 await flcm.page.use("pricing");     // switch to one that exists (name or id); never creates`,
   editMany: `const cards = await flcm.find({ type: "FRAME", name: /^Card$/ });
 await flcm.editMany(cards.map((card) => ({ id: card.id, fill: "#F6F7F9", borderRadius: 12 })));`,
+  editManySublayers: `const rows = await flcm.find({ type: "INSTANCE", name: "Row" });
+const labels = await Promise.all(rows.map((row) => flcm.findOne({ type: "TEXT", name: "Label", within: row })));
+await flcm.editMany(labels.map((label, i) => ({ id: label.id, text: names[i] }))); // I<row>;<path> ids`,
   placement: `const panel = await flcm.render({ type: "FRAME", width: 320, height: 200 });
 const label = await flcm.append(panel, { type: "TEXT", text: "Hello" });
 await flcm.prepend(panel, { id: label.id, text: "Moved and edited" });`,
