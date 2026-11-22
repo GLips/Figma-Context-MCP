@@ -503,7 +503,8 @@ function quickStartVerbBlock(): string {
   const lines = [...byCategory].map(
     ([cat, sigs]) => `  ${CATEGORY_LABELS[cat]}: ${sigs.join(", ")}`,
   );
-  return `VERBS — all on \`flcm.\`, nothing else is; await all but ${syncVerbs.join(", ")}:\n${lines.join("\n")}`;
+  const awaitWord = syncVerbs.length ? `await all but ${syncVerbs.join(", ")}` : "await all";
+  return `VERBS — all on \`flcm.\`, nothing else is; ${awaitWord}:\n${lines.join("\n")}`;
 }
 
 // The docs pointer prints the literal first call: it names the must-read section and shows that the
@@ -533,7 +534,7 @@ MUST-KNOW
 - find predicates see the full read shape. Reads project at return/console: elided = cut sizes in JSON chars. Survey session.last or flcm.get(id); never rerun edits. Computed data stays whole.
 - Metrics take a number or "Npx"; width/height also take "N%", "fill", "hug". Colors/gradients/shadows are CSS strings. Bind designTokens(), not literals.
 - Unsupported CSS fails loud.
-- flcm loads every font it writes; never call figma.loadFontAsync.
+- flcm verbs load every font they write; call figma.loadFontAsync only for raw text writes.
 
 ${docsPointer(channel)}
 
