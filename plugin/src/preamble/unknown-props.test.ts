@@ -219,8 +219,10 @@ test("a word a nested bag takes is sent there, at create and at edit, instead of
   };
   await assert.rejects(render({ type: "TEXT", text: "hi", lineHeight: 1.5 } as never), toTextStyle("lineHeight"));
   await assert.rejects(render({ type: "TEXT", text: "hi", fontWeight: 700 } as never), toTextStyle("fontWeight"));
+  await assert.rejects(render({ type: "TEXT", text: "hi", fontSize: 16 } as never), toTextStyle("fontSize"));
   await render({ type: "TEXT", text: "hi", key: "copy" });
   await assert.rejects(edit("copy", { lineHeight: 2 } as never), toTextStyle("lineHeight"));
+  await assert.rejects(edit("copy", { fontSize: 16 } as never), toTextStyle("fontSize"));
   await assert.rejects(
     render({ type: "FRAME", padding: 8, gap: 4 } as never),
     /spec: "padding" goes in layout: \{ layout: \{ padding: … \} \}\. "gap" goes in layout: \{ layout: \{ gap: … \} \}\.(?! Every)/,

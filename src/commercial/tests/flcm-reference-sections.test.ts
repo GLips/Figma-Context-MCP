@@ -51,8 +51,6 @@ it("never names an MCP tool to a CLI reader", () => {
 it("never documents an input alias", () => {
   const doc = buildFullReference(MCP_DOCS_CHANNEL) + buildFullReference(CLI_DOCS_CHANNEL);
   for (const rule of Object.values(INPUT_ALIASES)) {
-    // fontSize is also the canonical nested text-style field.
-    for (const key of rule.keys) if (key !== "fontSize") expect(doc).not.toContain(key);
+    for (const key of rule.keys) expect(doc).not.toContain(key);
   }
-  expect(doc).toContain("| `fontSize` |");
 });

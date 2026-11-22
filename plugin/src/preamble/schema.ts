@@ -370,7 +370,6 @@ const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
 
 // text is content; fill is paint. boldWeight controls markdown emphasis, not base text style.
 const TEXT_FIELDS = fieldsFor(WORD_GROUPS.text)({
-  ["fontSize" satisfies keyof typeof INPUT_ALIASES]: inputAlias(z.number()),
   text: prop(
     z.custom<string | TextRunInput[]>(),
     "A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content.",
@@ -592,7 +591,6 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   layout: FRAME_FIELDS.layout,
   text: TEXT_FIELDS.text,
   textStyle: TEXT_FIELDS.textStyle,
-  fontSize: TEXT_FIELDS.fontSize,
   boldWeight: TEXT_FIELDS.boldWeight,
   // The INSTANCE words. Reused from the compiler's group (not restated), because editing an
   // instance is the same vocabulary `get` reports on it and `INSTANCE` creates it with —

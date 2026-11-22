@@ -262,7 +262,7 @@ All are settled scope per REMAINING §2.
 
 ### A-32. `lineHeight` isn't a top-level alias while `fontSize` is 🟡
 
-**Status:** open (`input-aliases.ts:61`).
+**Status:** resolved (fig-175). Neither is top-level now: the `fontSize` alias is gone, so every type word lives only in `textStyle`, where a read puts it. A top-level `fontSize` gets the same refusal as `lineHeight`: `"fontSize" goes in textStyle: { textStyle: { fontSize: … } }.` Aliasing all ~17 type words was rejected because it gives each one two homes that a read never produces. The rule now sits at `INPUT_ALIASES`: an alias exists only for a foreign vocabulary (Figma plugin API, CSS), never to give a flcm word a second home.
 
 **Fix (note):** Alias it, or make neither of them top-level.
 

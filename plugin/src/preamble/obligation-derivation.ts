@@ -227,9 +227,8 @@ function deriveTextStyle(style: WriteTextStyle, ctx: DerivationContext): Obligat
   }
   for (const field of METRIC_FIELDS) {
     if (style[field] === undefined) continue;
-    const authoredBy = field === "fontSize" ? [TEXT_STYLE_WORD(field), "fontSize"] : [TEXT_STYLE_WORD(field)];
     out.push(draft("textMetric", { field, value: metricValue(style[field], tokens), except: exceptRuns(ctx, (run) => run.style?.[field] !== undefined) } as ObligationRequests["textMetric"],
-      pathOf(ctx, authoredBy), "text", text));
+      pathOf(ctx, [TEXT_STYLE_WORD(field)]), "text", text));
   }
   if (style.textDecoration) {
     out.push(draft("textDecoration", { value: DECORATION_NATIVE[style.textDecoration], except: exceptRuns(ctx, (run) => !!run.style?.textDecoration) },
