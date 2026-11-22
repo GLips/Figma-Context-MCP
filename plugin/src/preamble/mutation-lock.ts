@@ -145,6 +145,7 @@ function refuseIfCancelled(): void {
  *
  *     entry seal → stamp → apply → settle span → finalize → style links → build → success commit   (one undo step)
  *     entry seal → stamp → any of those throws → commit + trigger (seal the partial writes, pop that step)
+ *     prepare returns SettledWithoutWriting → its result, after the cancellation checks (no seal, no step)
  *
  * gate and apply are SYNCHRONOUS BY TYPE, and so is the builder: none can suspend, so nothing can
  * interleave between a gate's read, the seal, and apply's writes. Anything a verb wants to await
