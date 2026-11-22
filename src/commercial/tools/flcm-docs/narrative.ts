@@ -437,7 +437,7 @@ ${sample("instanceEdits")}
 
 // Prose half of the reference's "What an instance takes" section; reference.ts prints the rule
 // table under it from instance-write-policy.ts, so the refusals and their fixes are never restated here.
-export const INSTANCE_WRITE_RULES_INTRO = `Inside an INSTANCE, a layer's look is yours to override and its geometry is the component's. Figma silently ignores some geometry writes there and throws on others, so flcm refuses both, naming the rule; nothing is applied. Restating a value the layer already has is fine, but a number on an axis that hugs or fills is not a restatement: it would fix that size. The instance's own size and position, and the content of its slots, are open; only its direction follows the component. A slot's own direction stays locked, and so do the layers of a nested instance placed in a slot.`;
+export const INSTANCE_WRITE_RULES_INTRO = `Inside an INSTANCE, a layer's look is yours to override and its geometry is the component's. Figma silently ignores some geometry writes there and throws on others, so flcm refuses both, naming the rule; nothing is applied. Restating a value the layer already has is fine, but a number on an axis that hugs or fills is not a restatement: it would fix that size. The instance's own size and position, and the content of its slots, are open; only its direction follows the component. A slot's own direction stays locked, and so do the layers of a nested instance placed in a slot. A component with a fixed-size child adapts per placement only through a variant, so plan its size axis when you build the component.`;
 
 export const COMPONENTS_DETACH = `### Breaking the link — \`flcm.detach\`
 

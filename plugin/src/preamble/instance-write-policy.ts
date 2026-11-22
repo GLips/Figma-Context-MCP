@@ -41,9 +41,13 @@ export interface InstanceWriteRule {
 
 const MATRIX = "live 2026-10-23, plugin/scenarios/live/instance-write-matrix";
 
-// Not "choose a variant": a nested variant swap keeps the placement's px on its fixed axis, so
-// the only routes that resize such a layer are its definition and detaching.
-const SIZE_REMEDY = "size it on the component definition's layer, or detach the instance";
+// Two variant routes that look alike and differ on purpose. Swapping the variant of a NESTED
+// instance doesn't resize it: the swap keeps the placement's px on its fixed axis. Choosing the
+// variant of the ENCLOSING instance does, because that instance's whole sublayer tree comes from
+// the chosen variant; it is the only route that sizes one placement and keeps the link.
+const SIZE_REMEDY = "size it on the component definition's layer (every instance follows); to size only this placement, " +
+  "choose a variant of the enclosing component that has that size (componentProperties), adding a size variant to the component if it has none; " +
+  "or detach the instance";
 
 export const INSTANCE_WRITE_RULES: readonly InstanceWriteRule[] = [
   {

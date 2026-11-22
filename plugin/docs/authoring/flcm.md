@@ -885,14 +885,14 @@ await flcm.edit(inst, { componentId: other.id });                               
 
 ### What an instance takes
 
-Inside an INSTANCE, a layer's look is yours to override and its geometry is the component's. Figma silently ignores some geometry writes there and throws on others, so flcm refuses both, naming the rule; nothing is applied. Restating a value the layer already has is fine, but a number on an axis that hugs or fills is not a restatement: it would fix that size. The instance's own size and position, and the content of its slots, are open; only its direction follows the component. A slot's own direction stays locked, and so do the layers of a nested instance placed in a slot.
+Inside an INSTANCE, a layer's look is yours to override and its geometry is the component's. Figma silently ignores some geometry writes there and throws on others, so flcm refuses both, naming the rule; nothing is applied. Restating a value the layer already has is fine, but a number on an axis that hugs or fills is not a restatement: it would fix that size. The instance's own size and position, and the content of its slots, are open; only its direction follows the component. A slot's own direction stays locked, and so do the layers of a nested instance placed in a slot. A component with a fixed-size child adapts per placement only through a variant, so plan its size axis when you build the component.
 
 | Rule | Change | Figma | Do instead |
 | --- | --- | --- | --- |
-| `instance.explicit-resize` | `width`, `height`, `"N%"` (a percent size), `"fill"` (outside auto-layout, where it is a resize to the parent) | ignores it | size it on the component definition's layer, or detach the instance; inside an auto-layout parent, width/height "fill" or "hug" do land |
-| `instance.size-bounds` | `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | ignores it | size it on the component definition's layer, or detach the instance |
+| `instance.explicit-resize` | `width`, `height`, `"N%"` (a percent size), `"fill"` (outside auto-layout, where it is a resize to the parent) | ignores it | size it on the component definition's layer (every instance follows); to size only this placement, choose a variant of the enclosing component that has that size (componentProperties), adding a size variant to the component if it has none; or detach the instance; inside an auto-layout parent, width/height "fill" or "hug" do land |
+| `instance.size-bounds` | `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | ignores it | size it on the component definition's layer (every instance follows); to size only this placement, choose a variant of the enclosing component that has that size (componentProperties), adding a size variant to the component if it has none; or detach the instance |
 | `instance.layout-mode-change` | `layout.mode` | ignores it | change it on the main component; gap, padding and alignment do land |
-| `instance.aspect-lock` | `aspectRatio` | ignores it | size it on the component definition's layer, or detach the instance |
+| `instance.aspect-lock` | `aspectRatio` | ignores it | size it on the component definition's layer (every instance follows); to size only this placement, choose a variant of the enclosing component that has that size (componentProperties), adding a size variant to the component if it has none; or detach the instance |
 | `instance.transform` | `left`, `top`, `rotation` | throws | move or turn it on the main component, or detach the instance |
 | `instance.positioning` | `position` | throws | change it on the main component, or detach the instance |
 | `instance.constraints` | `constraints` | throws | change them on the main component, or detach the instance |
