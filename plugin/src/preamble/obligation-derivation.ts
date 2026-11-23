@@ -17,7 +17,6 @@ import type {
   WritePaintStack, WriteProps, WriteTextRun, WriteTextStyle,
 } from "./ir.js";
 import { namesFontIdentity } from "./ir.js";
-import { toFigmaPaint, imagePaintAdjustments } from "./paint.js";
 import { toFigmaEffects } from "./effects.js";
 import { variableFor, styleFor, type ResolvedTokens } from "./tokens.js";
 import { resolveFont } from "./fonts.js";
@@ -29,15 +28,15 @@ import { BINDING_FIELD_WIRE_KEYS, PROPERTY_TYPES, bareName, matchPropertyNames }
 import { instanceContextOf, propertyDefinitionsOf, type InstanceContextFacts } from "./identity.js";
 import type { RealizeOnlyFields } from "./instance-write-authorization.js";
 import type { RealizeOnlyCheck } from "./call-obligations.js";
-import type { ScenePaint } from "./node-to-snapshot.js";
 import type { EditPlan, GateResources } from "./edit-plan.js";
+import type { ScenePaint } from "./node-to-snapshot.js";
 import type { InstanceEditPlan } from "./instance.js";
 import type { InstancePlan } from "./bridge.js";
 import type { InstanceWriteRuleId } from "./instance-write-policy.js";
 import { patchFieldKey } from "./obligation.js";
 import type {
   AuthoredWordSource, BindableObligationRequest, Obligation, ObligationKind, ObligationRequests, ObligationTarget,
-  ObligationWritePoint, PaintStackRequest, PatchField, TextFieldRequest, TextMetricValue, TextRange, TextRunRequest,
+  ObligationWritePoint, ObligedPaint, PaintStackRequest, PatchField, TextFieldRequest, TextMetricValue, TextRange, TextRunRequest,
 } from "./obligation.js";
 
 /** An obligation before it has a target: a clone's copy, say, which exists only once apply makes it. */
@@ -59,8 +58,6 @@ export interface ObligationDerivationSite {
   instance: Pick<InstanceContextFacts, "ownWritesLockedBy" | "isInstanceRoot">;
   /** The layout of the parent it sits in once the call lands. */
   parentMode: LayoutMode;
-  /** Whether that parent is a page, where a "fill" read root lands at its designed size. */
-  onPage: boolean;
 }
 
 interface DerivationContext extends ObligationDerivationSite {
@@ -125,25 +122,18 @@ function spelledWord(ctx: DerivationContext, word: string): string {
   return value === undefined ? word : JSON.stringify(value);
 }
 
-// ---- paints, in the order and shape Figma stores them ----
+// ---- paints, in the order Figma stores them ----
 
-// A url image's hash is minted by the write that fetches it, so the request can't name it.
-function scenePaintOf(paint: WritePaint, tokens: ResolvedTokens): { paint: ScenePaint; hashKnown: boolean } {
-  if (paint.kind === "image") {
-    const hash = "hash" in paint ? paint.hash : null;
-    const tile = "hash" in paint && paint.scalingFactor != null ? { scalingFactor: paint.scalingFactor } : {};
-    return { paint: { type: "IMAGE", scaleMode: paint.scaleMode, imageHash: hash, ...tile, ...imagePaintAdjustments(paint) } as ScenePaint, hashKnown: hash !== null };
-  }
-  const figmaPaint = toFigmaPaint(paint) as unknown as Record<string, unknown>;
-  if (paint.kind === "solid" && paint.colorVariable) {
-    figmaPaint.boundVariables = { color: { type: "VARIABLE_ALIAS", id: variableFor(paint.colorVariable, tokens).id } };
-  }
-  return { paint: figmaPaint as unknown as ScenePaint, hashKnown: true };
+// Only the variable is resolved here: the native paint needs the box the paint lands on, which only
+// observing the canvas knows.
+function obligedPaintOf(paint: WritePaint, tokens: ResolvedTokens): ObligedPaint {
+  if (paint.kind !== "solid" || !paint.colorVariable) return paint;
+  const { colorVariable, ...literal } = paint;
+  return { ...literal, variableId: variableFor(colorVariable, tokens).id };
 }
 
-function paintStackOf(stack: WritePaintStack, tokens: ResolvedTokens): Pick<PaintStackRequest, "paints" | "hashKnown"> {
-  const scene = stack.slice().reverse().map((paint) => scenePaintOf(paint, tokens));
-  return { paints: scene.map((s) => s.paint), hashKnown: scene.map((s) => s.hashKnown) };
+function paintStackOf(stack: WritePaintStack, tokens: ResolvedTokens): Pick<PaintStackRequest, "paints"> {
+  return { paints: stack.slice().reverse().map((paint) => obligedPaintOf(paint, tokens)) };
 }
 
 // ---- text ----
@@ -205,7 +195,6 @@ function runFieldRequests(run: WriteTextRun, tokens: ResolvedTokens, fonts: Gate
     if (s.textDecoration) fields.push({ field: "textDecoration", value: DECORATION_NATIVE[s.textDecoration] });
     if (s.textCase) fields.push({ field: "textCase", value: s.textCase });
   }
-  if (run.fills) fields.push({ field: "fills", ...paintStackOf(run.fills, tokens) });
   if (run.hyperlink) fields.push({ field: "hyperlink", url: run.hyperlink });
   return fields;
 }
@@ -271,14 +260,18 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
     derive: (runs, ctx) => {
       const { tokens, fonts } = ctx.gate;
       const ranges = runRanges(runs);
-      const styled: TextRunRequest[] = runs.flatMap((run, i) => {
-        const fields = runFieldRequests(run, tokens, fonts);
+      const ranged = (fieldsOf: (run: WriteTextRun) => TextFieldRequest[]): TextRunRequest[] => runs.flatMap((run, i) => {
+        const fields = fieldsOf(run);
         return fields.length && ranges[i][1] > ranges[i][0] ? [{ start: ranges[i][0], end: ranges[i][1], fields }] : [];
       });
+      const styled = ranged((run) => runFieldRequests(run, tokens, fonts));
+      // Apart from the other run fields: paint is observed and written once the node's box is final.
+      const filled = ranged((run) => (run.fills ? [{ field: "fills", ...paintStackOf(run.fills, tokens) }] : []));
       const path = pathOf(ctx, ["text"]);
       return [
         draft("characters", textOfRuns(runs), path, "text", RUN_FIELDS),
         ...(styled.length ? [draft("textRuns", { runs: styled }, path, "text", RUN_FIELDS)] : []),
+        ...(filled.length ? [draft("textRunFills", { runs: filled }, path, "text", RUN_FIELDS)] : []),
       ];
     },
   },
@@ -343,6 +336,7 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   component: { delegatedTo: "deriveInstanceEditObligations" },
   componentProperties: { delegatedTo: "deriveInstanceEditObligations" },
   overrides: { delegatedTo: "deriveInstanceEditObligations" },
+  slots: { delegatedTo: "deriveInstanceEditObligations" },
   componentPropertyReferences: { delegatedTo: "deriveComponentEditObligations" },
 };
 
@@ -363,9 +357,6 @@ function deriveAxisSize(axis: Axis, sizing: NonNullable<WriteLayout["sizing"]>, 
   const carries: PatchField[] = [{ axis }];
   if (intent === "hug") return [draft("axisSize", { axis, intent: { hug: true } }, path, "own-size", carries)];
   if (intent === "fill") {
-    const designed = layout.designedSize?.[dimension];
-    // A read root's "fill" lands on a page at the size it was read at (foldDesignedSizeForPage).
-    if (ctx.onPage && designed !== undefined) return [draft("axisSize", { axis, intent: { px: { literal: designed } } }, path, "own-size", carries)];
     const resizes = ctx.parentMode.kind === "free";
     return [draft("axisSize", { axis, intent: { fill: true } }, path, resizes ? "cover" : "own-size", carries, resizes ? lockedBy(ctx, "instance.explicit-resize") : "writable")];
   }
@@ -480,7 +471,6 @@ const LAYOUT_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteLayout
   },
   dimensions: { foldedInto: "sizing" },
   percentSize: { foldedInto: "sizing" },
-  designedSize: { foldedInto: "sizing" },
   aspectRatio: {
     authoredBy: ["aspectRatio"],
     derive: (ratio, ctx) => [draft("aspectRatio", ratio, pathOf(ctx, ["aspectRatio"]), "aspect-ratio", layoutField("aspectRatio"), lockedBy(ctx, "instance.aspect-lock"))],
@@ -567,7 +557,6 @@ export function deriveBuiltNodeObligations(wn: BuiltNode, node: SceneNode, gate:
   const site: ObligationDerivationSite = {
     instance: instanceContextOf(node),
     parentMode: layoutModeOf(parent as { layoutMode?: string }),
-    onPage: parent.type === "PAGE",
   };
   const ctx: DerivationContext = { ...site, plan, gate, prefix: "", authoredOnly: true };
   const drafts = deriveFields(patch, PROP_OBLIGATION_DERIVATIONS, ctx);
@@ -702,7 +691,6 @@ export function liveObligationSite(node: SceneNode, parentLayout?: WriteLayout):
   return {
     instance: instanceContextOf(node),
     parentMode: effectiveLayoutMode(parentLayout ?? {}, parent && "layoutMode" in parent ? (parent as { layoutMode?: string }) : undefined),
-    onPage: parent?.type === "PAGE",
   };
 }
 
@@ -713,7 +701,6 @@ function overrideObligationSite(instance: SceneNode): OverrideSiteOf {
     return {
       instance: { ownWritesLockedBy: { node: instance, projected: false }, isInstanceRoot: false },
       parentMode: layoutModeOf(parent && "layoutMode" in parent ? (parent as { layoutMode?: string }) : undefined),
-      onPage: false,
     };
   };
 }

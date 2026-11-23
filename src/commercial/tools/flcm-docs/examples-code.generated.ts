@@ -251,6 +251,28 @@ const toolbar = {
 };
 const out = await flcm.render(toolbar);
 
+// Slot content goes in by the slot's name, which every variant shares, so no sublayer path is read.
+const card = await flcm.findOne({ type: "COMPONENT_SET", name: "Card" });
+await flcm.render({
+  type: "FRAME",
+  layout: { mode: "column", gap: 16 },
+  top: 120,
+  children: [
+    {
+      type: "INSTANCE",
+      componentId: card,
+      componentProperties: { Density: "Compact" },
+      slots: { Content: [{ type: "TEXT", text: "Compact card" }] },
+    },
+    {
+      type: "INSTANCE",
+      componentId: card,
+      componentProperties: { Density: "Comfortable" },
+      slots: { Content: [{ type: "TEXT", text: "Comfortable card" }] },
+    },
+  ],
+});
+
 await flcm.clone(out.children[0], { name: "Save (copy)" }, "toolbar");
 return { toolbar: out.id, definitions: Object.keys(components ?? {}) };`,
 } as const;
@@ -273,6 +295,9 @@ return session.screen;`,
 session.screen.children.unshift(session.screen.children.pop());
 session.screen = await flcm.append(session.root, session.screen);
 return session.screen.children.map(n => n.id);`,
+  renderBeside: `const box = await flcm.measure(card);
+return flcm.render({ type: "FRAME", name: "Card, dark", width: box.width, height: box.height,
+  left: box.x + box.width + 80, top: box.y });`,
   markdownText: `const message = { type: "TEXT", text: "Ship it **today** — see the [runbook](https://ex.co/run) first." };`,
   textRuns: `// a feed caption as ONE node: a colored @handle, plain body, a muted "more"
 const caption = { type: "TEXT", text: [
@@ -287,6 +312,11 @@ const caption = { type: "TEXT", text: [
 const card = { type: "FRAME", width: 320, height: 200, children: [
   { type: "RECTANGLE", width: 28, height: 28, left: 284, top: 12, constraints: { x: "right", y: "top" } },
 ] };`,
+  wrapGrid: `// three cards across a 600 row become two per line in 340: each fills, but no narrower than 148
+await flcm.editMany([
+  { id: row.id, width: 340, layout: { wrap: true, gap: 12 } },
+  ...row.children.map((card) => ({ id: card.id, width: "fill", minWidth: 148 })),
+]);`,
   vectorForms: `// d: bare geometry. The node's box IS the path's bounding box.
 await flcm.render({ type: "VECTOR", d: "M0 0 L24 24", stroke: "#111", strokeWidth: 2 });
 await flcm.render({ type: "VECTOR", d: "M15 18 L9 12 L15 6", stroke: "#111", scale: 2 }); // same art, twice as big

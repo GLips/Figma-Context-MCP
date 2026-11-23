@@ -97,8 +97,10 @@ export function loadScene(name: string): LoadedScene {
   // Two passes: revive registers every node by id, then the main-component links resolve — a
   // fixture may name a component that appears after the instance referencing it.
   const byId = new Map<string, Record<string, unknown>>();
+  // Every root sits on a page live, which a targeted root reads as its placement (an artboard).
+  const page = { id: "0:1", name: "Page", type: "PAGE" };
   return {
-    roots: fixture.nodes.map((raw) => reviveNode(raw, byId, null)),
+    roots: fixture.nodes.map((raw) => reviveNode(raw, byId, page)),
     resolveToken: async (kind, id) => {
       const token = tables[kind][id];
       return token ? { ...token, nameSuffices: !sharedNames[kind].has(token.name) } : null;

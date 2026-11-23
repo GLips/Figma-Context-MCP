@@ -218,12 +218,12 @@ test("several binders that show the same content share it as the default", async
   assert.deepEqual(Object.values(comp.componentPropertyDefinitions), [{ type: "TEXT", defaultValue: "Menu" }]);
 });
 
-test("a node promoted onto an occupied page says so, exactly as render does", async () => {
-  createFigmaMock();
-  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
+test("a new component lands clear of what is on the page, exactly as render does", async () => {
+  const figma = createFigmaMock();
   await render({ type: "FRAME", name: "first", width: 100, height: 100 });
-  await component({ type: "FRAME", name: "second", width: 100, height: 100 }, { name: "Card" });
-  assert.match(warnings.summary().join("\n"), /"Card" at 0,0 \(100×100\) landed on top of 1 node/);
+  const out = await component({ type: "FRAME", name: "second", width: 100, height: 100 }, { name: "Card" });
+  const comp = await figma.getNodeByIdAsync(out.id);
+  assert.deepEqual([comp.x, comp.y], [200, 0]);
 });
 
 test("a live frame is promoted where it stands, keeping its keys", async () => {

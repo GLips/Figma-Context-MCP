@@ -63,6 +63,7 @@ function projectTrees(
         delete node[field];
       delete node.visible;
       delete node.overrides;
+      delete node.slots;
       if (full.type === "VECTOR") {
         node.type = "IMAGE-SVG";
       }
@@ -132,6 +133,7 @@ function projectTrees(
       if (node.children) mark(node.children, donorId);
       for (const delta of Object.values(node.overrides ?? {}))
         if (delta.children) mark(delta.children, donorId);
+      for (const content of Object.values(node.slots ?? {})) mark(content, donorId);
     }
   };
   const omittedRoots = roots.filter((root) => !nodes.some((node) => node.id === root.id));

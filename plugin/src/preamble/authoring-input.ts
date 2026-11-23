@@ -50,7 +50,7 @@ export function acceptAuthoringProps<P = Record<string, unknown>>(bag: unknown, 
   for (const key of Object.keys(src)) {
     const value = src[key];
     const disposition = nodeWordDisposition(key);
-    if (disposition === "record" || disposition === "context") continue;
+    if (disposition === "record") continue;
     // An explicitly-undefined read word is absence, not a claim (`{ ...node, children: undefined }`).
     if (value == null && disposition !== undefined && disposition !== "author") continue;
     if (typeof disposition === "object") throw refuse(entry.path + "." + key, disposition.refuse);
@@ -70,11 +70,6 @@ export function acceptAuthoringProps<P = Record<string, unknown>>(bag: unknown, 
     }
     out[key] = readyAuthoredValue(key, value, entry.path);
   }
-  for (const [axis, designed] of [["width", "designedWidth"], ["height", "designedHeight"]] as const) {
-    if (out[axis] !== "contextual") continue;
-    if (src[designed] == null) delete out[axis];
-    else out[axis] = src[designed];
-  }
   if (out.layout != null) {
     const layout = readyLayout(out.layout, entry.path + ".layout");
     const words: readonly string[] = hasContainerLayout(entry.type) ? WORD_GROUPS.layout : WORD_GROUPS.childLayout;
@@ -82,14 +77,6 @@ export function acceptAuthoringProps<P = Record<string, unknown>>(bag: unknown, 
     out.layout = layout;
   }
   rejectUnknownKeys(out, entry.known, entry.path, described);
-  // Past the gate on purpose: beside a `"fill"` the designed size is the compile's page fallback
-  // (WriteLayout.designedSize), inert unless a created root lands on a page. Create only — edit and
-  // live moves reuse a delta whose destination isn't known here, so there it stays a dropped read-only word.
-  if (entry.verb === "create") {
-    for (const [axis, designed] of [["width", "designedWidth"], ["height", "designedHeight"]] as const) {
-      if (out[axis] === "fill" && src[designed] != null) out[designed] = src[designed];
-    }
-  }
   return out as Accepted<P>;
 }
 

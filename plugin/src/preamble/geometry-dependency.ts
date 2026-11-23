@@ -166,7 +166,7 @@ function sizedAxes(layout: WriteLayout, unwritten: ReadonlySet<PatchFieldKey>, w
     if (unwritten.has(`axis:${axis}`)) return false;
     const dimension = DIMENSION[axis];
     if (words === "percent") return layout.percentSize?.[dimension] !== undefined;
-    return layout.sizing?.[axis] !== undefined || layout.dimensions?.[dimension] !== undefined || layout.designedSize?.[dimension] !== undefined ||
+    return layout.sizing?.[axis] !== undefined || layout.dimensions?.[dimension] !== undefined ||
       (!unwritten.has("layout:bounds") && BOUNDS[axis].some((bound) => layout.bounds?.[bound] !== undefined));
   });
 }

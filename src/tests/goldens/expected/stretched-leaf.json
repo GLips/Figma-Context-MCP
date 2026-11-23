@@ -5,10 +5,8 @@
       "id": "13:1",
       "name": "Row with stored legacy alignment",
       "type": "FRAME",
-      "width": "contextual",
-      "height": "contextual",
-      "designedWidth": "200px",
-      "designedHeight": "70px",
+      "width": 200,
+      "height": 70,
       "layout": {
         "mode": "row"
       },

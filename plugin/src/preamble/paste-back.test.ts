@@ -9,14 +9,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock, seedStyle, seedVariables } from "../../harness/figma-mock.mjs";
-import { serializeForWire } from "../serialize.js";
-import { projectForEgress } from "./egress.js";
 import { stableStringify } from "@framelink/core";
 import * as flcm from "./runtime.js";
+import { installIdleFlcmHost, overTheWire, restatableWords } from "./test-support/paste-back.js";
 
 async function chipOnHolder() {
   const figma = createFigmaMock();
-  (globalThis as any).__flcmHost = { callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false };
+  installIdleFlcmHost();
   seedVariables({ collection: "Brand", variables: [{ name: "color/brand", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } }] });
   const holder = await flcm.render({ type: "FRAME", width: 400, height: 400 });
   const comp = await flcm.component(
@@ -48,9 +47,7 @@ async function chipOnHolder() {
     definitions: (await live(comp)).componentPropertyDefinitions,
     references: (await live(comp)).children.map((child: any) => child.componentPropertyReferences),
   });
-  return { comp, inst, holder, live, state, wire: async (value: unknown) => JSON.parse(JSON.stringify(
-    await serializeForWire(projectForEgress(value, "result"), async (node) => (await figma.getNodeByIdAsync(node.id)) === node, "result"),
-  )) };
+  return { comp, inst, holder, live, state, wire: (value: unknown) => overTheWire(figma, value) };
 }
 
 test("a component, an instance and a slot pasted back from their own reads are no-ops", async () => {
@@ -123,10 +120,12 @@ test("a word equal to the read still lands when the same call changes its contex
 test("edit and editMany given words copied from a read change nothing", async () => {
   const { inst, state } = await chipOnHolder();
   const before = await state();
-  const { id, type, children, readOnlySource, ...words } = (await flcm.get(inst)).node as any;
+  const read = (await flcm.get(inst)).node as any;
+  const words = restatableWords(read);
   // The Label sublayer: its echoed binding would be refused as a new one, and its echoed values
   // would pin inherited values as overrides.
-  const { id: label, type: _, readOnlySource: __, ...echoed } = children[1];
+  const label = read.children[1].id;
+  const echoed = restatableWords(read.children[1]);
   await flcm.edit(inst, words);
   await flcm.edit(label, echoed);
   await flcm.editMany([{ id: label, ...echoed }]);
@@ -178,9 +177,8 @@ test("a pasted read changes nothing semantic, and a deliberate change lands with
   const state = async () => stableStringify({ read: (await flcm.get(comp)).node, live: live(), segments: segments() });
   const before = await state();
   const read = (await flcm.get(comp)).node as any;
-  const words = ({ id: _id, type: _type, children: _children, readOnlySource: _source, ...rest }: any) => rest;
-  for (const child of read.children) await flcm.edit(child.id, words(child));
-  await flcm.editMany(read.children.map((child: any) => ({ id: child.id, ...words(child) })));
+  for (const child of read.children) await flcm.edit(child.id, restatableWords(child));
+  await flcm.editMany(read.children.map((child: any) => ({ id: child.id, ...restatableWords(child) })));
   await flcm.render(read);
   assert.equal(await state(), before);
 

@@ -9,10 +9,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock, seedStyle } from "../../harness/figma-mock.mjs";
 import * as flcm from "./runtime.js";
+import { installIdleFlcmHost } from "./test-support/paste-back.js";
 
 function setup() {
   const figma = createFigmaMock();
-  (globalThis as any).__flcmHost = { callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {} };
+  installIdleFlcmHost();
   seedStyle({ type: "PAINT", name: "Brand/Primary", paints: [{ type: "SOLID", color: { r: 1, g: 0, b: 0 }, opacity: 1 }] });
   return figma;
 }
@@ -203,6 +204,28 @@ test("a definition edit and an instance restating its old value both land, in ei
     const entries = [{ id: mainBox.id, left: 20 }, { id: instanceBox.id, left: 10 }];
     await assert.rejects(flcm.editMany(bothOrders(entries)[order] as never), /didn't come out as written: 1 value it set.*left: asked 10, ended 20.*\(instance\.transform\)/s);
     assert.deepEqual(figma.undoLog, ["commit", "commit", "trigger"]);
+  }
+});
+
+test("a definition's run-styled text restated by its instance in one call is held there, not pinned", async () => {
+  for (const order of [0, 1]) {
+    const figma = setup();
+    const main = await live(figma, await flcm.component({
+      type: "FRAME", name: "Tag", width: 100, height: 40, children: [{ type: "TEXT", name: "Label", text: "old" }],
+    } as never));
+    const inst = await live(figma, await flcm.render({ type: "INSTANCE", componentId: main.id, left: 300 } as never));
+    const [mainLabel, instanceLabel] = [named(main, "Label"), named(inst, "Label")];
+    let instanceRangeFills = 0;
+    const setRangeFills = instanceLabel.setRangeFills;
+    instanceLabel.setRangeFills = function (this: any, ...args: unknown[]) {
+      instanceRangeFills++;
+      return setRangeFills.apply(this, args);
+    };
+    const text = ["plain ", ["red", { color: "#ff0000" }]];
+    await flcm.editMany(bothOrders([{ id: mainLabel.id, text }, { id: instanceLabel.id, text }])[order] as never);
+    assert.equal(instanceLabel.characters, "plain red");
+    assert.equal(instanceLabel.getStyledTextSegments(["fills"]).at(-1).fills[0].color.g, 0);
+    assert.equal(instanceRangeFills, 0, "order " + order);
   }
 });
 

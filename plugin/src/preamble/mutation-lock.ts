@@ -7,7 +7,8 @@ import { registerResult } from "./egress.js";
 import { sceneFigma as figma, invalidateSceneAccess, settleSceneMovedIds } from "./scene-access.js";
 import { beginSizingDiagnostics, concedeSizeBoundClamps, finishSizingDiagnostics, retargetSizingDiagnostics } from "./sizing-diagnostics.js";
 import { beginMovedOutDiagnostics, finishMovedOutDiagnostics, retargetMovedOutDiagnostics } from "./moved-out-diagnostics.js";
-import { checkCanvasConditions, discardLandedPageRoots, retargetLandedPageRoot } from "./canvas-conditions.js";
+import { checkCanvasConditions } from "./canvas-conditions.js";
+import { retargetLandedPageRoot, takeLandedPageRoots } from "./page-root-landing.js";
 // mutation-lock — the single entry point every mutating verb takes (plan invariant 4): render, edit,
 // editMany, the component verbs, and the structural verbs. Three jobs, one place — serialize verbs,
 // enforce cancellation, own the undo scaffold (the seal/finalize/commit/rollback shape lives on
@@ -326,7 +327,8 @@ export function enterMutatingVerb<P, G, T>(
         return result;
       } catch (err) {
         warnings.discardFrom(warningCheckpoint);
-        discardLandedPageRoots();
+        // A verb that rolled back landed nothing.
+        takeLandedPageRoots();
         settleSceneMovedIds(false);
         figma.commitUndo();
         // Explicit clone compensation already restored its writes; undo would reverse that cleanup.

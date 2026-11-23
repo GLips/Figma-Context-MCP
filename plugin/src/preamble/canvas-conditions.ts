@@ -9,7 +9,7 @@
 // in the call, or a raw figma.* move, leaves no stale line behind.
 
 import { warnings, type ClippedCrop, type ConditionRule } from "./warnings.js";
-import { describeRootOverlap } from "./root-overlap.js";
+import { describePageRootOverlap, takeLandedPageRoots } from "./page-root-landing.js";
 import { describeFailure } from "./flcm-error.js";
 import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
 
@@ -18,19 +18,6 @@ import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
 const READ_ONLY_RULES: readonly ConditionRule[] = ["overflow", "root-overlap"];
 
 const TOLERANCE = 0.01;
-
-// Page roots a tree-placing verb landed in this verb: the only roots root-overlap judges for the first time.
-let landedRoots = new Map<string, SceneNode>();
-
-/** A root `render` (or `component`) placed on the page, which the overlap rule judges at the verb's end. */
-export function noteLandedPageRoot(root: SceneNode): void {
-  landedRoots.set(root.id, root);
-}
-
-/** `from` was replaced by `to` mid-verb (createComponentFromNode). */
-export function retargetLandedPageRoot(from: SceneNode, to: SceneNode): void {
-  if (landedRoots.delete(from.id)) landedRoots.set(to.id, to);
-}
 
 // Attachment to a page, not `removed`: a descendant of a removed node still answers false.
 function onCanvas(node: BaseNode): boolean {
@@ -48,7 +35,6 @@ function shown(node: SceneNode): boolean {
   return true;
 }
 
-const isPageRoot = (node: SceneNode): boolean => node.parent?.type === "PAGE";
 
 interface Box { width: number; height: number; x: number; y: number; absoluteTransform?: Transform; relativeTransform?: Transform }
 
@@ -133,7 +119,7 @@ function judgeOverflow(container: SceneNode): void {
 }
 
 function judgeRootOverlap(root: SceneNode): void {
-  const line = shown(root) && onCanvas(root) && isPageRoot(root) ? describeRootOverlap(root) : null;
+  const line = shown(root) && onCanvas(root) ? describePageRootOverlap(root) : null;
   warnings.setCondition("root-overlap", root, line === null ? null : { message: line, line });
 }
 
@@ -179,7 +165,7 @@ export async function checkCanvasConditions(verb: string, changed: Iterable<Scen
   try {
     const containers = new Map<string, SceneNode>();
     const held = new Set(warnings.heldConditions().filter(condition => condition.rule === "root-overlap").map(condition => condition.node.id));
-    const roots = new Map(landedRoots);
+    const roots = new Map(takeLandedPageRoots().map((root: SceneNode) => [root.id, root]));
     for (const node of changed) {
       containers.set(node.id, node);
       const parent = node.parent;
@@ -191,14 +177,7 @@ export async function checkCanvasConditions(verb: string, changed: Iterable<Scen
     for (const node of containers.values()) if (node.type === "TEXT") await judgeTextFit(node);
   } catch (error) {
     warnings.add({ id: null, message: "flcm." + verb + ": the change was made, but flcm could not check how the canvas ended up: " + describeFailure(error) });
-  } finally {
-    landedRoots = new Map();
   }
-}
-
-/** A verb that rolled back landed nothing. */
-export function discardLandedPageRoots(): void {
-  landedRoots = new Map();
 }
 
 /**

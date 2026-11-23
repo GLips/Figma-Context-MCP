@@ -5,16 +5,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock, seedVariables, seedStyle } from "../../harness/figma-mock.mjs";
-import { serializeForWire } from "../serialize.js";
-import { projectForEgress } from "./egress.js";
 import * as flcm from "./runtime.js";
+import { installIdleFlcmHost, overTheWire } from "./test-support/paste-back.js";
 import { TOKEN_ENTRY_MARK } from "./token-mark.js";
 
 function setup() {
   const figma = createFigmaMock();
-  (globalThis as any).__flcmHost = { callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {} };
-  return { figma, wire: async (value: unknown) =>
-    (await serializeForWire(projectForEgress(value, "result"), async (node) => (await figma.getNodeByIdAsync(node.id)) === node, "result")) as any };
+  installIdleFlcmHost();
+  return { figma, wire: (value: unknown) => overTheWire(figma, value) };
 }
 
 test("read objects project wherever returned or logged; authored lookalikes and extracted path strings remain whole", async () => {

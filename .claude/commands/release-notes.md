@@ -90,7 +90,7 @@ about what their agent can now do, not a reviewer reading the changeset. 99% of 
 detail is irrelevant to them. So:
 
 - **Never name internal field names, config keys, enum values, or property shapes** in the prose
-  (no `sizing: { horizontal: contextual }`, no `strokeAlign was dropped`, no `mode: "grid"`). Say
+  (no `artboard: true`, no `strokeAlign was dropped`, no `mode: "grid"`). Say
   what the user _gets_ in plain language ("the designs you request stay responsive"). The exact
   mechanism is what the linked PR is for.
 - **Cut "Under the hood" lines** unless the mechanism is itself the selling point. They almost

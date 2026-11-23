@@ -82,7 +82,7 @@ Three cases fail loud because there is no size to resolve against: an in-flow pe
 
 Cross-axis `"fill"` under a parent that hugs that axis is legal: the parent hugs its other children, then the filling child matches the result. A `width: "fill"` child of a hugging column comes out as wide as its widest sibling, or keeps its current size when it has no sibling to measure. Give the parent a fixed or `"fill"` width when the child should stretch to something.
 
-`wrap: true` and a `"fill"`-width child pull against each other: the filling child claims what's left of its line, closing it, so everything after it wraps. Size wrapped children in pixels or let them hug.
+In a wrapping row, a `"fill"`-width child wraps only at its `minWidth`. Without one it never forces a wrap: it shrinks to whatever its line leaves once the siblings that fit are on it, and filling children with no fixed siblings share a single line however narrow it gets. Give each a `minWidth` to make a grid that wraps (see *Adapting a design to a narrower frame*).
 
 ### Text width
 
@@ -116,6 +116,27 @@ Overflow never fails a write. A container that doesn't clip gets a line naming t
 
 A text whose box hides some of its text is cut off (by `lineClamp`, or by a fixed height that truncates); one with a fixed height that doesn't truncate spills out of its box. Both are warnings. Wraps are not: `measure` on a text gives `lines` and, when it wraps, `oneLineWidth`.
 
+### Adapting a design to a narrower frame
+
+Narrowing a frame keeps every size you wrote, so check what each child does with less room:
+
+- **Fixed children keep their pixels.** Their `"fill"` siblings shrink to 1px and the fixed ones overflow, which the run summary reports. Give a fixed child `"fill"`, a percent, or `"fill"` with a `minWidth`.
+- **Fixed-width text keeps its width.** Give it `width: "fill"` to rewrap.
+- **Free-form and positioned children follow their constraints**: they hold an edge, stretch or scale, but nothing rearranges them. Place them again.
+- **Changing `layout.mode` keeps every size**, so a `"fill"` child fills the new axis. A wrapping row changes direction only with `wrap: false` in the same call.
+
+N children across become a wrapping grid when each fills with a `minWidth`: a line holds as many as fit at their minimum, and they share its width.
+
+```js
+// three cards across a 600 row become two per line in 340: each fills, but no narrower than 148
+await flcm.editMany([
+  { id: row.id, width: 340, layout: { wrap: true, gap: 12 } },
+  ...row.children.map((card) => ({ id: card.id, width: "fill", minWidth: 148 })),
+]);
+```
+
+Cards of different heights match per line under `alignItems: "stretch"` when the wrapping row hugs its height. A fixed-height row sizes its lines without its stretched children's content: they share the row's height when every child stretches, or shrink to their line's unstretched siblings.
+
 ## Reads and returned data
 
 The read verbs — `get`, `find`, `findOne`, `selection` — and every verb's return hand back plain data in the same shape as a spec. Inside a call you get everything; what reaches you through `return` and `console` is projected to fit your context. Two records ride along that are read-only: `readOnlySource` and `warnings`.
@@ -137,11 +158,11 @@ find's predicate, its optional second argument, can be async (find awaits each v
 Pass `node` straight to a placement verb to move it; to copy, `clone` (see the mental model). The parts that don't simply round-trip:
 
 - A read-only field with no authored equivalent fails by name. Compressed style references and dash patterns are refused.
-- A nested node reads as it does among its parent's children. A root on the page or in a section reads `"contextual"` instead of its fixed size, and carries its real pixel size as `designedWidth`/`designedHeight` on any axis sized by its context or by `"fill"`. A verb uses that size for a context-sized axis, and for a `"fill"` axis placed on a page; under a frame, `"fill"` still fills.
+- A nested node reads as it does among its parent's children. A frame directly on a page or in a section reads its pixel size and `artboard: true`, and `get` adds a `note` saying so.
 - On a node with an `id`, in a tree or in an `edit`/`editMany` delta, a word the canvas already holds when flcm reaches it isn't written, whether it came from this call's read or an earlier call's output. So a component moves by its own read with its bindings intact, and a value copied from an instance sublayer's read pins no override. Every word is checked after the call, and the call rolls back if any didn't land as asked. A pasted `"fill"` the node already wears moves with it like any fill it wears: a destination that reads fill differently keeps its pixel size. A `"fill"` you write over a fixed axis fills; to make a node that already fills cover a free-form destination, write `"100%"`. On text with styled runs, a `textStyle` word a run varies restates only beside the read's own `text` runs; without them it sets the whole node, flattening the runs.
 - VECTOR reads keep `d` or `vectorPaths` and author directly. An IMAGE-SVG node is a wire projection: fetch a fresh `flcm.get` to author its geometry.
-- An instance's inherited child tree — every id belonging to that instance, even after copying or a JSON round trip — is an echo. Edit its sublayers through `overrides`, and place slot content through `overrides[path].children`; foreign or id-less inherited children are refused as restructuring. To copy an instance, `clone` it; to create a new one from an edited read, remove the root id and keep echo ids from a single source instance. SLOT content can carry ordinary live ids, but its edits still go through `overrides`.
-- `warnings` and `readOnlySource` are read metadata that a spec ignores; `elided` markers are covered below.
+- An instance's inherited child tree — every id belonging to that instance, even after copying or a JSON round trip — is an echo. Edit its sublayers through `overrides`, and place slot content through `slots`, by slot name; foreign or id-less inherited children are refused as restructuring. To copy an instance, `clone` it; to create a new one from an edited read, remove the root id and keep echo ids from a single source instance. SLOT content can carry ordinary live ids, but its edits still go through `slots`.
+- `warnings`, `readOnlySource` and `artboard` are read metadata that a spec ignores; `elided` markers are covered below.
 
 ### What reaches you
 
@@ -175,15 +196,15 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 
 | Verb | Builds | Arguments |
 | --- | --- | --- |
-| `await flcm.render(spec)` | the spec copied with ids on every node | Place on the current page. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call. |
+| `await flcm.render(spec)` | the spec copied with ids on every node | Place on the current page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call. |
 | `await flcm.append(parent, spec)` | the spec copied with ids on every node | Place as the last child. Unmentioned live children remain. |
 | `await flcm.prepend(parent, spec)` | the spec copied with ids on every node | Place as the first child. |
 | `await flcm.insertBefore(sibling, spec)` | the spec copied with ids on every node | Place immediately before the sibling. |
 | `await flcm.insertAfter(sibling, spec)` | the spec copied with ids on every node | Place immediately after the sibling. |
 | `await flcm.replace(target, spec)` | the spec copied with ids on every node | Place in the target position, then remove the target. New roots inherit omitted placement and size; explicit props win. |
 | `await flcm.remove(target)` | { removedId, from? } or { absentId } | Delete the node and subtree. from is the former parent handle, absent for pages. An id or handle naming no live node changes nothing and returns { absentId }, so `for (const id of ids) await flcm.remove(id)` needs no try/catch. A key that matches nothing still throws. |
-| `await flcm.clone(target, props?, parent?)` | the copy's handle | Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. |
-| `await flcm.component(specOrTarget, options?)` | the spec copied with ids and root type COMPONENT | Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page. The returned root id is the component id. options declares name, description and propertyDefinitions. |
+| `await flcm.clone(target, props?, parent?)` | the copy's handle | Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover. |
+| `await flcm.component(specOrTarget, options?)` | the spec copied with ids and root type COMPONENT | Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions. |
 | `await flcm.variants(entries, options)` | a COMPONENT_SET handle | Each entry is { component: target, variant: { axis: value } }. options names the set. |
 | `await flcm.detach(target)` | a FRAME handle | Detach an instance. Root and descendant ids change. |
 | `await flcm.edit(target, changes)` | an updated handle | Apply only the named props. Structure changes use placement verbs. |
@@ -205,11 +226,19 @@ Nodes are data with type FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, VECTOR or INSTAN
 
 ### Children and composition
 
-Use `children: [{ type: "TEXT", text: "Hi" }]` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances expose editable content through slot paths in overrides. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. `children: []` on a live node is a no-op.
+Use `children: [{ type: "TEXT", text: "Hi" }]` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances take content through `slots`, by slot name. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. `children: []` on a live node is a no-op.
 
 ### render(), keys & handles
 
-`await flcm.render(spec)` places the spec on the current page, at the root's `left`/`top`, and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
+`await flcm.render(spec)` places the spec on the current page and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
+
+A new root with `left` or `top` lands exactly there, even over other content; a warning on the root names what it covers, and is gone if a later write in the call moves it clear. A root with neither lands at the page origin if that spot is clear, and otherwise to the right of everything on the page, so several renders in a row line up side by side. The same holds for a new root appended to a page, a new `component`, and a `clone` onto a page. `measure` reports where a root went. To place one beside a node on the page, measure it and position from there (`measure` is relative to the node's parent, so this holds for page-level nodes):
+
+```js
+const box = await flcm.measure(card);
+return flcm.render({ type: "FRAME", name: "Card, dark", width: box.width, height: box.height,
+  left: box.x + box.width + 80, top: box.y });
+```
 
 `key` is optional metadata for `find`/`findOne`, unique within one authored tree; it never decides identity. Returned sizes are the authored values: use `measure` for realized pixels and `get` for current data.
 
@@ -229,7 +258,7 @@ Placement is one undo step. Malformed input and unresolved resources fail before
 
 Unmentioned children are retained. remove explicitly deletes a node and its subtree. replace places a spec at a target's position and removes the original after placement succeeds. A new replacement inherits omitted placement and size; explicit props win. Replacing a node with its own id edits it without deleting it.
 
-clone duplicates the live subtree faithfully and clears its keys. It returns the copy's handle; the default destination is the source parent. Optional root props apply before returning the copy.
+clone duplicates the live subtree faithfully and clears its keys. It returns the copy's handle; the default destination is the source parent. On a page, a copy with no `left`/`top` lands clear of what it would cover, as render's roots do. Optional root props apply before returning the copy.
 
 ### Pages
 
@@ -275,7 +304,7 @@ A LINE sizes along its length alone, its `width`: a number, or `"fill"` under a 
 | `width` | number \| "Npx" \| "N%" \| "fill" \| "hug" \| { variable } | "N%" is of the parent's actual size. The root takes neither "N%" nor "fill" (the page is unbounded); "N%" is also refused on in-flow grid children and on an in-flow child whose parent hugs that axis. Only text and a container with a layout mode can "hug". |
 | `height` | number \| "Npx" \| "N%" \| "fill" \| "hug" \| { variable } | As width. TEXT hugs its content by default; a fixed or "N%" height needs a width that doesn't hug. |
 | `aspectRatio` | number \| "none" | Width ÷ height, locked: one axis keeps its size (a "fill" or "N%" axis, else width) and the other follows, now and as layout resizes the node. A fixed width alone derives the height; both fixed must agree. Not beside "hug", and a TEXT needs a fixed box. "none" unlocks. |
-| `left` | number \| "Npx" \| "N%" | Naming `left` or `top` takes the node out of an auto-layout flow, like position: absolute. On a render root it is the page position; without it every root stacks at the origin. |
+| `left` | number \| "Npx" \| "N%" | Naming `left` or `top` takes the node out of an auto-layout flow, like position: absolute. On a page root it is the page position, kept even over other content; with neither `left` nor `top`, the root lands clear of what is already on the page. |
 | `top` | number \| "Npx" \| "N%" | As `left`. |
 | `position` | "absolute" \| "none" | "absolute" leaves the flow where the node stands. Under edit, "none" returns it to the flow and can't sit beside `left`/`top`. |
 | `constraints` | { x?, y? } \| "none" — x: left/center/right/stretch/scale/none, y: top/center/bottom/stretch/scale/none | Figma constraint: how the node follows a parent resize, overriding the automatic one. Applies under a free-form parent or out of flow; stored but inert on an in-flow child. Under edit, "none" restores the default. Never takes a node out of flow. |
@@ -440,14 +469,15 @@ A canvas of art, so it takes the shared and size/position props too. These two r
 
 ### INSTANCE — component words
 
-(An instance also takes every `FRAME` prop above; each one named is a root-level override. `componentId` names the component in the props form, and swaps it under edit — see the components section.)
+(An instance also takes every `FRAME` prop above; each one named is a root-level override. `componentId` names the component in the props form, and swaps it under edit — see the instances section.)
 
 | Prop | Type | Notes |
 | --- | --- | --- |
 | `componentId` | component target | Required on a new INSTANCE: its COMPONENT or COMPONENT_SET target. On a live instance, swaps to that component. See Changing an instance. |
 | `exposed` | boolean | Expose this nested instance's existing controls in the enclosing instance panel. Writable only inside a component definition; false clears it. |
-| `componentProperties` | { [name]: string \| boolean \| component target } | Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content is `children` under `overrides`. |
-| `overrides` | { [path]: delta } | Sublayer deltas keyed by component-relative path as `get` keys them (`"11:9"`, or `"11:9;11:14"` inside a nested instance), each in that sublayer's edit vocabulary; at a SLOT's path the delta also takes `children`. |
+| `componentProperties` | { [name]: string \| boolean \| component target } | Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content goes under `slots`. |
+| `overrides` | { [path]: delta } | Sublayer deltas keyed by component-relative path as `get` keys them (`"11:9"`, or `"11:9;11:14"` inside a nested instance), each in that sublayer's edit vocabulary; at a nested instance's SLOT path the delta also takes `children`. |
+| `slots` | { [slot name]: node[] } | Slot content by the slot's property name, as `get` reports it: the same name fills that slot in whichever variant the instance shows. Plain child specs: ids move and edit, omitted ids create, unmentioned content remains. |
 
 ## Annotations
 
@@ -745,7 +775,7 @@ Prefer it to a loop of `flcm.edit` whenever more than one node changes:
 
 Props only: tree shape stays with the placement verbs, `remove` and `clone`.
 
-## Components — making and using them
+## Components — making and changing them
 
 `await flcm.component(specOrTarget, options?)` promotes a FRAME to a COMPONENT. A new spec is placed on the current page; a live root stays where it is and receives the named edits and children before promotion. The return is the spec copied with ids, with type COMPONENT and the new component id at the root. Figma preserves child identity during promotion. Save the returned component in session; the replaced FRAME root id no longer resolves.
 
@@ -788,7 +818,7 @@ await flcm.component(
 - **One field per type, on the node that owns it:** `boolean` → `visible` (any node), `text` → `text` (`TEXT`), `instance_swap` → `componentId` (`INSTANCE`), `slot` → `slot` (`FRAME`). A field on the wrong node type fails at the verb; an undeclared name fails loud listing the declared ones, a mismatched type fails loud.
 - **A property's default IS its bound layer's content**: the text it shows, its `visible`, its instance's component. Figma keeps the two identical in a main component, so there is no `defaultValue`: to start instances somewhere else, author the layer that way. Promoting existing layers keeps their content. A new layer that leaves the field unwritten (no `text`, no `visible`) has no content of its own: it takes the other binders' value, else `""` / `true`.
 - **Every property is bound in the same call.** One nothing binds is refused. To promote existing layers, pass the frame as data and bind its live children (`{ id: frame, children: [{ id: layer, componentPropertyReferences: … }] }`, listing every child to keep their order), or promote the bare frame and add + bind with `editMany` (below). Several binders must show the same content; if they differ, the call is refused naming each layer and its value, so make them agree in that call.
-- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (below). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
+- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (the instances section). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
 - **A slot frame's name IS its property's name.** Figma keeps one name for both: binding names the frame after the property, and renaming either later renames both. So a FRAME's own `name` must match its `slot` (or be left out); a mismatch is refused.
 - **`variant` is not a type.** Axes come from folding components into a set (`flcm.variants`).
 - **A binding means something only with a component behind it**: this call, or an insert into / an edit of a layer inside a live component (below). Under `render`, or an insert or edit anywhere else, it is refused naming the word.
@@ -871,13 +901,15 @@ await flcm.append(comp, { type: "FRAME", width: 240, height: 80, componentProper
 
 Every name must already be declared, except a `slot` naming a property that doesn't exist, which **declares it**; naming one that already has its frame is refused. Into a set's VARIANT, a new `slot` declares the property on the SET and this variant realizes it; the others insert their own bound frame. An insert into the COMPONENT_SET itself is refused: its children are its variants.
 
-### Using one — `INSTANCE`
+## Instances — using a component
+
+### Placing one — `INSTANCE`
 
 Create an instance with `{ type: "INSTANCE", componentId: componentTarget }`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
 
 componentProperties maps property names to values. overrides maps component-relative sublayer paths to edit deltas. An omitted prop follows its component. Root appearance and layout props are overrides too.
 
-Slot content is plain specs in `overrides[path].children`. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise.
+A slot is declared on the component (the components section); an instance fills it with plain specs under `slots`, keyed by the slot's name: `slots: { Content: [{ type: "TEXT", text: "Hi" }] }`. A slot's name is the same in every variant while its path is not, so one name fills that slot whichever variant the instance shows, and a read reports filled slots the same way. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise. A slot inside a NESTED instance belongs to that instance's component, so its content stays at its path: `overrides["11:9;11:14"].children`.
 
 ### Changing an instance
 
@@ -892,6 +924,7 @@ await flcm.edit(inst, { componentId: other.id });                               
 - **A frame's words** are root-level overrides, including the layout gates, which read the live mode.
 - **`componentProperties`** resolve against the component the instance is on now. An unnamed axis keeps its value: `{ State: "Hover" }` on `Size=Large` selects `Size=Large, State=Hover`. The instance keeps its id; its sublayer ids become the new variant's.
 - **`overrides`** edit the live sublayers `I<instanceId>;<path>` (`find({ within: inst })` locates them; `flcm.edit` on one is the same write), so a text delta resolves against the font that sublayer really has.
+- **`slots`** name slots of the component the instance shows once the delta lands, so a variant change and its slot content can share one delta.
 - **`componentId`** swaps to a COMPONENT, or a COMPONENT_SET (its default variant unless `componentProperties` in the same delta pick one). Figma carries across the overrides it can match; the rest fall back to the new component's values.
 
 **One delta, one order:** swap → properties → root words → overrides; override paths resolve against the incoming component.
@@ -923,7 +956,8 @@ Verified to land on any layer inside an instance: `name`, `text`, `fill`, `strok
 On an instance, each of these resolves against the live component before the first write, so nothing is created or changed and the refusal names the component's real property names, variants and paths:
 
 - an unknown property name, a wrong-typed value, or a variant combination the set lacks (selections are checked whole; the refusal lists those it has);
-- a slot property in `componentProperties` (its content goes under `overrides`; the refusal names the path);
+- a slot property in `componentProperties` (its content goes under `slots`);
+- a slot name the component lacks (listing its slot names), or one slot's content stated both under `slots` and at its path in `overrides`;
 - an override path the resolved variant lacks (paths are per variant — a read of a sibling's doesn't apply), `children` at a non-slot path (listing the paths that are slots), a `null` where flcm has no removal word, or `componentProperties`/`overrides`/`componentId` inside an override entry.
 
 ## Recipes
@@ -1228,6 +1262,28 @@ const toolbar = {
   ],
 };
 const out = await flcm.render(toolbar);
+
+// Slot content goes in by the slot's name, which every variant shares, so no sublayer path is read.
+const card = await flcm.findOne({ type: "COMPONENT_SET", name: "Card" });
+await flcm.render({
+  type: "FRAME",
+  layout: { mode: "column", gap: 16 },
+  top: 120,
+  children: [
+    {
+      type: "INSTANCE",
+      componentId: card,
+      componentProperties: { Density: "Compact" },
+      slots: { Content: [{ type: "TEXT", text: "Compact card" }] },
+    },
+    {
+      type: "INSTANCE",
+      componentId: card,
+      componentProperties: { Density: "Comfortable" },
+      slots: { Content: [{ type: "TEXT", text: "Comfortable card" }] },
+    },
+  ],
+});
 
 await flcm.clone(out.children[0], { name: "Save (copy)" }, "toolbar");
 return { toolbar: out.id, definitions: Object.keys(components ?? {}) };

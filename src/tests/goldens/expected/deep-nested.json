@@ -5,10 +5,8 @@
       "id": "8:1",
       "name": "Chip Row",
       "type": "FRAME",
-      "width": "contextual",
-      "height": "contextual",
-      "designedWidth": "220px",
-      "designedHeight": "28px",
+      "width": 220,
+      "height": 28,
       "layout": {
         "mode": "row",
         "gap": "8px"

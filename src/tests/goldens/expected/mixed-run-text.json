@@ -5,6 +5,8 @@
       "id": "3:1",
       "name": "Body",
       "type": "TEXT",
+      "width": 240,
+      "height": 80,
       "text": [
         "Hi **bold** ",
         [

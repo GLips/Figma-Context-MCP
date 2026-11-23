@@ -49,7 +49,7 @@ function withoutSource({ readOnlySource: _, children, ...node }: SimplifiedNode)
 }
 
 describe("targeted REST reads", () => {
-  it("keep a nested node's sizing and position; a canvas-level frame stays contextual", async () => {
+  it("keep a nested node's sizing and position; a canvas-level frame reads its pixels as an artboard", async () => {
     const file = fileOf(
       frame("1:1", box(100, 100, 402, 800), [
         frame("1:2", { ...box(100, 100, 402, 800), layoutMode: "VERTICAL" }, [
@@ -80,13 +80,10 @@ describe("targeted REST reads", () => {
     });
 
     const screen = await read(file, "1:1");
-    expect([screen.width, screen.designedWidth, screen.left]).toEqual([
-      "contextual",
-      "402px",
-      undefined,
-    ]);
+    expect([screen.width, screen.artboard, screen.left]).toEqual([402, true, undefined]);
+    expect(throughParent.artboard).toBeUndefined();
     const inSection = await read(file, "5:2");
-    expect([inSection.width, inSection.left]).toEqual(["contextual", undefined]);
+    expect([inSection.width, inSection.artboard, inSection.left]).toEqual([402, true, undefined]);
   });
 
   it("place a grid child against siblings the ancestor chain leaves out", async () => {

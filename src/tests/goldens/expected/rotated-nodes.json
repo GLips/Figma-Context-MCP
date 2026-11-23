@@ -5,10 +5,8 @@
       "id": "9:1",
       "name": "Rotation Board",
       "type": "FRAME",
-      "width": "contextual",
-      "height": "contextual",
-      "designedWidth": "400px",
-      "designedHeight": "300px",
+      "width": 400,
+      "height": 300,
       "fill": "fill_93230492",
       "children": [
         {

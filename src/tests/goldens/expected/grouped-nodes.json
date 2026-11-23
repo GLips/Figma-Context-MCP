@@ -5,10 +5,8 @@
       "id": "8:1",
       "name": "Group Board",
       "type": "FRAME",
-      "width": "contextual",
-      "height": "contextual",
-      "designedWidth": "400px",
-      "designedHeight": "300px",
+      "width": 400,
+      "height": 300,
       "fill": "#FFFFFF",
       "children": [
         {

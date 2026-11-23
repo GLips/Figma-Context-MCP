@@ -242,7 +242,7 @@ describe("parityView comparator policy", () => {
 
   it("forgives only the MEASUREMENT in the degenerate band, never the sizing word", () => {
     // The band costs REST the solved number. It does not cost either producer the
-    // fill/hug/contextual word, which is read off the sizing flags — forgiving that
+    // fill/hug word, which is read off the sizing flags — forgiving that
     // would let a real sizing-intent divergence hide behind a 45deg rotation.
     const chip = (width: unknown, extra: Record<string, unknown> = {}) =>
       design({
@@ -254,11 +254,7 @@ describe("parityView comparator policy", () => {
     expect(parityView(chip(56.57))).toEqual(parityView(chip(60)));
     expect(parityView(chip("fill"))).not.toEqual(parityView(chip("hug")));
     expect(parityView(chip("fill"))).not.toEqual(parityView(chip(60)));
-    // designedWidth/Height and aspectRatio are the same solved size in other clothing —
-    // a string, and its two axes divided — so they go with the numbers.
-    expect(parityView(chip("contextual", { designedWidth: "56.57px" }))).toEqual(
-      parityView(chip("contextual", { designedWidth: "60px" })),
-    );
+    // aspectRatio is the same solved size, its two axes divided, so it goes with the numbers.
     expect(parityView(chip(56.57, { aspectRatio: 1 }))).toEqual(
       parityView(chip(60, { aspectRatio: 3 })),
     );

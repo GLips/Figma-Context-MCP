@@ -10,7 +10,7 @@
 
 import { liveSublayerId } from "@framelink/core";
 import { describeNodeIdentity } from "./flcm-error.js";
-import type { Align, CornerRadii, Edges, Justify, WriteLayout, WriteProps } from "./ir.js";
+import type { Align, CornerRadii, Edges, Justify, WriteLayout, WritePaint, WriteProps, WriteSolid } from "./ir.js";
 import type { GridTrack } from "./grid-tracks.js";
 import type { Axis } from "./layout-mode.js";
 import type { ScenePaint } from "./node-to-snapshot.js";
@@ -42,15 +42,20 @@ export type TextFieldRequest =
   }
   | { field: TextMetricField; value: TextMetricValue | { variableId: string } }
   | { field: "textDecoration" | "textCase"; value: string }
-  | { field: "fills"; paints: readonly ScenePaint[]; hashKnown: readonly boolean[] }
+  | { field: "fills"; paints: readonly ObligedPaint[] }
   | { field: "hyperlink"; url: string };
 
 export interface TextRunRequest { start: number; end: number; fields: readonly TextFieldRequest[] }
 
-/** A paint stack in Figma's bottom-first order. A url image's hash only exists once it is written. */
+/**
+ * One authored paint as the canvas must hold it, with a bound solid's variable resolved to its id at
+ * the gate. It becomes a native paint only when observed, against the box of the node holding it.
+ */
+export type ObligedPaint = Exclude<WritePaint, WriteSolid> | (Omit<WriteSolid, "colorVariable"> & { variableId?: string });
+
+/** A paint stack in Figma's bottom-first order. */
 export interface PaintStackRequest {
-  paints: readonly ScenePaint[];
-  hashKnown: readonly boolean[];
+  paints: readonly ObligedPaint[];
   spelled: string;
 }
 
@@ -77,6 +82,8 @@ export interface ObligationRequests {
   annotations: readonly { text?: string; categoryId?: string; properties?: readonly string[] }[];
   characters: string;
   textRuns: { runs: readonly TextRunRequest[] };
+  /** The runs' own fills, apart from their other fields: paint lands once the node's box is final. */
+  textRunFills: { runs: readonly TextRunRequest[] };
   fontIdentity: Extract<TextFieldRequest, { field: "fontName" }> & { except: readonly TextRange[] };
   textMetric: Extract<TextFieldRequest, { field: TextMetricField }> & { except: readonly TextRange[] };
   textAlign: string;
@@ -144,7 +151,7 @@ export type PatchField =
 
 /**
  * A PatchField as one string, the unit a write point decides: "prop:fills", "layout:gap",
- * "axis:horizontal" (an axis's sizing with its px, percent and designed size), or "word:exposed".
+ * "axis:horizontal" (an axis's sizing with its px and percent), or "word:exposed".
  */
 export type PatchFieldKey = `prop:${keyof WriteProps}` | `layout:${keyof WriteLayout}` | `axis:${Axis}` | `word:${ComponentWordField}`;
 

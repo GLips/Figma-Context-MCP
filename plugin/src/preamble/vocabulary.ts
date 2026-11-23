@@ -56,7 +56,7 @@ export const WORD_GROUPS = {
   line: [...PLACEMENT, "stroke", "strokeWidth", "width", "rotation"],
   path: ["vectorPaths", "d", "scale", "fill", "stroke", "strokeWidth", "strokeAlign", "effects", "rotation"],
   svg: ["svg", "fill", "stroke"],
-  instance: ["componentProperties", "overrides", "exposed"],
+  instance: ["componentProperties", "overrides", "slots", "exposed"],
   swap: ["componentId"],
   slotContent: ["children"],
   binding: ["componentPropertyReferences"],
@@ -214,7 +214,7 @@ export function hasContainerLayout(type: string): boolean {
  * its section table by this, so a section added, renamed or dropped on either side fails typecheck.
  */
 export type FlcmReferenceSection =
-  | "mental-model" | "layout" | "reads" | "verbs" | "props" | "annotations" | "values" | "edit" | "components" | "recipes";
+  | "mental-model" | "layout" | "reads" | "verbs" | "props" | "annotations" | "values" | "edit" | "components" | "instances" | "recipes";
 
 // Where the reference lists a type's words: a type flcm creates has its own table in props; one it
 // only edits is described against FRAME's in edit, beside the floor every row-less type gets.
@@ -339,20 +339,18 @@ export function bindableFieldsOf(type: string): readonly BindableField[] {
 // once, in the prelude every props-taking entry runs — authoring-input.ts).
 //   author   — an authoring word; the entry's closed set judges it.
 //   identity — the entry's own: `id` is live identity, `type` must match, `children` is placement.
-//   context  — a read root's designed size: dropped, except as a page fallback beside a "fill" axis.
 //   record   — describes the read, never a change; dropped wherever it appears.
 //   refuse   — read-only state with no authored form, refused by name with its reason.
 // Keyed by the read shape exhaustively, and typed so a word some row authors MUST be "author" and no
 // other word may be: a read word that gains a write form changes its row here, at compile time.
-export type ReadWordDisposition = "author" | "identity" | "context" | "record" | { refuse: string };
+export type ReadWordDisposition = "author" | "identity" | "record" | { refuse: string };
 type DispositionsFor<K extends string> = { [W in K]: W extends NodeWord ? "author" : Exclude<ReadWordDisposition, "author"> };
 
 export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   id: "identity",
   type: "identity",
   children: "identity",
-  designedWidth: "context",
-  designedHeight: "context",
+  artboard: "record",
   warnings: "record",
   readOnlySource: "record",
   elided: "record",
@@ -366,7 +364,7 @@ export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   d: "author", vectorPaths: "author",
   text: "author", textStyle: "author", boldWeight: "author",
   fill: "author", stroke: "author", strokeWidth: "author", strokeAlign: "author", effects: "author", borderRadius: "author",
-  exposed: "author", componentId: "author", componentProperties: "author", componentPropertyReferences: "author", overrides: "author",
+  exposed: "author", componentId: "author", componentProperties: "author", componentPropertyReferences: "author", overrides: "author", slots: "author",
 };
 
 export const LAYOUT_WORD_DISPOSITIONS: { [W in keyof SimplifiedLayout]: W extends GroupWord<"layout"> ? "author" : { refuse: string } } = {
