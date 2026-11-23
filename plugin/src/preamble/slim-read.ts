@@ -18,7 +18,16 @@ import {
   type SceneNodeLike,
   type SceneTokenResolver,
 } from "./node-to-snapshot.js";
+import { readSceneFieldsOf, sceneChildLayoutOf, type SceneFieldName } from "./scene-fields.js";
 import type { CommentCounts, SceneReadRoot } from "./scene-read.js";
+
+/** What a slim hit reads, each only where its type declares it and its parent applies it. */
+const SLIM_FIELDS = [
+  "visible", "absoluteBoundingBox", "width", "height", "minWidth", "maxWidth", "minHeight", "maxHeight",
+  "layoutSizingHorizontal", "layoutSizingVertical", "layoutAlign", "layoutGrow", "layoutPositioning",
+  "layoutMode", "textAutoResize", "boundVariables",
+  "gridColumnAnchorIndex", "gridRowAnchorIndex", "gridColumnSpan", "gridRowSpan",
+] as const satisfies ReadonlyArray<SceneFieldName>;
 
 /** The bindings a slim field can show: a bound size reads as its variable, as in `get`. */
 const SLIM_BOUND_FIELDS = [
@@ -55,47 +64,46 @@ async function slimSnapshot(
   resolveToken: SceneTokenResolver,
   comments: CommentCounts,
 ): Promise<NodeSnapshot> {
-  const snapshot: NodeSnapshot = {
+  const type = node.type;
+  const fields = readSceneFieldsOf(node, type, sceneChildLayoutOf(parent?.layoutMode), SLIM_FIELDS);
+  return {
     id: node.id,
     name: node.name,
-    type: node.type === "POLYGON" ? "REGULAR_POLYGON" : node.type,
-    visible: node.visible,
-    absoluteBoundingBox: node.absoluteBoundingBox,
+    type: type === "POLYGON" ? "REGULAR_POLYGON" : type,
+    visible: fields.visible,
+    absoluteBoundingBox: fields.absoluteBoundingBox,
     ownSize:
-      typeof node.width === "number" && typeof node.height === "number"
-        ? { width: node.width, height: node.height }
+      typeof fields.width === "number" && typeof fields.height === "number"
+        ? { width: fields.width, height: fields.height }
         : undefined,
     ...sceneOwnPlacement(node, parent),
-    minWidth: node.minWidth,
-    maxWidth: node.maxWidth,
-    minHeight: node.minHeight,
-    maxHeight: node.maxHeight,
-    layoutSizingHorizontal: node.layoutSizingHorizontal,
-    layoutSizingVertical: node.layoutSizingVertical,
-    layoutAlign: node.layoutAlign,
-    layoutGrow: node.layoutGrow === 1 ? 1 : undefined,
-    layoutPositioning: node.layoutPositioning,
-    layoutMode: node.layoutMode,
-    textAutoResize: node.type === "TEXT" ? node.textAutoResize : undefined,
-    boundVariables: await slimBindings(node, resolveToken),
+    minWidth: fields.minWidth,
+    maxWidth: fields.maxWidth,
+    minHeight: fields.minHeight,
+    maxHeight: fields.maxHeight,
+    layoutSizingHorizontal: fields.layoutSizingHorizontal,
+    layoutSizingVertical: fields.layoutSizingVertical,
+    layoutAlign: fields.layoutAlign,
+    layoutGrow: fields.layoutGrow === 1 ? 1 : undefined,
+    layoutPositioning: fields.layoutPositioning,
+    layoutMode: fields.layoutMode,
+    textAutoResize: fields.textAutoResize,
+    // A GRID places a cell against every sibling, the hit among them (core's rootParent); the
+    // reader keeps these only under a GRID parent.
+    gridColumnAnchorIndex: fields.gridColumnAnchorIndex,
+    gridRowAnchorIndex: fields.gridRowAnchorIndex,
+    gridColumnSpan: fields.gridColumnSpan,
+    gridRowSpan: fields.gridRowSpan,
+    boundVariables: await slimBindings(fields.boundVariables, resolveToken),
     comments: comments.get(node.id),
   };
-  // A GRID places a cell against every sibling, the hit among them (core's rootParent).
-  if (parent?.layoutMode === "GRID") {
-    snapshot.gridColumnAnchorIndex = node.gridColumnAnchorIndex;
-    snapshot.gridRowAnchorIndex = node.gridRowAnchorIndex;
-    snapshot.gridColumnSpan = node.gridColumnSpan;
-    snapshot.gridRowSpan = node.gridRowSpan;
-  }
-  return snapshot;
 }
 
 // Named as a full read names them, so a bound size reads alike in `find` and `get`.
 async function slimBindings(
-  node: SceneNodeLike,
+  bound: SceneNodeLike["boundVariables"],
   resolveToken: SceneTokenResolver,
 ): Promise<NodeSnapshot["boundVariables"]> {
-  const bound = node.boundVariables;
   if (!bound) return undefined;
   const out: NonNullable<NodeSnapshot["boundVariables"]> = {};
   for (const field of SLIM_BOUND_FIELDS) {

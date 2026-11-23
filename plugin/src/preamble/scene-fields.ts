@@ -175,3 +175,19 @@ export function readSceneFields(node: SceneNodeLike, type: string, layout: Scene
   }
   return fields as SceneFields;
 }
+
+/** `readSceneFields` narrowed to `wanted`, for a read that takes only some of a node's fields (slim-read.ts). */
+export function readSceneFieldsOf(
+  node: SceneNodeLike,
+  type: string,
+  layout: SceneChildLayout,
+  wanted: readonly SceneFieldName[],
+): SceneFields {
+  const fields: Record<string, unknown> = {};
+  for (const field of wanted) {
+    if (!sceneTypeDeclares(type, field) || !appliesUnder(field, layout)) continue;
+    const value = node[field];
+    if (value !== undefined) fields[field] = value;
+  }
+  return fields as SceneFields;
+}
