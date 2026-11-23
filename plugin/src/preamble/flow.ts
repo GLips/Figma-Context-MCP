@@ -9,13 +9,15 @@
 // The plugin's half is the decode: live reactions into the core's FlowSnapshot. Every word and every
 // graph check is the core's (describePrototypeFlow), so a REST producer would read the same.
 //
-// Units: the plugin API stores durations and timers in SECONDS where REST stores ms, so the decode
-// converts. [unverified for trigger delays and media times: pending scripts/probes/flow.ts]
+// Units: the plugin API stores transition durations in SECONDS where REST stores ms (the typings'
+// own example reads 0.2), so the decode converts. Trigger timers and delays are read as seconds too,
+// as the app-prototype session wrote them, though Figma's Trigger page says "Both timeout and delay
+// are stored in milliseconds" (text it shares with REST). [unverified: scripts/probes/flow.ts settles it]
 import { sceneFigma as figma } from "./scene-access.js";
 import { resolveTarget } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 import {
-  describePrototypeFlow, isCanvasLevelParentType, isSublayerId, outermostInstanceId,
+  describePrototypeFlow, flowInstanceIdOf, isCanvasLevelParentType,
   type FlowSnapshot, type FlowSnapshotAction, type FlowSnapshotReaction, type FlowSnapshotTransition, type FlowSnapshotTrigger, type PrototypeFlow,
 } from "@framelink/core";
 import type { Target } from "./ir.js";
@@ -45,7 +47,7 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
   const instanceComponents: FlowSnapshot["instanceComponents"] = {};
   const components: FlowSnapshot["components"] = {};
   for (const source of sources) {
-    const instanceId = isSublayerId(source.id) ? outermostInstanceId(source.id) : source.type === "INSTANCE" ? source.id : undefined;
+    const instanceId = flowInstanceIdOf(source);
     if (!instanceId || instanceId in instanceComponents) continue;
     const instance = await figma.getNodeByIdAsync(instanceId) as InstanceNode | null;
     const main = instance && await instance.getMainComponentAsync();

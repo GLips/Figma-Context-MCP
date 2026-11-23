@@ -38,7 +38,7 @@ const click = (destinationId: string, transition: object | null = null) => ({
   actions: [{ type: "NODE", destinationId, navigation: "NAVIGATE", transition }],
 });
 
-test("a component's links list once, every screen holding it inherits them, and an instance's override stays on its screen", async () => {
+test("a component's links list once for every unchanged instance, and an instance that changes one lists all of its links on its screen", async () => {
   const figma = setup();
   const home = screen(figma, "Home");
   const settings = screen(figma, "Settings");
@@ -49,26 +49,36 @@ test("a component's links list once, every screen holding it inherits them, and 
   tabBar.name = "Tab Bar";
   figma.currentPage.appendChild(tabBar);
   const tabHome = child(figma, tabBar, "Tab/Home");
+  const tabSettings = child(figma, tabBar, "Tab/Settings");
   await tabHome.setReactionsAsync([click(home.id)]);
+  await tabSettings.setReactionsAsync([click(settings.id)]);
 
   for (const holder of [home, settings, history, firstRun]) holder.appendChild(tabBar.createInstance());
-  const overridden = firstRun.children[0].children[0];
-  await overridden.setReactionsAsync([click(settings.id)]);
-  figma.currentPage.flowStartingPoints = [{ nodeId: firstRun.id, name: "App" }];
+  const [overridden, kept] = firstRun.children[0].children;
+  await overridden.setReactionsAsync([click(history.id)]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: home.id, name: "App" }];
 
   const result = await flcm.flow();
 
-  assert.deepEqual(result.components, [{ id: tabBar.id, name: "Tab Bar", links: [{ from: { id: tabHome.id, name: "Tab/Home" }, on: "click", go: home.id }] }]);
+  assert.deepEqual(result.components, [{
+    id: tabBar.id, name: "Tab Bar", links: [
+      { from: { id: tabHome.id, name: "Tab/Home" }, on: "click", go: home.id },
+      { from: { id: tabSettings.id, name: "Tab/Settings" }, on: "click", go: settings.id },
+    ],
+  }]);
   assert.deepEqual(result.screens, [
     { id: home.id, name: "Home", inherits: [tabBar.id] },
     { id: settings.id, name: "Settings", inherits: [tabBar.id] },
     { id: history.id, name: "History", inherits: [tabBar.id] },
-    { id: firstRun.id, name: "Home / First run", links: [{ from: { id: overridden.id, name: "Tab/Home" }, on: "click", go: settings.id }] },
+    { id: firstRun.id, name: "Home / First run", links: [
+      { from: { id: overridden.id, name: "Tab/Home" }, on: "click", go: history.id },
+      { from: { id: kept.id, name: "Tab/Settings" }, on: "click", go: settings.id },
+    ] },
   ]);
-  // The inherited tab counts as a way out on every screen holding it; the tab bar component is no screen.
+  // The inherited tabs count as ways out on every screen holding them; the tab bar component is no screen.
   assert.deepEqual(result.deadEnds, []);
-  // Only Settings links back to Home here, and nothing links to History.
-  assert.deepEqual(result.unreachable, [history.id]);
+  // Only First run's own override reaches History, and nothing links to First run.
+  assert.deepEqual(result.unreachable, [history.id, firstRun.id]);
 });
 
 test("dead ends and unreachable screens are named together, with links on the screen itself carrying no from", async () => {
@@ -77,17 +87,20 @@ test("dead ends and unreachable screens are named together, with links on the sc
   const loading = screen(figma, "Loading");
   const result = screen(figma, "Result");
   const orphan = screen(figma, "Orphan");
+  const loop = screen(figma, "Loop");
   await child(figma, start, "Continue").setReactionsAsync([click(loading.id)]);
   await loading.setReactionsAsync([{ trigger: { type: "AFTER_TIMEOUT", timeout: 1.8 }, actions: [{ type: "NODE", destinationId: result.id, navigation: "NAVIGATE", transition: null }] }]);
   await orphan.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+  // A link back to the screen it sits on leads nowhere.
+  await child(figma, loop, "Logo").setReactionsAsync([click(loop.id)]);
   figma.currentPage.flowStartingPoints = [{ nodeId: start.id, name: "Main" }];
 
   const flow = await flcm.flow(figma.currentPage.id);
 
   assert.deepEqual(flow.starts, [{ name: "Main", screen: start.id }]);
   assert.deepEqual(flow.screens[1], { id: loading.id, name: "Loading", links: [{ after: 1800, go: result.id }] });
-  assert.deepEqual(flow.deadEnds, [result.id]);
-  assert.deepEqual(flow.unreachable, [orphan.id]);
+  assert.deepEqual(flow.deadEnds, [result.id, loop.id]);
+  assert.deepEqual(flow.unreachable, [orphan.id, loop.id]);
 });
 
 test("transitions read in ms as one shorthand, leaving out what a new transition has by default", async () => {

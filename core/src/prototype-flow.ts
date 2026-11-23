@@ -15,7 +15,8 @@ import { isArtboard } from "./simplify.js";
 import { stableStringify } from "./utils.js";
 
 // ---------------------------------------------------------------------------
-// Snapshot: what a producer hands the core. Every duration is in ms, whatever the wire used.
+// Snapshot: what a producer hands the core. Every trigger and transition time is in ms, whatever
+// the wire used; media actions keep the wire's own numbers.
 // ---------------------------------------------------------------------------
 
 export type FlowSnapshotTrigger =
@@ -541,75 +542,99 @@ function nextIds(link: FlowLink): (string | null)[] {
   return ids;
 }
 
-function leavesScreen(link: FlowLink): boolean {
+/**
+ * Whether a link takes the viewer off `screenId`. A go or open back to the screen itself (a tab bar's
+ * own tab, a logo linking home from home) leaves nowhere.
+ */
+function leavesScreen(
+  link: FlowLink,
+  screenId: string,
+  canvasOf: (id: string | null) => string | undefined,
+): boolean {
   for (const action of actionsOf(link)) {
-    if (
-      "go" in action ||
-      "open" in action ||
-      "back" in action ||
-      "close" in action ||
-      "url" in action
-    )
-      return true;
+    if ("back" in action || "close" in action || "url" in action) return true;
+    if ("go" in action && canvasOf(action.go) !== screenId) return true;
+    if ("open" in action && canvasOf(action.open) !== screenId) return true;
   }
   return false;
 }
 
-/** Every node id a link names, for the broken-link check. */
+/**
+ * Every node id a link names, for the broken-link check. A variant change is left out: on a library
+ * component's instance its variants may not resolve in this file at all, and a missing one changes
+ * nothing anyway, so an unresolved one keeps its raw `action: "CHANGE_TO"` spelling instead.
+ */
 function namedIds(link: FlowLink): (string | null)[] {
   const ids: (string | null)[] = [];
   for (const action of actionsOf(link)) {
     if ("go" in action) ids.push(action.go);
     else if ("open" in action) ids.push(action.open);
     else if ("scrollTo" in action) ids.push(action.scrollTo);
-    else if ("action" in action && action.action === "CHANGE_TO") ids.push(action.destinationId);
   }
   return ids;
 }
 
 /**
- * The component a source is drawn from and its node there, when the source sits in an instance whose
- * main component is readable. Ids follow instance-path.ts: never parse them here.
+ * The outermost instance a node sits in, or is: the instance whose main component its links may be
+ * inherited from. Both the producer (to read that component) and the core (to compare) ask this.
  */
-function definitionSourceOf(
-  source: FlowSnapshotSource,
-  snapshot: FlowSnapshot,
-): { component: FlowSnapshotComponent; nodeId: string } | undefined {
-  const instanceId = isSublayerId(source.id)
-    ? outermostInstanceId(source.id)
-    : source.type === "INSTANCE"
-      ? source.id
-      : undefined;
-  const componentId = instanceId && snapshot.instanceComponents[instanceId];
-  const component = componentId ? snapshot.components[componentId] : undefined;
-  if (!instanceId || !component) return undefined;
-  return {
-    component,
-    nodeId:
-      source.id === instanceId ? component.id : definitionId(componentPath(source.id, instanceId)),
-  };
+export function flowInstanceIdOf(node: { id: string; type: string }): string | undefined {
+  if (isSublayerId(node.id)) return outermostInstanceId(node.id);
+  return node.type === "INSTANCE" ? node.id : undefined;
 }
 
 /**
- * The prototype graph of one scope. A link a component carries reaches every screen holding an
- * instance of it, so it is listed once under `components` and counted for each such screen.
+ * Which instances carry their component's links unchanged: every node of the component that carries
+ * links has its counterpart in the instance with exactly the same links, and the instance adds none.
+ * An instance that changes, adds or drops any link lists all of its links on its screen, so a screen
+ * never claims a component link it doesn't fire.
  *
  * Not describeInstanceChanges (components.ts): that diffs an instance's styling against its
- * component, and never sees reactions. An inherited link is decided here, by comparing reactions alone.
+ * component, and never sees reactions. Link inheritance is decided here, by comparing reactions alone.
+ */
+function unchangedInstances(snapshot: FlowSnapshot): Map<string, FlowSnapshotComponent> {
+  const sourcesByInstance = new Map<string, FlowSnapshotSource[]>();
+  for (const source of snapshot.sources) {
+    const instanceId = flowInstanceIdOf(source);
+    if (instanceId)
+      sourcesByInstance.set(instanceId, [...(sourcesByInstance.get(instanceId) ?? []), source]);
+  }
+  const unchanged = new Map<string, FlowSnapshotComponent>();
+  for (const [instanceId, sources] of sourcesByInstance) {
+    const componentId = snapshot.instanceComponents[instanceId];
+    const component = componentId ? snapshot.components[componentId] : undefined;
+    if (!component || sources.length !== Object.keys(component.reactions).length) continue;
+    const matches = sources.every((source) => {
+      // Ids follow instance-path.ts: never parse them here.
+      const nodeId =
+        source.id === instanceId
+          ? component.id
+          : definitionId(componentPath(source.id, instanceId));
+      const drawnFrom = component.reactions[nodeId];
+      return (
+        !!drawnFrom && stableStringify(drawnFrom.reactions) === stableStringify(source.reactions)
+      );
+    });
+    if (matches) unchanged.set(instanceId, component);
+  }
+  return unchanged;
+}
+
+/**
+ * The prototype graph of one scope. The links an unchanged instance carries are its component's, so
+ * they are listed once under `components` and counted for each screen holding such an instance.
  */
 export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   const { destinations } = snapshot;
-  const inScope = new Set(snapshot.canvas.map((node) => node.id));
+  const inScope = new Map(snapshot.canvas.map((node) => [node.id, node]));
   const canvasOf = (id: string | null) => (id ? destinations[id]?.canvasId : undefined);
+  const unchanged = unchangedInstances(snapshot);
 
   const held = snapshot.sources.map((source) => {
-    const definition = definitionSourceOf(source, snapshot);
-    const drawnFrom = definition && definition.component.reactions[definition.nodeId];
-    const inherited =
-      !!drawnFrom && stableStringify(drawnFrom.reactions) === stableStringify(source.reactions);
+    const instanceId = flowInstanceIdOf(source);
     return {
       source,
-      inheritedFrom: inherited ? definition!.component.id : undefined,
+      inheritedFrom: instanceId ? unchanged.get(instanceId)?.id : undefined,
       links: source.reactions.map((reaction) => flowLinkWords(reaction, destinations)),
     };
   });
@@ -621,19 +646,25 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
     .filter((start) => inScope.has(start.nodeId))
     .map((start) => ({ ...(start.name ? { name: start.name } : {}), screen: start.nodeId }));
 
-  // Screens: the artboards, plus any canvas-level node in scope a link or a start names. A link on
-  // any other canvas-level node (a main component, a loose group) belongs to no screen and is not listed.
-  const named = new Set<string>(starts.map((start) => start.screen));
-  for (const links of linksOn.values())
-    for (const link of links)
+  // Screens: the artboards and starts, then any canvas-level node in scope a screen's link names,
+  // until none is added. A link on any other canvas-level node (a main component, a loose group)
+  // belongs to no screen: it is not listed, and names no screen.
+  const screenIds = new Set(
+    snapshot.canvas.filter((node) => isArtboard(node.type, node.parentType)).map((node) => node.id),
+  );
+  for (const start of starts) screenIds.add(start.screen);
+  const pending = [...screenIds];
+  while (pending.length) {
+    for (const link of linksOn.get(pending.pop()!) ?? [])
       for (const id of nextIds(link)) {
         const canvasId = canvasOf(id);
-        if (canvasId) named.add(canvasId);
+        if (canvasId && inScope.has(canvasId) && !screenIds.has(canvasId)) {
+          screenIds.add(canvasId);
+          pending.push(canvasId);
+        }
       }
-  const screens = snapshot.canvas.filter(
-    (node) => isArtboard(node.type, node.parentType) || named.has(node.id),
-  );
-  const screenIds = new Set(screens.map((screen) => screen.id));
+  }
+  const screens = snapshot.canvas.filter((node) => screenIds.has(node.id));
 
   const shown = new Map<string, FlowSourcedLink[]>();
   const inherits = new Map<string, Set<string>>();
@@ -688,7 +719,9 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   const linksOut = (screenId: string) =>
     (linksOn.get(screenId) ?? []).filter((link) => !isBroken(link));
   const deadEnds = screens
-    .filter((screen) => !linksOut(screen.id).some(leavesScreen))
+    .filter(
+      (screen) => !linksOut(screen.id).some((link) => leavesScreen(link, screen.id, canvasOf)),
+    )
     .map((screen) => screen.id);
 
   const elsewhere = new Map<string, string>();

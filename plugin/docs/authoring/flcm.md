@@ -205,11 +205,11 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
   deadEnds: ["1:12"], unreachable: ["1:14"], broken: [{ screen: "1:6", from: { id: "1:20", name: "Back" }, go: "9:99" }] }
 ```
 
-Screens are the frames directly on the page or in a section, plus anything there a link or start names. Each link sits under the screen holding its source; `from` names the source and is absent when it is the screen itself. A link a component carries is listed once under `components`, and each screen holding an unchanged instance names it in `inherits`; an instance that changes a link lists it on its screen.
+Screens are the frames directly on the page or in a section, plus anything there a link or start names. Each link sits under the screen holding its source; `from` names the source and is absent when it is the screen itself. A link a component carries is listed once under `components`, and each screen holding an unchanged instance names it in `inherits`; an instance that changes, adds or drops any link lists all of its links on its screen.
 
 The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`, `mouseleave`, `mousedown`, `mouseup` (with `delay` in ms), `keydown` (with `keys` as KeyboardEvent.key names), `ended` or `timeupdate` (with `at` in ms); a timer is `after: ms`. `go` navigates (`replace: true` for a swap), `open` shows an overlay, `back`, `close`, `url` (`target: "_blank"` for a new tab), `scrollTo`, and `variant: { Axis: "Value" }` changes the component's variant. Variable, conditional and media actions keep Figma's type in `action`. A reaction with several actions lists them in `actions`. `transition` is one shorthand: kind, the edge the incoming screen comes from (`from-bottom` for a sheet) or the outgoing one leaves by (`to-left`), then duration and easing when they differ from Figma's defaults. An instant link has none.
 
-`deadEnds` are screens with no way out (no go, open, back, close or url). `unreachable` are screens no start reaches through go and open links; with no start in scope it is absent and a `note` says so. `broken` links name a node that no longer exists. A link to a screen outside the scope keeps its `go`, and `elsewhere` names that screen. Writing links has no flcm word yet: use raw `node.setReactionsAsync`.
+`deadEnds` are screens with no way out: no back, close or url, and no go or open to another screen. `unreachable` are screens no start reaches through go and open links; with no start in scope it is absent and a `note` says so. `broken` links name a node that no longer exists. A link to a screen outside the scope keeps its `go`, and `elsewhere` names that screen. Writing links has no flcm word yet: use raw `node.setReactionsAsync`.
 
 ## The verbs
 
