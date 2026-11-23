@@ -70,8 +70,12 @@ export async function readRestDesign(
     return runTaggedPhase(name, options, timings, run);
   };
 
+  // Figma's `depth` counts the document as level 0 and its pages as level 1, while a read counts
+  // from its roots: a whole file's roots are its pages, so the file needs one level more.
   const { data: response, rawSize } = await phase("fetch", () =>
-    nodeId ? source.getRawNodeInContext(fileKey, nodeId) : source.getRawFile(fileKey, depth),
+    nodeId
+      ? source.getRawNodeInContext(fileKey, nodeId)
+      : source.getRawFile(fileKey, depth === undefined ? undefined : depth + 1),
   );
 
   // Decoded once; discovery, the sibling fetch and the walk all read this.
