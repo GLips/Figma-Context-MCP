@@ -114,6 +114,15 @@ await flcm.editMany(bounded.children.map((c) => ({ id: c.id, minWidth: 200 })));
 check("wrap + fill + minWidth: a 2-up grid", { w: (await sizes(bounded)).map((s) => s[0]), y: await lines(bounded) }, { w: [245, 245, 245, 245], y: [0, 0, 50, 50] });
 await flcm.edit(bounded, { width: 300 });
 check("narrowed below two minWidths: one per line at full width", (await sizes(bounded)).map((s) => s[0]), [300, 300, 300, 300]);
+// A fill child among fixed siblings never closes its line: it shrinks to what the line leaves once
+// the fixed cards that fit are on it (300 - 2×120 - 2×10 = 40), and only the card that can't fit wraps.
+const mixed = await place(wrapRow("wrap mixed fill", "hug", [{ ...card(40), width: 120 }, fillKid, { ...card(40), width: 120 }, { ...card(40), width: 120 }]));
+check("wrap + fill among fixed siblings: the fill shrinks to the line's leftover", { w: (await sizes(mixed)).map((s) => s[0]), y: await lines(mixed) }, { w: [120, 40, 120, 120], y: [0, 0, 0, 50] });
+// Fixed-width text keeps its width when its row narrows; "fill" text rewraps.
+const texts = await place({ type: "FRAME", name: name("text narrowing"), width: 600, layout: { mode: "row", gap: 10 },
+  children: [{ type: "TEXT", text: "A fixed caption that wraps", width: 200 }, { type: "TEXT", text: "A filling caption that wraps", width: "fill" }] });
+await flcm.edit(texts, { width: 250 });
+check("narrowed: fixed text keeps 200, fill text takes the rest", (await sizes(texts)).map((s) => s[0]), [200, 40]);
 return { checks };
 `;
 
@@ -165,7 +174,7 @@ void defineLiveProbe({
         [340, 52],
       ]),
     );
-    reportProbeChecks(probe, checks, 23);
+    reportProbeChecks(probe, checks, 25);
     return "every narrower-frame check held in live Figma.";
   },
 });
