@@ -9,11 +9,11 @@
 //
 // Layers correspond across variants by their name path (with an index among same-named siblings)
 // and type, since variants routinely differ in structure; a layer one variant lacks is no gap.
-import { BINDING_FIELD_WIRE_KEYS, bareName } from "./component-properties.js";
+import { BINDING_WIRE, bareName } from "./identity.js";
 
 /** A read field, by the wire key Figma stores its binding under. */
 const READ_FIELD_FOR_WIRE: Record<string, string> = Object.fromEntries(
-  Object.entries(BINDING_FIELD_WIRE_KEYS).map(([field, { wire }]) => [wire, field]),
+  Object.entries(BINDING_WIRE).map(([field, wire]) => [wire, field]),
 );
 
 export interface VariantBindingGap {

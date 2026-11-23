@@ -4,8 +4,7 @@
  */
 // Native variant-member cloning drops bindings before placement. Capture ownership and structural
 // paths before that boundary; definition display names are never used as identity.
-import { definitionOwnerOf, isComponentDefinition } from "./identity.js";
-import { bareName } from "./component-properties.js";
+import { definitionOwnerOf, isComponentDefinition, bareName } from "./identity.js";
 import { FlcmError } from "./flcm-error.js";
 
 type Path = number[];

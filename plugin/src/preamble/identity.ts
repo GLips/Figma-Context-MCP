@@ -13,6 +13,7 @@
 // the node that holds that definition's property declarations are three different nodes.
 
 import { Identity } from "./ir.js";
+import type { BindableField } from "./vocabulary.js";
 import { isSublayerId } from "@framelink/core";
 
 // The pluginData key under which flcm stamps a node's author-chosen `key` (the one identity field write adds
@@ -184,6 +185,22 @@ export function isInheritedSlotContent(node: ParentedNode & { id: string }): boo
 // The wire key a FRAME's `componentPropertyReferences` carries when it IS a slot property's frame —
 // the one spelling the binding writers (component.ts), the mock, and the slot predicate below share.
 export const SLOT_CONTENT_WIRE_KEY = "slotContentId";
+
+// The key Figma actually stores each binding field under. The author writes the READ's spelling on
+// both sides of the surface; only this table knows the wire keys, which is the whole reason a
+// binding is authored rather than hand-written. Here, below every tier, so a read can name a field.
+export const BINDING_WIRE: Record<BindableField, string> = {
+  visible: "visible",
+  text: "characters",
+  componentId: "mainComponent",
+  slot: SLOT_CONTENT_WIRE_KEY,
+};
+
+/** Figma files a property under `Label#12:3`; the bare name is what an author writes and reads. */
+export const bareName = (full: string): string => {
+  const hash = full.lastIndexOf("#");
+  return hash === -1 ? full : full.slice(0, hash);
+};
 
 // THE authority on "is this sublayer a slot hole" — the one place both routes into an instance's
 // slot content ask. A DEFINITION shows a slot as the FRAME bound to the slot property (it keeps its

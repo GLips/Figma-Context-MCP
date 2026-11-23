@@ -34,7 +34,7 @@ import { mintHandle, BoundLiveNode, InstancePlans, beginRenderWalk, RenderResour
 import { compileTree, placedTreeOf } from "./compile-tree.js";
 import {
   BINDING_FIELD_WIRE_KEYS, FIELD_FOR_TYPE, quoted, compilePropertyDefinition, bindingsOf, describeBinder, boundLayerValue, agreedDefault,
-  FRESH_LAYER_SHOWS, writeInheritedDefault, writeBindingReferences, bareName, type AuthoredDefinition, type PreparedDefinition, type LiveBindings,
+  FRESH_LAYER_SHOWS, writeInheritedDefault, writeBindingReferences, type AuthoredDefinition, type PreparedDefinition, type LiveBindings,
 } from "./component-properties.js";
 import type { NodeSpec, AuthoredTree } from "./schema.js";
 import { assertSizingResolvesAgainstParentFrame } from "./layout-legality.js";
@@ -44,10 +44,11 @@ import { enterMutatingVerb, retargetReplacedNode, type VerbResultBuilder } from 
 import type { ApplySpan } from "./apply-span.js";
 import { assertNodeStillOnCanvas, createLoadedPages, loadPageForWrite, assertPageLoaded } from "./freshness.js";
 import { beginMutatingApply } from "./verb-error.js";
+import { growToHoldChildren } from "./sizing-diagnostics.js";
 import { FlcmError, describeNodeIdentity, errorNodeOf } from "./flcm-error.js";
 import { recordObligations, supersedeObligations } from "./obligation.js";
 import { deriveDeclarationObligations, obligationsOnTarget } from "./obligation-derivation.js";
-import { instanceAncestorOf, editableComponentOwnerOf, isComponentDefinition, variantSetOf, readKey, writeKey, propertyDefinitionsOf, clearKeysDeep } from "./identity.js";
+import { instanceAncestorOf, editableComponentOwnerOf, isComponentDefinition, variantSetOf, readKey, writeKey, propertyDefinitionsOf, clearKeysDeep, bareName } from "./identity.js";
 import { captureCloneBindings, restoreCloneBindings } from "./clone-bindings.js";
 import { spellVariantName, variantKeyOf, variantPairsOf } from "./variant-name.js";
 import { own, rejectUnknownKeys } from "./validate.js";
@@ -780,8 +781,7 @@ function arrangeAddedVariants(set: any, before: readonly any[], copies: readonly
   }
   const right = Math.max(...set.children.map((member: any) => member.x + member.width)) + inset;
   const bottom = Math.max(...set.children.map((member: any) => member.y + member.height)) + inset;
-  // Without constraints: resizing a frame moves and stretches children pinned to its right or bottom.
-  if (right > set.width || bottom > set.height) set.resizeWithoutConstraints(Math.max(set.width, right), Math.max(set.height, bottom));
+  growToHoldChildren(set, { width: right, height: bottom });
 }
 
 /**

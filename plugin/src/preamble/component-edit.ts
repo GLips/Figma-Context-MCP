@@ -29,13 +29,11 @@ import { WriteNode, LiveRef, textOfRuns, ComponentEditWords, ComponentPropertyBi
 import { BoundLiveNode, RenderResources } from "./bridge.js";
 import { EditPlan, EditPlanFailure } from "./edit-plan.js";
 import {
-  PROPERTY_TYPES, PROPERTY_TYPE_WORD_FOR, BINDING_FIELD_WIRE_KEYS, FIELD_FOR_TYPE, PreparedDefinition,
-  compilePropertyDefinition, writeBindingReferences, quoted, agreedDefault, FRESH_LAYER_SHOWS, writeInheritedDefault, readableComponentOf, describeBinder, boundLayerValue, bindingsOf, matchPropertyNames, bareName, type LiveBindings,
-} from "./component-properties.js";
+  PROPERTY_TYPES, PROPERTY_TYPE_WORD_FOR, BINDING_FIELD_WIRE_KEYS, FIELD_FOR_TYPE, PreparedDefinition, compilePropertyDefinition, writeBindingReferences, quoted, agreedDefault, FRESH_LAYER_SHOWS, writeInheritedDefault, readableComponentOf, describeBinder, boundLayerValue, bindingsOf, matchPropertyNames, type LiveBindings } from "./component-properties.js";
 import { resolvePropertyName, InstanceEditPlan } from "./instance.js";
 import { compileBindingEditBag, noDeclaringComponentError } from "./compile-component-words.js";
 import { aNodeOfType, bindableFieldsOf } from "./vocabulary.js";
-import { instanceAncestorOf, editableComponentOwnerOf, variantSetOf, definitionOwnerOf, propertyDefinitionsOf } from "./identity.js";
+import { instanceAncestorOf, editableComponentOwnerOf, variantSetOf, definitionOwnerOf, propertyDefinitionsOf, bareName } from "./identity.js";
 import { own } from "./validate.js";
 import { FlcmError, describeNodeIdentity } from "./flcm-error.js";
 import { realizeAtWritePoint } from "./write-point.js";
