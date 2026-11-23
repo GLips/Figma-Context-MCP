@@ -580,7 +580,7 @@ function deriveBuiltInstanceObligations(node: SceneNode, instance: InstancePlan,
   const siteOf = overrideObligationSite(node);
   return [
     ...Object.entries(instance.properties).map(([name, value]) => draft("componentPropertyValue", { name, value }, "componentProperties." + bareName(name), "build", [])),
-    ...instance.overrides.flatMap((override) => deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.path) + ".")
+    ...instance.overrides.flatMap((override) => deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.key) + ".")
       .map((d) => ({ ...d, sublayer: override.path }))),
   ];
 }
@@ -610,7 +610,7 @@ function deriveInstanceEditObligations(
   }
   if (words.exposed !== undefined) out.push(draft("exposedInstance", words.exposed, "exposed", "retarget", [{ word: "exposed" }]));
   for (const override of instance.overrides) {
-    const drafts = deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.path) + ".");
+    const drafts = deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.key) + ".");
     out.push(...drafts.map((d) => ({ ...d, sublayer: override.path })));
   }
   return out;
