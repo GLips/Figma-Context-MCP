@@ -5,7 +5,7 @@ import type {
   SnapshotPaint,
   SnapshotTokenRef,
 } from "@framelink/core/snapshot";
-import { tagError } from "~/utils/error-meta.js";
+import { Logger } from "~/utils/logger.js";
 
 /**
  * REST paint/effect decode — the wire-shape half of the adapter, split out so
@@ -95,9 +95,7 @@ export function decodePaint(paint: Paint): SnapshotPaint | undefined {
         visible: paint.visible,
       };
     default:
-      tagError(new Error(`Unknown paint type: ${(paint as { type: string }).type}`), {
-        category: "internal",
-      });
+      Logger.log(`Dropping a paint of unknown type: ${(paint as { type: string }).type}`);
       return undefined;
   }
 }
@@ -170,9 +168,7 @@ export function decodeEffect(effect: Effect): SnapshotEffect | undefined {
         ...(effect.noiseType === "MULTITONE" ? { opacity: effect.opacity } : {}),
       };
     default:
-      tagError(new Error(`Unknown effect type: ${(effect as { type: string }).type}`), {
-        category: "internal",
-      });
+      Logger.log(`Dropping an effect of unknown type: ${(effect as { type: string }).type}`);
       return undefined;
   }
 }

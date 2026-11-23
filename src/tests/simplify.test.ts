@@ -79,3 +79,31 @@ describe("simplify — expanded by default", () => {
     expect(styles[nodes[0].fill as string]).toEqual("#FF0000");
   });
 });
+
+describe("simplify — a REST type newer than the pinned spec", () => {
+  it("drops an unknown effect or paint and reads the rest of the node", async () => {
+    const node = makeNode({
+      id: "3:1",
+      name: "Card",
+      type: "RECTANGLE",
+      fills: [{ type: "FUTURE_PAINT" }, { type: "SOLID", color: RED, blendMode: "NORMAL" }],
+      effects: [
+        { type: "GLASS", visible: true, lightIntensity: 0.5, radius: 8 },
+        {
+          type: "DROP_SHADOW",
+          visible: true,
+          color: RED,
+          offset: { x: 0, y: 4 },
+          radius: 8,
+          spread: 0,
+          blendMode: "NORMAL",
+        },
+      ],
+    });
+
+    const { nodes } = await simplify(snapshots([node]));
+
+    expect(nodes[0].fill).toEqual("#FF0000");
+    expect(nodes[0].effects).toEqual({ boxShadow: "0px 4px 8px #FF0000" });
+  });
+});
