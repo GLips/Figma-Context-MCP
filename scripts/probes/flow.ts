@@ -14,7 +14,9 @@
 //   and MOVE_IN TOP rises from the bottom (core/src/css-values/transition.ts);
 // - inheritance: an instance sublayer's `reactions` returns its component's links;
 // - section entry: which frame a link to a section opens on a first visit. Figma's help says only
-//   that it reopens the last visited one, so flow counts every frame inside as reachable.
+//   that it reopens the last visited one, so flow counts every frame inside as reachable;
+// - state overrides: an instance that switches variant and back keeps its overridden links, so flow
+//   counts its own links, not its component's, once it is back in its first state.
 //
 // Runbook: open the Framelink plugin in a SCRATCH file, run `pnpm probe:flow`, click Allow, then
 // answer the questions at the terminal. The page's starting points are restored at the end.
@@ -39,6 +41,7 @@ interface Wired {
   steps: string;
   tabBar: string;
   tabHome: string;
+  toggleLabel: string;
   inheritedTab: string;
   overriddenTab: string;
   startName: string;
@@ -51,7 +54,7 @@ interface Wired {
 }
 
 const wire = (probe: LiveProbe) => `
-const names = ${JSON.stringify({ flow: probe.nodeName("flow"), tabBar: probe.nodeName("Tab Bar"), start: probe.nodeName("start") })};
+const names = ${JSON.stringify({ flow: probe.nodeName("flow"), tabBar: probe.nodeName("Tab Bar"), start: probe.nodeName("start"), toggle: probe.nodeName("Toggle") })};
 const page = figma.currentPage;
 const section = figma.createSection();
 section.name = names.flow;
@@ -103,12 +106,29 @@ for (const [label, x] of [["Step A", 0], ["Step B", 500]]) {
 }
 const toSteps = button(next, "To steps", 600);
 await toSteps.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(steps.id, "NAVIGATE", null)] }]);
+// A two-state toggle whose Off label goes to Start; the instance on Next overrides it to Timer.
+const toggleState = (label) => {
+  const c = figma.createComponent();
+  c.name = "State=" + label; c.resize(200, 44);
+  const knob = button(c, "Knob", 0); knob.resize(44, 44); knob.x = 0;
+  const text = button(c, "Label", 0); text.resize(100, 44); text.x = 60;
+  return { c, knob, text };
+};
+const off = toggleState("Off"), on = toggleState("On");
+const toggle = figma.combineAsVariants([off.c, on.c], page);
+toggle.name = names.toggle; toggle.y = 1200;
+await off.knob.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(on.c.id, "CHANGE_TO", null)] }]);
+await on.knob.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(off.c.id, "CHANGE_TO", null)] }]);
+await off.text.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(start.id, "NAVIGATE", null)] }]);
+const toggleInstance = off.c.createInstance(); next.appendChild(toggleInstance); toggleInstance.x = 95; toggleInstance.y = 500;
+const toggleLabel = toggleInstance.children[1];
+await toggleLabel.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(timer.id, "NAVIGATE", null)] }]);
 const hover = button(start, "Hover", 600);
 await hover.setReactionsAsync([{ trigger: { type: "MOUSE_ENTER", delay: 0.1, deprecatedVersion: false }, actions: [node(next.id, "NAVIGATE", null)] }]);
 
 page.flowStartingPoints = [...page.flowStartingPoints, { nodeId: start.id, name: names.start }];
 return {
-  section: section.id, start: start.id, next: next.id, sheet: sheet.id, timer: timer.id, steps: steps.id, tabBar: tabBar.id, tabHome: tabHome.id,
+  section: section.id, start: start.id, next: next.id, sheet: sheet.id, timer: timer.id, steps: steps.id, tabBar: tabBar.id, tabHome: tabHome.id, toggleLabel: toggleLabel.id,
   inheritedTab: inheritedTab.id, overriddenTab: overriddenTab.id, startName: names.start,
   raw: {
     pushDuration: continueButton.reactions[0].actions[0].transition.duration,
@@ -198,6 +218,13 @@ void defineLiveProbe({
           ),
           "step a",
         );
+        check(
+          "a toggle switched away and back keeps its overridden link",
+          await ask(
+            `Go back to "Next". On the toggle, click its knob twice (Off, On, Off), then click its label. Which screen opens? (start/timer)`,
+          ),
+          "timer",
+        );
       } finally {
         lines.close();
       }
@@ -241,20 +268,33 @@ void defineLiveProbe({
           .map(withoutFrom),
         [{ on: "click", go: wired.next }],
       );
-      check("the tab bar's link is listed once", flow.components, [
-        {
-          id: wired.tabBar,
-          name: probe.nodeName("Tab Bar"),
-          links: [{ from: { id: wired.tabHome, name: "Tab/Home" }, on: "click", go: wired.start }],
-        },
-      ]);
+      check(
+        "the toggle's overridden label lists on Next",
+        linksOf(wired.next)
+          .filter((l) => l.from?.id === wired.toggleLabel)
+          .map(withoutFrom),
+        [{ on: "click", go: wired.timer }],
+      );
+      check(
+        "the tab bar's link is listed once",
+        flow.components?.filter((c) => c.id === wired.tabBar),
+        [
+          {
+            id: wired.tabBar,
+            name: probe.nodeName("Tab Bar"),
+            links: [
+              { from: { id: wired.tabHome, name: "Tab/Home" }, on: "click", go: wired.start },
+            ],
+          },
+        ],
+      );
       check(
         "nothing in the section is a dead end or unreachable",
         [flow.deadEnds, flow.unreachable],
         [[], []],
       );
-      reportProbeChecks(probe, checks, 18);
-      return "units, directions, inheritance and section entry hold; flow reads the wired graph back.";
+      reportProbeChecks(probe, checks, 20);
+      return "units, directions, inheritance, section entry and state overrides hold; flow reads the wired graph back.";
     } finally {
       await probe.evaluate(
         `figma.currentPage.flowStartingPoints = figma.currentPage.flowStartingPoints.filter((s) => s.name !== ${JSON.stringify(wired.startName)}); return null;`,
