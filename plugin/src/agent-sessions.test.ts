@@ -13,14 +13,11 @@ const open = (sessions: ReturnType<typeof createAgentSessions>, handle: string) 
   return (admission as Extract<typeof admission, { kind: "admitted" }>).session;
 };
 
-test("an oversized session loses last first, and is cleared only when its own data is over budget", async () => {
+test("a session over its budget is cleared, and its handle no longer resumes", async () => {
   const sessions = createAgentSessions({ sessionBudgetBytes: 10_000, totalBudgetBytes: 1_000_000 });
   const session = open(sessions, "one");
-  session.store = { ids: ["1:2"], last: { read: "x".repeat(10_000) } };
-  assert.match((await sessions.release(session)) ?? "", /session\.last was dropped/);
-  assert.deepEqual(session.store, { ids: ["1:2"] });
-  assert.equal(sessions.holds(SCOPE, "one"), true);
-
+  session.store = { ids: ["1:2"] };
+  assert.equal(await sessions.release(session), null);
   assert.equal(sessions.admit(SCOPE, { handle: "one", create: false }).kind, "admitted");
   session.store.kept = "x".repeat(10_000);
   assert.match((await sessions.release(session)) ?? "", /this session was cleared .* no longer resumes/);

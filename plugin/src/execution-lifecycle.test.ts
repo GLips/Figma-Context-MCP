@@ -240,17 +240,18 @@ function host(native: Record<string, unknown> = {}, storage: Storage = pairedSto
       type: "EXECUTE_CODE",
       id,
       preamble:
-        "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, projectResultForEgress: async (value) => value, agentFigma: () => figma })",
+        "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, resultForEgress: async (value) => JSON.stringify(value), storeLast: async (session, value) => { session.last = value; return true; }, agentFigma: () => figma })",
       code: "",
       session: { handle: sharedSessionOf(project), create: true },
     });
     assert.equal((await frame((f) => f.id === id, "the shared session opening")).type, "EXECUTE_CODE_RESULT");
   };
+  // The result as the server reads it, parsed from the preamble's text.
   const result = (id: string, key?: ConnKey) =>
     frame(
       (f, connKey) => f.id === id && f.type === "EXECUTE_CODE_RESULT" && (key === undefined || connKey === key),
       `a result for ${id}`,
-    ) as Promise<any>;
+    ).then((f: any) => (f.resultJson === undefined ? f : { ...f, result: JSON.parse(f.resultJson) })) as Promise<any>;
   const running = (id: string, key: ConnKey) =>
     frame((f, connKey) => f.type === "RUN_STATUS" && f.executionId === id && connKey === key && f.phase === "running", `${id} running`);
   /** Every status sent for one run in one phase, oldest first, as the JSON the relay would carry. */
@@ -268,7 +269,7 @@ test("while Figma has paused the plugin, a new run is refused at once and a stuc
   h.context.hold = new Promise<void>((r) => {
     release = r;
   });
-  const preamble = "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, projectResultForEgress: async (value) => value, agentFigma: () => figma })";
+  const preamble = "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, resultForEgress: async (value) => JSON.stringify(value), storeLast: async (session, value) => { session.last = value; return true; }, agentFigma: () => figma })";
   h.sendFrame(1, { type: "EXECUTE_CODE", id: "stuck", preamble, code: "await hold;" });
   await h.running("stuck", 1);
   h.pauseFigma();
@@ -295,7 +296,7 @@ test("queued cancellation never executes, old settlement cannot cancel or erase 
   });
   h.context.writes = [];
   const run = (key: number, id: string, body: string) =>
-    h.sendFrame(key, { type: "EXECUTE_CODE", id, preamble: "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, projectResultForEgress: async (value) => value, agentFigma: () => figma })", code: body });
+    h.sendFrame(key, { type: "EXECUTE_CODE", id, preamble: "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, resultForEgress: async (value) => JSON.stringify(value), storeLast: async (session, value) => { session.last = value; return true; }, agentFigma: () => figma })", code: body });
   run(1, "same-id", "await hold; writes.push('old completed'); return 'old';");
   await h.running("same-id", 1);
   h.sendControl({ type: "WS_CLOSED", connKey: 1 });
@@ -327,7 +328,7 @@ test("a cancel is answered at once from the phase the run had reached", async ()
   await h.connect(1);
   let release!: () => void;
   h.context.hold = new Promise<void>((resolve) => { release = resolve; });
-  const preamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, projectResultForEgress: async (value) => value, agentFigma: () => figma })";
+  const preamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, resultForEgress: async (value) => JSON.stringify(value), storeLast: async (session, value) => { session.last = value; return true; }, agentFigma: () => figma })";
   const run = (id: string, body: string) =>
     h.sendFrame(1, { type: "EXECUTE_CODE", id, preamble, code: body });
   run("executing", "await hold; return 1;");
@@ -350,7 +351,7 @@ test("a cancel is answered at once from the phase the run had reached", async ()
   await h.result("waiting");
 });
 
-const echoPreamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, projectResultForEgress: async (value) => value, agentFigma: () => figma })";
+const echoPreamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, resultForEgress: async (value) => JSON.stringify(value), storeLast: async (session, value) => { session.last = value; return true; }, agentFigma: () => figma })";
 
 test("a run is refused before it executes without a grant, or for a document this file isn't stamped with", async () => {
   const h = host();
@@ -706,7 +707,7 @@ test("the result and each console line leave the run through the preamble's egre
       flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(),
       mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {},
       projectForEgress: (value) => value.map((arg) => "egress:" + arg),
-      projectResultForEgress: async (value) => ({ egress: value }),
+      resultForEgress: async (value) => JSON.stringify({ egress: value }), storeLast: async () => true,
       agentFigma: () => figma,
     })`,
     code: `console.log("a", "b"); return "returned";`,
@@ -768,7 +769,7 @@ test("each handle has its own session; a handle not held for this project, or mi
   assert.equal((await run(1, "a1", "alpha-agent-one-store", true, `session.mine = "a"; return "from a";`)).errors, null);
   assert.equal((await run(1, "b1", "bravo-agent-two-store", true, `session.mine = "b"; return "from b";`)).errors, null);
   const resumed = await run(1, "a2", "alpha-agent-one-store", false, `return [session.mine, session.last];`);
-  assert.deepEqual(JSON.parse(JSON.stringify(resumed.result)), ["a", "from a"]);
+  assert.deepEqual(JSON.parse(resumed.resultJson), ["a", "from a"]);
 
   h.context.ran = false;
   const refused = [
@@ -822,7 +823,8 @@ test("last retains the value the code returned, not its egress copy", async () =
     flcm: { read: { id: "v", type: "VECTOR", d: "M0 0 L1 1" } }, session: host.getSession(() => ({})),
     warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {},
     projectForEgress: (value) => value,
-    projectResultForEgress: async () => ({ projected: true }),
+    resultForEgress: async () => JSON.stringify({ projected: true }),
+    storeLast: async (session, value) => { session.last = value; return true; },
     agentFigma: () => figma,
   })`;
   h.sendFrame(1, { type: "EXECUTE_CODE", id: "first", preamble, code: `return { nested: [flcm.read] };` });

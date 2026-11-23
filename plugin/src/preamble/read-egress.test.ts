@@ -8,6 +8,7 @@ import { createFigmaMock, seedVariables, seedStyle } from "../../harness/figma-m
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost, overTheWire } from "./test-support/paste-back.js";
 import { TOKEN_ENTRY_MARK } from "./token-mark.js";
+import { warnings } from "./warnings.js";
 
 function setup() {
   const figma = createFigmaMock();
@@ -28,12 +29,52 @@ test("read objects project wherever returned or logged; authored lookalikes and 
   assert.equal(out.own.d, authored.d);
   assert.equal(out.path, read.node.d);
   assert.deepEqual((await wire(read.node)).elided, { d: JSON.stringify(read.node.d).length });
+  // Edited, it is still the read's node, printed by the same rules as it is now.
   read.node.d = "M0 0 L20 20";
-  assert.equal((await wire(read)).node.d, read.node.d);
-  assert.equal((await wire(read)).node.type, "VECTOR");
+  assert.deepEqual((await wire(read)).node.elided, { d: JSON.stringify("M0 0 L20 20").length });
   const replacement = await flcm.get(authored);
   replacement.node = { id: "computed", type: "VECTOR", d: "mine" };
   assert.equal((await wire(replacement)).node.d, "mine");
+});
+
+test("an edited read prints as it is now: an edited fill, a removed child and an added plain child", async () => {
+  const { wire } = setup();
+  const card = await flcm.render({ type: "FRAME", fill: "#ff0000", children: [{ type: "TEXT", text: "A" }, { type: "TEXT", text: "B" }] });
+  const read = await flcm.get(card);
+  const untouched = await wire(read);
+  assert.equal(untouched.node.fill, "#FF0000");
+  assert.deepEqual(untouched.node.children.map((child: any) => child.text), ["A", "B"]);
+  assert.equal("readOnlySource" in untouched.node, false);
+
+  read.node.fill = "#00ff00";
+  read.node.children!.pop();
+  read.node.children!.push({ type: "TEXT", text: "plain" } as any);
+  const edited = await wire(read);
+  assert.equal(edited.node.fill, "#00ff00");
+  // The read's own child still projects; the agent's prints whole.
+  assert.deepEqual(edited.node.children[0], untouched.node.children[0]);
+  assert.deepEqual(edited.node.children[1], { type: "TEXT", text: "plain" });
+  assert.equal(edited.node.warnings[0].id, card.id);
+});
+
+test("a spread copy of a read node is the agent's own data and leaves whole", async () => {
+  const { wire } = setup();
+  const authored = await flcm.render({ type: "VECTOR", d: "M0 0 L8 0 L0 8 Z" });
+  const { node } = await flcm.get(authored);
+  const copy = await wire({ ...node });
+  assert.equal(copy.type, "VECTOR");
+  assert.equal(copy.d, node.d);
+  assert.equal(copy.readOnlySource.id, authored.id);
+});
+
+test("an undefined field the agent set on a read node is named; one under a read's field is not", async () => {
+  const { wire } = setup();
+  const card = await flcm.render({ type: "FRAME", children: [{ type: "TEXT", text: "A" }] });
+  const read = await flcm.get(card);
+  (read.node as any).name = undefined;
+  (read.node.children![0] as any).textStyle.fontFamily = undefined;
+  await wire({ read });
+  assert.ok(warnings.events.some((record) => record.message === "1 returned field(s) were undefined and dropped from the result: read.node.name."));
 });
 
 test("VECTOR reads can move/edit or create a copy, including multiple paths and winding rules", async () => {

@@ -63,7 +63,7 @@ test("an authored spot is kept exactly, and noted only when it covers something"
 test("an overlapping root turned into a component keeps its warning", async () => {
   await renderRoot("card");
   const half = await renderRoot("half", { left: 220 });
-  warnings.commitEgress();
+  warnings.markDelivered(warnings.events);
   const made = await component(half.id, { name: "Half" });
   assert.match(said().join("\n"), new RegExp('"Half" at 220,0 \\(440×900\\) landed on top of 1 node'));
   assert.ok(made.id !== half.id);
