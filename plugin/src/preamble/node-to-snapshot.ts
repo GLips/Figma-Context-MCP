@@ -364,6 +364,18 @@ function ownOriginIn(node: SceneNodeLike, parentSpace: SceneParentSpace): Snapsh
 }
 
 /**
+ * A node's own origin and rotation stated against `parent`, exactly as a full read states them, for
+ * a read of the node alone (slim-read.ts). No parent: stated against its container, as a root reads.
+ */
+export function sceneOwnPlacement(
+  node: SceneNodeLike,
+  parent?: SceneNodeLike,
+): Pick<NodeSnapshot, "ownOrigin" | "rotation"> {
+  const space = parent ? spaceUnder(parent) : CONTAINER_PARENT_SPACE;
+  return { ownOrigin: ownOriginIn(node, space), rotation: (node.rotation ?? 0) - space.rotation || undefined };
+}
+
+/**
  * Resolves a style or variable id to its name (`figma.getStyleByIdAsync` /
  * `figma.variables.getVariableByIdAsync` on the live path; fixture tables in the parity harness).
  * Injected because these are the only lookups that aren't node-local, and this module can't touch
