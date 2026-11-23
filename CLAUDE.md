@@ -15,7 +15,7 @@ It runs as a long-lived local process on user machines holding a user's Figma to
 
 `pnpm run` for full list of commands.
 
-In dev (`pnpm dev`), everything reloads on its own: the server rebuilds and restarts on a source change, rebuilds the plugin, and installs it into the state dir's `figma-plugin/` folder (and `plugin/dist`), so Figma loads the new build the next time the plugin opens. Never ask for a server restart or a plugin re-import before testing live. After a protocol bump, the open plugin is refused until it is closed and reopened, and the refusal says so.
+In dev (`pnpm dev`), everything reloads on its own: the server rebuilds and restarts on a source change, and the plugin hot-loads its new build in Figma. Never ask for a server restart or a plugin re-import before testing live, even after a protocol bump.
 
 ## Architecture
 
