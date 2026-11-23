@@ -288,6 +288,7 @@ New nodes require type; INSTANCE also requires componentId, and VECTOR exactly o
 | `mixBlendMode` | "normal" \| "multiply" \| "screen" \| "overlay" \| "soft-light" \| … (CSS mix-blend-mode) |  |
 | `visible` | boolean | get and find still return hidden nodes, with their annotations. |
 | `locked` | boolean | Locks against pointer edits in Figma's UI; flcm.edit still writes to it. |
+| `exportSettings` | { format: "jpg" \| "png" \| "svg" \| "pdf"; scale?: number; width?: number; height?: number; suffix?: string }[] | The export presets in Figma's Export panel, in its order. A jpg or png takes at most one size: `scale` (default 1), or a `width` or `height` in px; an svg or pdf takes none. `suffix` is added to the file name. A supplied array replaces every preset, and [] clears them; Figma's other export options keep their defaults. A read prints them the same way, leaving out 1× and an empty suffix. |
 
 ### Size & position (FRAME, TEXT, RECTANGLE, ELLIPSE, VECTOR, INSTANCE)
 
@@ -330,6 +331,9 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | --- | --- | --- |
 | `layout` | { mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? } | Container settings plus placement under the parent; both tables follow. |
 | `clip` | boolean | Default false. |
+| `overflow` | "auto" \| "visible" | Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn't (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`, and "scroll" in favour of "auto". A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`. |
+| `overflowX` | "auto" \| "visible" | As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins. |
+| `overflowY` | "auto" \| "visible" | As `overflowX`, for the vertical axis. |
 | `variableModes` | { [collection]: mode \| null } | Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones. |
 
 #### Auto-layout config (the `layout` object)
@@ -455,8 +459,8 @@ Bare geometry: the node's box is the path's bounding box, so there is no `width`
 | Prop | Type | Notes |
 | --- | --- | --- |
 | `vectorPaths` | Array<{ data: string; windingRule: "NONZERO" \| "EVENODD" \| "NONE" }> | Native path records for multiple paths or even-odd winding. Use exactly one of d, vectorPaths, or svg. |
-| `d` | string | SVG path data; relative and shorthand commands are normalized. The box is the path's bounding box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg. |
-| `scale` | number | Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word. |
+| `d` | string | SVG path data; relative and shorthand commands are normalized. The box is the path's bounding box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg. Under edit, new path data keeps the vector's current box unless `scale` is beside it. |
+| `scale` | number | Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word. Under edit it goes beside d or vectorPaths and sizes the new path as render would. |
 
 ### VECTOR — svg props (`svg`)
 
@@ -613,7 +617,7 @@ const muted = flcm.image("https://example.com/hero.jpg", { opacity: 0.4, rotatio
 
 - **The server loads the bytes** — your code never touches the network or the filesystem. Any public http(s) url works.
 - **Local paths are confined to the server's asset root** (`--asset-root`, default: the directory the server started in). A path outside it is refused, naming the root.
-- **For a file outside the root**, run `npx figma-developer-mcp upload <file>` from a shell. It reads the file on your side and prints a handle (`flcm-upload:…`) to pass as `src`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts 30 minutes and works only on the MCP server that issued it, not in a CLI `execute` run, which reads files under its own `--asset-root` instead.
+- **For a file outside the root**, copy it into the root (for example into a scratch folder under it) and pass its new path; the root is the user's setting, so leave it as it is. Or run `npx figma-developer-mcp upload <file>` from a shell. It reads the file on your side and prints a handle (`flcm-upload:…`) to pass as `src`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts 30 minutes and works only on the MCP server that issued it, not in a CLI `execute` run, which reads files under its own `--asset-root` instead.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.
 
 An `imageRef` identifies an existing image in this file and can be reused, for example `{ type: "RECTANGLE", fill: { type: "IMAGE", imageRef } }`. The read's `opacity`, `rotation`, `filters` and `blendMode` on that leaf are authored back as they read — the same words `flcm.image` takes as options.
@@ -744,7 +748,7 @@ A path has no canvas, so it has no `width`/`height`: its box is the geometry you
 
 `svg` imports markup through Figma's own SVG import: one vector per shape, inside a frame. Size words apply to that frame, and its art scales with it. `fill` and `stroke` beside `svg` repaint every vector inside, overriding the colors written into the markup — so one icon's markup serves every theme ("none" clears them). Stroke weight is left alone; it is part of the drawing's proportions.
 
-An id-bearing VECTOR accepts d or vectorPaths as a geometry edit and preserves its live identity, and `edit(id, { width, height })` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use `flcm.clone` to preserve a box that was resized live.
+A live path takes new geometry and keeps its identity: `edit(id, { d })`, an `editMany` entry, or an id-bearing VECTOR placed with d or vectorPaths. The new path keeps the vector's current box; add `scale` beside it to size it as render would, its natural box times scale. `edit(id, { width, height })` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use `flcm.clone` to preserve a box that was resized live.
 
 ## edit() / editMany() — changing existing nodes
 
@@ -755,15 +759,14 @@ An id-bearing VECTOR accepts d or vectorPaths as a geometry edit and preserves i
 Create words that edit refuses:
 
 - `key` — it is how later calls address the node, and re-keying could mint a duplicate address; set it in the render that creates the node, or rename the node with `name`.
-- `vectorPaths`, `d`, `scale` (VECTOR) — path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values).
 - `svg` (VECTOR) — imported markup becomes a frame of vectors; to change the art, `replace` the node with a new svg VECTOR.
 
 Types you can edit but never create:
 
 - COMPONENT and COMPONENT_SET — FRAME's words without `componentPropertyReferences`, plus `description`, `propertyDefinitions`.
-- POLYGON and STAR — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`, `annotations`.
+- POLYGON and STAR — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`, `exportSettings`, `annotations`.
 - SLOT — FRAME's words without `componentPropertyReferences`.
-- Any other type (GROUP, SECTION, …) — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`.
+- Any other type (GROUP, SECTION, …) — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`, `exportSettings`.
 
 ### Removal — `"none"`
 
@@ -882,6 +885,7 @@ const set = await flcm.variants(
 - Every entry names the same axes, order-free; the first entry's key order is the set's. Names and values are non-empty with no `=` or `,` (Figma's variant-name grammar); no two entries may name the same combination.
 - Each component is renamed to that grammar (`Size=Large, State=Default`) as it joins. `name` is required, or Figma names the set after the first member's axes. The set lands where the first component sat: its parent, its index.
 - An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at `flcm.component`, a library component fails loud, and a component already in a set fails loud naming it (there is no add-to-a-set form).
+- Figma merges members' same-named properties into one set property with a single default, so members whose text properties of one name hold different copy fail loud, naming each value. Make the copy agree, or delete that property from each member (`propertyDefinitions: { Title: null }`) and give each variant its text through instance overrides.
 
 ### Changing a component — `flcm.edit`
 

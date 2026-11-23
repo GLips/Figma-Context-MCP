@@ -60,11 +60,6 @@ function buildSimplifiedFrameValues(n: NodeSnapshot): SimplifiedLayout {
   const mode = layoutModeToSchema(n.layoutMode);
   const frameValues: SimplifiedLayout = { mode };
 
-  const overflowScroll: SimplifiedLayout["overflowScroll"] = [];
-  if (n.overflowDirection?.includes("HORIZONTAL")) overflowScroll.push("x");
-  if (n.overflowDirection?.includes("VERTICAL")) overflowScroll.push("y");
-  if (overflowScroll.length > 0) frameValues.overflowScroll = overflowScroll;
-
   if (mode === "none") {
     return frameValues;
   }

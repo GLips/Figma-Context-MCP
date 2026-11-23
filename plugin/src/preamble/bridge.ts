@@ -13,7 +13,7 @@ import type { ExposureWrite } from "./instance-exposure.js";
 import type { OverridePlan } from "./instance.js";
 import type { NodeSpec } from "./schema.js";
 import { applyBounds, assertBounds } from "./size-bounds.js";
-import { resizeToPlannedSize, restoreSizeAfterFlip, trackSizing } from "./sizing-diagnostics.js";
+import { resizeToPlannedSize, restoreSizeAfterFlip, trackSizing, type SizingAuthority } from "./sizing-diagnostics.js";
 import { concedeRealization } from "./obligation.js";
 import { settleAspectRatio, lockBuiltPathAspectRatio } from "./aspect-ratio.js";
 import {
@@ -40,7 +40,7 @@ import { warnBackgroundBlurWithoutFill } from "./background-blur-diagnostics.js"
 // noise without safety.
 
 import { applyAnnotations } from "./annotation-categories.js";
-import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns } from "./ir.js";
+import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns, overflowDirectionFor, type PathVectorSource } from "./ir.js";
 import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, variableModeFor, type ResolvedTokens } from "./tokens.js";
 import { applyVariableModes } from "./variable-modes.js";
 import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
@@ -338,6 +338,7 @@ export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources, fail?
   // The `in` guard matters for edit targets: a SliceNode carries no MinimalBlendMixin at all.
   if (wn.opacity !== undefined && "opacity" in node) writeBindable(node, "opacity", wn.opacity, ctx.tokens);
   if (typeof wn.clip === "boolean" && "clipsContent" in node) node.clipsContent = wn.clip;
+  if (wn.scrolls && "overflowDirection" in node) node.overflowDirection = overflowDirectionFor(wn.scrolls, node.overflowDirection);
   // Judged after the paints land, and only when this write was about appearance: the diagnostic asks
   // the LIVE node whether blur and fill ended up contradicting each other, so an edit naming one of
   // them is judged against the other's existing value. Gated on presence so a layout-only edit doesn't
@@ -1512,14 +1513,38 @@ function themeImportedArt(frame: any, wn: BuiltNode, ctx: RenderCtx): void {
   for (const child of frame.children ?? []) walk(child);
 }
 
-/** Geometry edits preserve the live vector's box unless the spec also names a new size. */
-export function applyVectorPath(node: VectorNode, paths: VectorPaths, layout: AuthorizedLayout): void {
+/**
+ * New path data on a live vector. With `scale` it is sized as render sizes it, its natural box times
+ * scale; without, it keeps the box it had, and a size word in the same spec lands after it.
+ */
+export function writeLivePathGeometry(node: VectorNode, source: PathVectorSource, authorized: SizingAuthority): void {
   const { width, height } = node;
-  node.vectorPaths = paths;
-  resizeToPlannedSize(node as SceneNode as any, layout, { width, height });
+  writePathData(node, source.paths);
+  if (source.scale !== undefined) scaleDrawnPath(node, source.scale, authorized);
+  else resizeToPlannedSize(node as SceneNode as any, authorized, { width, height });
 }
 
-function buildPath(wn: BuiltNode, source: { paths: VectorPaths; scale?: number }, ctx: RenderCtx, layout: AuthorizedLayout): any {
+// Setting vectorPaths snaps the vector's box to the new geometry's bounds: its natural size.
+function writePathData(node: VectorNode, paths: VectorPaths): void {
+  try {
+    node.vectorPaths = paths;
+  } catch (e) {
+    // Already normalized to Figma's absolute M/L/C/Q/Z subset at compile (compile-nodes.ts compilePathSource); reaching
+    // here means the parser rejected something the normalizer emitted, so show what it actually sent.
+    throw new FlcmError(
+      "figma",
+      'Figma could not parse the path data "' + paths.map(p => p.data).join(" ") + '" (' + describeFailure(e) + "). Fix the path data, or pass the shape as svg markup instead.",
+    );
+  }
+}
+
+// resize, not rescale: strokeWidth/effects are authored in the same breath and mean the number the
+// author wrote, not that number times `scale`.
+function scaleDrawnPath(node: VectorNode, scale: number, authorized: SizingAuthority): void {
+  resizeToPlannedSize(node as SceneNode as any, authorized, { width: Math.max(node.width * scale, 0.01), height: Math.max(node.height * scale, 0.01) });
+}
+
+function buildPath(wn: BuiltNode, source: PathVectorSource, ctx: RenderCtx, layout: AuthorizedLayout): any {
   const v: any = figma.createVector();
   figma.currentPage.appendChild(v);
   if (!wn.fills) v.fills = []; // omitted fill -> transparent, like the other primitives (no surprise default)
@@ -1527,24 +1552,12 @@ function buildPath(wn: BuiltNode, source: { paths: VectorPaths; scale?: number }
   // Clear it when the author passed no stroke, else a fill-only path renders silently outlined — a
   // surprise-default that breaks rect/frame parity and the "path is like a rect with no fill" mental model.
   if (!wn.strokes) v.strokes = [];
-  try {
-    v.vectorPaths = source.paths;
-  } catch (e) {
-    // Already normalized to Figma's absolute M/L/C/Q/Z subset at compile (compile-nodes.ts compilePath); reaching
-    // here means the parser rejected something the normalizer emitted, so show what it actually sent.
-    throw new FlcmError(
-      "figma",
-      'Figma could not parse the path data "' + source.paths.map(p => p.data).join(" ") + '" (' + describeFailure(e) + "). Fix the path data, or pass the shape as svg markup instead.",
-    );
-  }
+  writePathData(v, source.paths);
   applyPaint(v, wn, ctx, builtNodeFailure(wn));
   applyBuiltOwnSizing(v, layout, ctx.tokens);
   // AFTER the paths (which set the natural box) and the own sizing. A path is never auto-layout, so
-  // its min/max land after attachment and clamp the scaled size then; the finish diagnostics report it. resize, not rescale: strokeWidth/effects are
-  // authored in the same breath and mean the number the author wrote, not that number times `scale`.
-  if (source.scale !== undefined) {
-    resizeToPlannedSize(v, layout, { width: Math.max(v.width * source.scale, 0.01), height: Math.max(v.height * source.scale, 0.01) });
-  }
+  // its min/max land after attachment and clamp the scaled size then; the finish diagnostics report it.
+  if (source.scale !== undefined) scaleDrawnPath(v, source.scale, layout);
   return v;
 }
 
@@ -1637,6 +1650,7 @@ export function applySceneProps(node: any, wn: Omit<WriteProps, "rotation">): vo
   if (typeof wn.blendMode === "string" && "blendMode" in node) node.blendMode = wn.blendMode;
   if (typeof wn.visible === "boolean") node.visible = wn.visible;
   if (typeof wn.locked === "boolean") node.locked = wn.locked;
+  if (wn.exportSettings) node.exportSettings = wn.exportSettings;
 }
 
 // The one rotation write. The canonical (authored) rotation is CSS clockwise-positive, but Figma's

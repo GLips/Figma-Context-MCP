@@ -117,6 +117,17 @@ const SHARED_FIELDS = fieldsFor(WORD_GROUPS.shared)({
   ),
   visible: prop(z.boolean(), "get and find still return hidden nodes, with their annotations."),
   locked: prop(z.boolean(), "Locks against pointer edits in Figma's UI; flcm.edit still writes to it."),
+  exportSettings: prop(
+    z.array(z.object(fieldsFor(NESTED_WORDS.exportSetting)({
+      format: z.enum(WORD_VALUES.exportFormat),
+      scale: z.number().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+      suffix: z.string().optional(),
+    }))),
+    "The export presets in Figma's Export panel, in its order. A jpg or png takes at most one size: `scale` (default 1), or a `width` or `height` in px; an svg or pdf takes none. `suffix` is added to the file name. A supplied array replaces every preset, and [] clears them; Figma's other export options keep their defaults. A read prints them the same way, leaving out 1× and an empty suffix.",
+    '{ format: "jpg" | "png" | "svg" | "pdf"; scale?: number; width?: number; height?: number; suffix?: string }[]',
+  ),
 });
 
 // Native aliases describe the same authored values; normalization removes them before compilation.
@@ -273,6 +284,12 @@ const FRAME_FIELDS = fieldsFor(WORD_GROUPS.frame)({
   ["clipsContent" satisfies keyof typeof INPUT_ALIASES]: inputAlias(z.boolean()),
   layout: prop(z.object(LAYOUT_FIELDS), 'Container settings plus placement under the parent; both tables follow.', '{ mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? }'),
   clip: prop(z.boolean(), "Default false."),
+  overflow: prop(
+    z.enum(WORD_VALUES.overflow),
+    'Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn\'t (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`, and "scroll" in favour of "auto". A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`.',
+  ),
+  overflowX: prop(z.enum(WORD_VALUES.overflow), "As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins."),
+  overflowY: prop(z.enum(WORD_VALUES.overflow), "As `overflowX`, for the vertical axis."),
   variableModes: prop(
     z.record(z.string(), z.union([z.string(), z.null()])),
     "Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones.",
@@ -443,11 +460,12 @@ const PATH_FIELDS = fieldsFor(WORD_GROUPS.path)({
     .optional()
     .describe(
       "SVG path data; relative and shorthand commands are normalized. The box is the path's bounding " +
-        "box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg.",
+        "box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg. " +
+        "Under edit, new path data keeps the vector's current box unless `scale` is beside it.",
     ),
   scale: prop(
     z.number(),
-    "Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word.",
+    "Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word. Under edit it goes beside d or vectorPaths and sizes the new path as render would.",
   ),
   fill: APPEARANCE_FIELDS.fill,
   stroke: APPEARANCE_FIELDS.stroke,
@@ -561,6 +579,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   mixBlendMode: SHARED_FIELDS.mixBlendMode,
   visible: SHARED_FIELDS.visible,
   locked: SHARED_FIELDS.locked,
+  exportSettings: SHARED_FIELDS.exportSettings,
   fill: APPEARANCE_FIELDS.fill,
   stroke: APPEARANCE_FIELDS.stroke,
   strokeWidth: APPEARANCE_FIELDS.strokeWidth,
@@ -570,6 +589,9 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   rotation: APPEARANCE_FIELDS.rotation,
   clip: FRAME_FIELDS.clip,
   clipsContent: FRAME_FIELDS.clipsContent,
+  overflow: FRAME_FIELDS.overflow,
+  overflowX: FRAME_FIELDS.overflowX,
+  overflowY: FRAME_FIELDS.overflowY,
   variableModes: FRAME_FIELDS.variableModes,
   minWidth: SIZE_FIELDS.minWidth,
   maxWidth: SIZE_FIELDS.maxWidth,
@@ -583,6 +605,9 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   text: TEXT_FIELDS.text,
   textStyle: TEXT_FIELDS.textStyle,
   boldWeight: TEXT_FIELDS.boldWeight,
+  d: PATH_FIELDS.d,
+  vectorPaths: PATH_FIELDS.vectorPaths,
+  scale: PATH_FIELDS.scale,
   // The INSTANCE words. Reused from the compiler's group (not restated), because editing an
   // instance is the same vocabulary `get` reports on it and `INSTANCE` creates it with —
   // there is no separate "change the variant" verb. The per-type gate keeps them off every other

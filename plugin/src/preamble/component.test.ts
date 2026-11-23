@@ -502,6 +502,46 @@ test("what a variants call refuses, with zero writes", async () => {
   );
 });
 
+test("variants refuse members whose same-named text properties hold different copy, naming each", async () => {
+  const figma = createFigmaMock();
+  const card = async (name: string, title: string) =>
+    (
+      await component(
+        { type: "FRAME", children: [{ type: "TEXT", text: title, componentPropertyReferences: { text: "Title" } }] },
+        { name, propertyDefinitions: { Title: { type: "text" } } },
+      )
+    ).id;
+  const a = await card("A", "Welcome");
+  const b = await card("B", "Pricing");
+  const c = await card("C", "Welcome");
+  const before = figma.currentPage.children.length;
+
+  await assert.rejects(
+    variants(
+      [
+        { component: a, variant: { Kind: "A" } },
+        { component: b, variant: { Kind: "B" } },
+      ],
+      { name: "Card" },
+    ),
+    refused(
+      { kind: "authoring", path: "flcm.variants.entries[0].component" },
+      /"Title" with different copy.*entries\[0\] \("A"\) is "Welcome", entries\[1\] \("B"\) is "Pricing".*Make the values agree.*"Title": null.*instance overrides/s,
+    ),
+  );
+  assert.equal(figma.currentPage.children.length, before);
+
+  // Members that agree combine as before.
+  const set = await variants(
+    [
+      { component: a, variant: { Kind: "A" } },
+      { component: c, variant: { Kind: "C" } },
+    ],
+    { name: "Card" },
+  );
+  assert.equal((await figma.getNodeByIdAsync(set.id)).type, "COMPONENT_SET");
+});
+
 test("a binding means nothing with no declaring component behind it — every other verb refuses it by name", async () => {
   const figma = createFigmaMock();
   const bound = () => ({

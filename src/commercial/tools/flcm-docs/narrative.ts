@@ -189,7 +189,7 @@ A path has no canvas, so it has no \`width\`/\`height\`: its box is the geometry
 
 \`svg\` imports markup through Figma's own SVG import: one vector per shape, inside a frame. Size words apply to that frame, and its art scales with it. \`fill\` and \`stroke\` beside \`svg\` repaint every vector inside, overriding the colors written into the markup — so one icon's markup serves every theme ("none" clears them). Stroke weight is left alone; it is part of the drawing's proportions.
 
-An id-bearing VECTOR accepts d or vectorPaths as a geometry edit and preserves its live identity, and \`edit(id, { width, height })\` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use \`flcm.clone\` to preserve a box that was resized live.`;
+A live path takes new geometry and keeps its identity: \`edit(id, { d })\`, an \`editMany\` entry, or an id-bearing VECTOR placed with d or vectorPaths. The new path keeps the vector's current box; add \`scale\` beside it to size it as render would, its natural box times scale. \`edit(id, { width, height })\` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use \`flcm.clone\` to preserve a box that was resized live.`;
 
 export const PAINT_INTRO = `A paint value (for \`fill\`, \`stroke\`, or a run's \`color\`) is one of:
 
@@ -246,7 +246,7 @@ ${sample("imageFills")}
 
 - **The server loads the bytes** — your code never touches the network or the filesystem. Any public http(s) url works.
 - **Local paths are confined to the server's asset root** (\`--asset-root\`, default: the directory the server started in). A path outside it is refused, naming the root.
-- **For a file outside the root**, run \`npx ${CLI_NAME} upload <file>\` from a shell. It reads the file on your side and prints a handle (\`flcm-upload:…\`) to pass as \`src\`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts ${UPLOAD_TTL_MS / 60_000} minutes and works only on the MCP server that issued it, not in a CLI \`execute\` run, which reads files under its own \`--asset-root\` instead.
+- **For a file outside the root**, copy it into the root (for example into a scratch folder under it) and pass its new path; the root is the user's setting, so leave it as it is. Or run \`npx ${CLI_NAME} upload <file>\` from a shell. It reads the file on your side and prints a handle (\`flcm-upload:…\`) to pass as \`src\`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts ${UPLOAD_TTL_MS / 60_000} minutes and works only on the MCP server that issued it, not in a CLI \`execute\` run, which reads files under its own \`--asset-root\` instead.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.`;
 
 export const EFFECTS_INTRO = `\`effects\` is one bag, the same one \`get\` prints: CSS strings for what CSS can say (\`boxShadow\`, \`textShadow\`, \`filter\`, \`backdropFilter\`), and an object for each Figma effect CSS has no word for (\`glass\`, \`noise\`, \`texture\`, \`progressiveBlur\`, \`progressiveBackgroundBlur\`). Both kinds mix in one bag, and a read pastes straight back.
@@ -438,7 +438,8 @@ ${sample("variants")}
 
 - Every entry names the same axes, order-free; the first entry's key order is the set's. Names and values are non-empty with no \`=\` or \`,\` (Figma's variant-name grammar); no two entries may name the same combination.
 - Each component is renamed to that grammar (\`Size=Large, State=Default\`) as it joins. \`name\` is required, or Figma names the set after the first member's axes. The set lands where the first component sat: its parent, its index.
-- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at \`flcm.component\`, a library component fails loud, and a component already in a set fails loud naming it (there is no add-to-a-set form).`;
+- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at \`flcm.component\`, a library component fails loud, and a component already in a set fails loud naming it (there is no add-to-a-set form).
+- Figma merges members' same-named properties into one set property with a single default, so members whose text properties of one name hold different copy fail loud, naming each value. Make the copy agree, or delete that property from each member (\`propertyDefinitions: { Title: null }\`) and give each variant its text through instance overrides.`;
 
 export const COMPONENTS_EDIT_MAIN = `**A main component is edited with \`flcm.edit\` and the structural verbs, as a frame is**, and every instance follows: its root takes a frame's whole vocabulary (so does a COMPONENT_SET, whose layout arranges its variants), and its sublayers are ordinary nodes to edit by id, \`append\` to, or \`remove\`. Two words exist only here, \`description\` and \`propertyDefinitions\`, the latter keyed by each property's current name (bare, or with its \`#suffix\`):
 

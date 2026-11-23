@@ -20,19 +20,33 @@ import { PROTOCOL_VERSION, type HelloReply } from "@framelink/plugin/protocol";
  * runtime that can't name its wire contract is exactly the runtime agent code must not run against.
  * A nudge appended to a result the plugin already executed would tell the human to update AFTER the
  * wrong runtime touched their document.
+ *
+ * `installed` is the protocol of the plugin folder this server installs into (plugin-folder.ts), or
+ * null when it holds none: reopening an older plugin only helps once that folder speaks this
+ * server's protocol, so the refusal says so only then.
  */
-export function refuseProtocolSkew(version: HelloReply | null): string | null {
+export function refuseProtocolSkew(
+  version: HelloReply | null,
+  installed: { dir: string; protocol: number | null },
+): string | null {
   const protocol = version?.protocolVersion ?? 0;
   if (protocol === PROTOCOL_VERSION) return null;
   const reported = version?.pluginVersion
     ? `plugin v${version.pluginVersion} (protocol v${protocol})`
     : `the connected plugin (protocol v${protocol})`;
+  const holds =
+    installed.protocol === null ? "holds no plugin" : `holds protocol v${installed.protocol}`;
   const fix =
-    protocol < PROTOCOL_VERSION
-      ? `is older, so nothing was run. Fix: this server has already updated the plugin's files, so ` +
-        `in Figma, close the Framelink plugin and open it again, then retry.`
-      : `is newer, so nothing was run. Fix: update this Framelink MCP server to the latest ` +
-        `figma-developer-mcp, restart it, then retry.`;
+    protocol > PROTOCOL_VERSION
+      ? `is newer, so nothing was run. Fix: update this Framelink MCP server to the latest ` +
+        `figma-developer-mcp, restart it, then retry.`
+      : installed.protocol === PROTOCOL_VERSION
+        ? `is older, so nothing was run. Fix: this server has already updated the plugin's files, ` +
+          `so in Figma, close the Framelink plugin and open it again, then retry.`
+        : `is older, so nothing was run, and reopening it won't help: the plugin folder this server ` +
+          `installs into, ${installed.dir}, ${holds}, not this server's protocol. Fix: update this ` +
+          `Framelink MCP server to the latest figma-developer-mcp and restart it (its log says why ` +
+          `the folder wasn't updated), then in Figma close the Framelink plugin and open it again.`;
   return (
     `⚠️ Framelink won't drive this Figma plugin: the server speaks protocol v${PROTOCOL_VERSION} and ` +
     `${reported} ${fix}`

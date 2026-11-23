@@ -34,7 +34,7 @@ import { mintHandle, BoundLiveNode, InstancePlans, beginRenderWalk, RenderResour
 import { compileTree, placedTreeOf } from "./compile-tree.js";
 import {
   BINDING_FIELD_WIRE_KEYS, FIELD_FOR_TYPE, quoted, compilePropertyDefinition, bindingsOf, describeBinder, boundLayerValue, agreedDefault,
-  FRESH_LAYER_SHOWS, writeInheritedDefault, writeBindingReferences, type AuthoredDefinition, type PreparedDefinition, type LiveBindings,
+  FRESH_LAYER_SHOWS, writeInheritedDefault, writeBindingReferences, bareName, type AuthoredDefinition, type PreparedDefinition, type LiveBindings,
 } from "./component-properties.js";
 import type { NodeSpec, AuthoredTree } from "./schema.js";
 import { assertSizingResolvesAgainstParentFrame } from "./layout-legality.js";
@@ -47,7 +47,7 @@ import { beginMutatingApply } from "./verb-error.js";
 import { FlcmError, describeNodeIdentity } from "./flcm-error.js";
 import { recordObligations, supersedeObligations } from "./obligation.js";
 import { deriveDeclarationObligations, obligationsOnTarget } from "./obligation-derivation.js";
-import { instanceAncestorOf, editableComponentOwnerOf, isComponentDefinition, variantSetOf, readKey, writeKey } from "./identity.js";
+import { instanceAncestorOf, editableComponentOwnerOf, isComponentDefinition, variantSetOf, readKey, writeKey, propertyDefinitionsOf } from "./identity.js";
 import { own, rejectUnknownKeys } from "./validate.js";
 
 import type { ComponentOptions, VariantsOptions } from "./schema.js";
@@ -556,6 +556,35 @@ function assertCombinable(node: any, at: string): void {
 }
 
 /**
+ * Refuse members whose same-named TEXT properties hold different copy. combineAsVariants merges
+ * them into one set property keeping the first member's default, so every other variant would
+ * silently show the first one's text. The variants twin of agreedDefault's refusal (A-20).
+ */
+function assertMemberTextPropertiesAgree(members: readonly { node: any }[]): void {
+  const holders = new Map<string, { entry: number; value: string }[]>();
+  members.forEach((member, entry) => {
+    for (const [full, definition] of Object.entries<any>(propertyDefinitionsOf(member.node))) {
+      if (definition.type !== "TEXT") continue;
+      const name = bareName(full);
+      if (!holders.has(name)) holders.set(name, []);
+      holders.get(name)!.push({ entry, value: definition.defaultValue });
+    }
+  });
+  for (const [name, held] of holders) {
+    if (held.every((h) => h.value === held[0].value)) continue;
+    const first = members[held[0].entry].node;
+    throw new FlcmError("authoring",
+      held.length + " members hold the text property " + JSON.stringify(name) + " with different copy — " +
+        held.map((h) => "entries[" + h.entry + "] (" + JSON.stringify(members[h.entry].node.name) + ") is " + JSON.stringify(h.value)).join(", ") +
+        ". Combining merges them into one property with entries[" + held[0].entry + "]'s default, so the other variants would show its copy. " +
+        "Make the values agree first (edit each member's bound layer to the same text), or drop the property from each member " +
+        "(flcm.edit(member, { propertyDefinitions: { " + JSON.stringify(name) + ": null } })) and give each variant its text through instance overrides.",
+      { path: VARIANTS_SUBJECT + ".entries[" + held[0].entry + "].component", node: { type: first.type, name: first.name, id: first.id } },
+    );
+  }
+}
+
+/**
  * flcm.variants(entries, options) — fold standalone components into a COMPONENT_SET. Each entry
  * names the SAME axes; the set lands under the FIRST component's parent, at its index, and members
  * elsewhere are moved into it. Returns the set's handle — which is what INSTANCE then takes,
@@ -593,6 +622,7 @@ export function variants(entries: VariantEntryInput[], options: VariantsOptions)
         assertNodeStillOnCanvas(member.node, at);
         assertCombinable(member.node, at);
       });
+      assertMemberTextPropertiesAgree(members);
       const parent = members[0].node.parent;
       if (!parent) {
         const first = members[0].node;

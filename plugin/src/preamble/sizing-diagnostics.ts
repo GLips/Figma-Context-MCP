@@ -97,6 +97,12 @@ function clampingBound(node: SizingNode, axis: "width" | "height", requested: nu
 }
 
 /**
+ * What authorized a resize: an authorized layout, or the authorized edit plan of a path redraw, which
+ * may name no layout word at all. Either carries the instance context a miss is judged by.
+ */
+export type SizingAuthority = Pick<AuthorizedLayout, "context">;
+
+/**
  * THE resize: every planned resize in the preamble lands through here (px own sizing, percent,
  * cover, aspect ratio, a path's scale, a vector's kept box), and is read back on the `checks` axes
  * (both by default). A clamp excuses only the value its min/max allows. On a layer an instance
@@ -104,7 +110,7 @@ function clampingBound(node: SizingNode, axis: "width" | "height", requested: nu
  * miss is a gap in it. Anywhere else, the instance root and slot content included, it is a warning.
  */
 export function resizeToPlannedSize(
-  node: SizingNode, layout: AuthorizedLayout, size: { width: number; height: number }, checks: { width?: boolean; height?: boolean } = { width: true, height: true },
+  node: SizingNode, layout: SizingAuthority, size: { width: number; height: number }, checks: { width?: boolean; height?: boolean } = { width: true, height: true },
 ): void {
   trackSizing(node);
   node.resize(size.width, size.height);
