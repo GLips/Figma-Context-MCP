@@ -227,6 +227,80 @@ test("a state a variant change shows lists its links once, and they count for th
   assert.deepEqual(flow.unreachable, []);
 });
 
+// A Menu set: Closed's Toggle opens it; Open's Close closes it and its item goes to Settings.
+async function menuSet(figma: any, settingsId: string) {
+  const menu = variantSet(figma, "Menu", ["State=Closed", "State=Open"]);
+  const [closed, open] = menu.members;
+  const change = (destinationId: string) => ({ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId, navigation: "CHANGE_TO", transition: null }] });
+  await child(figma, closed, "Toggle").setReactionsAsync([change(open.id)]);
+  await child(figma, open, "Close").setReactionsAsync([change(closed.id)]);
+  await child(figma, open, "Settings item").setReactionsAsync([click(settingsId)]);
+  return { closed, open };
+}
+
+test("each instance follows its own states: an open menu already on the screen hides nothing opening the closed one shows", async () => {
+  const figma = setup();
+  const home = screen(figma, "Home");
+  const settings = screen(figma, "Settings");
+  await settings.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+  const { closed, open } = await menuSet(figma, settings.id);
+  home.appendChild(closed.createInstance());
+  const shownOpen = open.createInstance();
+  home.appendChild(shownOpen);
+  await shownOpen.children[1].setReactionsAsync([click(home.id)]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: home.id, name: "App" }];
+
+  const flow = await flcm.flow();
+
+  assert.deepEqual(flow.unreachable, []);
+});
+
+test("a nested instance switched away and back keeps its override, as it does unnested", async () => {
+  const figma = setup();
+  const settings = screen(figma, "Settings");
+  const detail = screen(figma, "Detail");
+  const { closed } = await menuSet(figma, settings.id);
+  await child(figma, closed, "Nav").setReactionsAsync([click(detail.id)]);
+  const wrapper = figma.createComponent();
+  wrapper.name = "Wrapper";
+  figma.currentPage.appendChild(wrapper);
+  wrapper.appendChild(closed.createInstance());
+  const home = screen(figma, "Home");
+  const wrapped = wrapper.createInstance();
+  home.appendChild(wrapped);
+  const nav = wrapped.children[0].children[1];
+  assert.equal(nav.name, "Nav");
+  await nav.setReactionsAsync([]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: home.id, name: "App" }];
+
+  const flow = await flcm.flow();
+
+  // Opening reaches Settings; closing again returns to this menu's own links, where Nav was removed.
+  assert.deepEqual(flow.unreachable, [detail.id]);
+});
+
+test("a link to a section holding the scope leads back into the scope's frames, and each section a link names is listed by name", async () => {
+  const figma = setup();
+  const parent = figma.createSection();
+  parent.name = "Parent";
+  figma.currentPage.appendChild(parent);
+  const inner = figma.createSection();
+  inner.name = "Inner";
+  parent.appendChild(inner);
+  const a = screen(figma, "A", inner);
+  const b = screen(figma, "B", inner);
+  await child(figma, a, "Up").setReactionsAsync([click(parent.id)]);
+  await b.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: a.id, name: "App" }];
+
+  const flow = await flcm.flow(inner.id);
+
+  assert.deepEqual(flow.unreachable, []);
+  assert.deepEqual(flow.deadEnds, []);
+  assert.deepEqual(flow.sections, [{ id: parent.id, name: "Parent" }]);
+  assert.equal(flow.elsewhere, undefined);
+});
+
 test("a section scopes screens and starts, names a screen outside it, and anything else is refused with the fix", async () => {
   const figma = setup();
   const signup = figma.createSection();

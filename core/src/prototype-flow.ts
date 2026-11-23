@@ -10,7 +10,7 @@
  * Each link entry, minus `from`, is the spelling a future `interactions: [...]` spec prop would take,
  * and each start what a future `flcm.flow.start` would take (ADR-0007): a read is a spec.
  */
-import { componentPath, definitionId, isSublayerId, outermostInstanceId } from "./instance-path.js";
+import { componentPath, definitionId } from "./instance-path.js";
 import { cssTransitionFromSnapshot, printCssTransition } from "./css-values/index.js";
 import { isArtboard } from "./simplify.js";
 import type { SnapshotTransition } from "./snapshot.js";
@@ -67,8 +67,8 @@ export interface FlowSnapshotSource {
   type: string;
   /** The canvas-level node holding it (its nearest ancestor-or-self whose parent is a page or section). */
   canvasId: string;
-  /** The component set a variant change on it changes unless it names another: its nearest instance's or component's set. */
-  variantSetId?: string;
+  /** The instances it sits in or is, innermost first, up to its canvas-level node; absent when none. */
+  instanceIds?: string[];
   reactions: FlowSnapshotReaction[];
 }
 
@@ -86,11 +86,20 @@ export interface FlowSnapshotCanvasNode {
 export interface FlowSnapshotComponent {
   id: string;
   name: string;
+  /** Its component set, when it is a variant. */
+  setId?: string;
+  /**
+   * Each node carrying reactions, with the instances it sits in or is inside the component, innermost
+   * first, in the component's id space; absent when none.
+   */
   reactions: Record<
     string,
-    { name: string; variantSetId?: string; reactions: FlowSnapshotReaction[] }
+    { name: string; instanceIds?: string[]; reactions: FlowSnapshotReaction[] }
   >;
 }
+
+/** An instance's main component and its set, or null when it can't be read (a library's). */
+export type FlowSnapshotInstance = { mainId: string; setId?: string } | null;
 
 export interface FlowSnapshotDestination {
   name: string;
@@ -106,8 +115,11 @@ export interface FlowSnapshot {
   scope: FlowScope;
   canvas: FlowSnapshotCanvasNode[];
   sources: FlowSnapshotSource[];
-  /** The main component of each outermost instance a source sits in, or null when it can't be read (a library's). */
-  instanceComponents: Record<string, string | null>;
+  /**
+   * The outermost instance of every source, and every instance in the `instanceIds` of a node that
+   * changes a variant, in either id space.
+   */
+  instances: Record<string, FlowSnapshotInstance>;
   /**
    * Each readable main component an instance in scope draws from, and every variant a variant change
    * reaches from those or from a source, transitively.
@@ -115,6 +127,8 @@ export interface FlowSnapshot {
   components: Record<string, FlowSnapshotComponent>;
   /** Every id a reaction names; null when no live node has it. */
   destinations: Record<string, FlowSnapshotDestination | null>;
+  /** The sections holding a section scope, innermost first: a link to one leads back into the scope. */
+  enclosingSectionIds: string[];
   /** The page's starting points, unscoped: the core keeps those inside the scope. */
   starts: { nodeId: string; name?: string }[];
 }
@@ -245,6 +259,8 @@ export interface PrototypeFlow {
   components?: FlowComponent[];
   /** Screens outside the scope that a link goes to, so every destination resolves within the result. */
   elsewhere?: { id: string; name: string }[];
+  /** Sections a link goes to, which open a frame inside them: in the scope, or holding it. */
+  sections?: { id: string; name: string }[];
   /** Screens with no link out. Empty means none. */
   deadEnds: string[];
   /** Screens no start reaches. Absent when the scope has no start. */
@@ -516,14 +532,9 @@ export function flowVariantChangesOf(actions: readonly FlowSnapshotAction[]): (s
   return flowEdgesOf(actions).flatMap((edge) => (edge.kind === "change-state" ? [edge.state] : []));
 }
 
-/**
- * The outermost instance a node sits in, or is: the instance whose main component its links may be
- * inherited from. Both the producer (to read that component) and the core (to compare) ask this.
- */
-export function flowInstanceIdOf(node: { id: string; type: string }): string | undefined {
-  if (isSublayerId(node.id)) return outermostInstanceId(node.id);
-  return node.type === "INSTANCE" ? node.id : undefined;
-}
+/** The outermost instance a source sits in or is: the one whose component's links it may inherit. */
+const outermostInstanceOf = (source: FlowSnapshotSource) =>
+  source.instanceIds?.[source.instanceIds.length - 1];
 
 /**
  * Which instances carry their component's links unchanged: every node of the component that carries
@@ -537,13 +548,13 @@ export function flowInstanceIdOf(node: { id: string; type: string }): string | u
 function unchangedInstances(snapshot: FlowSnapshot): Map<string, FlowSnapshotComponent> {
   const sourcesByInstance = new Map<string, FlowSnapshotSource[]>();
   for (const source of snapshot.sources) {
-    const instanceId = flowInstanceIdOf(source);
+    const instanceId = outermostInstanceOf(source);
     if (instanceId)
       sourcesByInstance.set(instanceId, [...(sourcesByInstance.get(instanceId) ?? []), source]);
   }
   const unchanged = new Map<string, FlowSnapshotComponent>();
   for (const [instanceId, sources] of sourcesByInstance) {
-    const componentId = snapshot.instanceComponents[instanceId];
+    const componentId = snapshot.instances[instanceId]?.mainId;
     const component = componentId ? snapshot.components[componentId] : undefined;
     if (!component || sources.length !== Object.keys(component.reactions).length) continue;
     const matches = sources.every((source) => {
@@ -563,38 +574,78 @@ function unchangedInstances(snapshot: FlowSnapshot): Map<string, FlowSnapshotCom
 }
 
 /**
- * The component states each canvas node can switch an instance into: the variants its links change
- * to, then theirs, transitively. A state's links fire on the screen holding the instance, so a menu
- * whose open state links onward is no dead end. The main component of an instance already on that
- * node is left out: what it fires there is what that instance's own sources show, overrides included.
+ * What a variant change switches: the instance it acts on, by a key unique on its screen, and the
+ * variant that instance shows until changed. A state is read inside its holder's own id space, so a
+ * nested instance's key carries its holder's (`holder>nested`).
+ */
+interface FlowStateHolder {
+  key: string;
+  shows?: string;
+  setId?: string;
+}
+
+/**
+ * The holder a change to `stateId` acts on: the innermost instance around the firing node whose
+ * component is in the target's set, else the holder the node is drawn inside. With neither, the
+ * variant stands alone, so its links still count: that can hide a dead end, never invent one.
+ */
+function flowStateHolderOf(
+  snapshot: FlowSnapshot,
+  stateId: string,
+  instanceIds: readonly string[],
+  within?: FlowStateHolder,
+): FlowStateHolder {
+  const setId = snapshot.destinations[stateId]?.setId;
+  if (setId) {
+    for (const id of instanceIds) {
+      const instance = snapshot.instances[id];
+      if (instance?.setId === setId)
+        return { key: (within ? within.key + ">" : "") + id, shows: instance.mainId, setId };
+    }
+    if (within?.setId === setId) return within;
+  }
+  return { key: "standalone:" + stateId };
+}
+
+/**
+ * The component states each canvas node can switch an instance into, and the edges they add. Each
+ * instance is followed on its own: it starts from its own links, overrides included, and a change
+ * back to the variant it shows returns to those links, not its component's. A state it switches into
+ * fires that variant's component links, and those may change it, or an instance inside it, again.
  */
 function componentStatesOn(
   snapshot: FlowSnapshot,
-  edgesOn: ReadonlyMap<string, FlowEdge[]>,
   firing: (reactions: readonly FlowSnapshotReaction[]) => FlowEdge[],
-): Map<string, string[]> {
-  const shownMains = new Map<string, Set<string>>();
+): Map<string, { stateIds: string[]; edges: FlowEdge[] }> {
+  const statesOn = new Map<string, { stateIds: string[]; edges: FlowEdge[] }>();
+  const seenOn = new Map<string, Set<string>>();
   for (const source of snapshot.sources) {
-    const instanceId = flowInstanceIdOf(source);
-    const mainId = instanceId ? snapshot.instanceComponents[instanceId] : undefined;
-    if (mainId)
-      shownMains.set(source.canvasId, (shownMains.get(source.canvasId) ?? new Set()).add(mainId));
-  }
-  const statesOf = (edges: readonly FlowEdge[]) =>
-    edges.flatMap((edge) => (edge.kind === "change-state" && edge.state ? [edge.state] : []));
-  const statesOn = new Map<string, string[]>();
-  for (const [canvasId, edges] of edgesOn) {
-    const reached: string[] = [];
-    const pending = statesOf(edges);
-    while (pending.length) {
-      const stateId = pending.shift()!;
+    const seen = seenOn.get(source.canvasId) ?? new Set<string>();
+    seenOn.set(source.canvasId, seen);
+    const on = statesOn.get(source.canvasId) ?? { stateIds: [], edges: [] };
+    const enter = (
+      stateId: string | null,
+      instanceIds: readonly string[],
+      within?: FlowStateHolder,
+    ) => {
+      if (!stateId) return;
+      const holder = flowStateHolderOf(snapshot, stateId, instanceIds, within);
       const state = snapshot.components[stateId];
-      if (!state || reached.includes(stateId) || shownMains.get(canvasId)?.has(stateId)) continue;
-      reached.push(stateId);
-      for (const node of Object.values(state.reactions))
-        pending.push(...statesOf(firing(node.reactions)));
-    }
-    if (reached.length) statesOn.set(canvasId, reached);
+      if (holder.shows === stateId || !state || seen.has(holder.key + "@" + stateId)) return;
+      seen.add(holder.key + "@" + stateId);
+      if (!on.stateIds.includes(stateId)) on.stateIds.push(stateId);
+      // The holder keeps the variant it showed first: a change back to it returns to its own links.
+      const showing = { ...holder, setId: state.setId };
+      for (const node of Object.values(state.reactions)) {
+        const edges = firing(node.reactions);
+        on.edges.push(...edges);
+        for (const edge of edges)
+          if (edge.kind === "change-state") enter(edge.state, node.instanceIds ?? [], showing);
+      }
+    };
+    for (const edge of firing(source.reactions))
+      if (edge.kind === "change-state") enter(edge.state, source.instanceIds ?? []);
+    if (on.stateIds.length) statesOn.set(source.canvasId, on);
   }
   return statesOn;
 }
@@ -619,21 +670,28 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
     return false;
   };
   /**
-   * The canvas nodes an edge may show next, when it lands somewhere that exists. A section in scope
-   * is a doorway, never a screen: Figma opens the frame of it the viewer last visited (its help page
-   * on sections in prototyping), and no doc says which a first visit opens, so every frame inside
-   * counts as one the link may show. That can hide an unreachable frame, never invent one.
+   * The canvas nodes an edge may show next, when it lands somewhere that exists. A section in scope,
+   * or holding it, is a doorway, never a screen: Figma opens the frame of it the viewer last visited
+   * (its help page on sections in prototyping), and no doc says which a first visit opens, so every
+   * frame inside counts as one the link may show. That can hide an unreachable frame, never invent one.
    * [unverified: pending scripts/probes/flow.ts]
    */
+  const isDoorway = (id: string) =>
+    destinations[id]?.type === "SECTION" &&
+    (id === snapshot.scope.id || inScope.has(id) || snapshot.enclosingSectionIds.includes(id));
   const showsNext = (edge: FlowEdge): string[] => {
     if (!(edge.kind === "navigate" || edge.kind === "swap" || edge.kind === "overlay")) return [];
     if (!resolves(edge.to)) return [];
     const destination = destinations[edge.to]!;
-    const isDoorway =
-      destination.type === "SECTION" && (edge.to === snapshot.scope.id || inScope.has(edge.to));
-    if (!isDoorway) return [destination.canvasId];
+    if (!isDoorway(edge.to)) return [destination.canvasId];
+    // A section holding the scope holds every frame in it.
+    const holdsScope =
+      edge.to === snapshot.scope.id || snapshot.enclosingSectionIds.includes(edge.to);
     return snapshot.canvas
-      .filter((node) => isArtboard(node.type, node.parentType) && within(node.id, edge.to!))
+      .filter(
+        (node) =>
+          isArtboard(node.type, node.parentType) && (holdsScope || within(node.id, edge.to!)),
+      )
       .map((node) => node.id);
   };
   // A go or open back to the screen itself (a tab bar's own tab, a logo linking home from home)
@@ -653,11 +711,8 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
       ...(edgesOn.get(source.canvasId) ?? []),
       ...firing(source.reactions),
     ]);
-  const statesOn = componentStatesOn(snapshot, edgesOn, firing);
-  for (const [canvasId, stateIds] of statesOn)
-    for (const stateId of stateIds)
-      for (const node of Object.values(snapshot.components[stateId].reactions))
-        edgesOn.get(canvasId)!.push(...firing(node.reactions));
+  const statesOn = componentStatesOn(snapshot, firing);
+  for (const [canvasId, { edges }] of statesOn) edgesOn.get(canvasId)!.push(...edges);
 
   const starts: FlowStart[] = snapshot.starts
     .filter((start) => inScope.has(start.nodeId))
@@ -683,6 +738,7 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   const shown = new Map<string, FlowSourcedLink[]>();
   const broken: FlowBrokenLink[] = [];
   const elsewhere = new Map<string, string>();
+  const sections = new Map<string, string>();
   const list = (
     owner: { screen: string } | { component: string },
     ownerId: string,
@@ -704,30 +760,51 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
       for (const edge of edges)
         if (showsNext(edge).some((next) => !inScope.has(next)) && "to" in edge)
           elsewhere.set(edge.to!, destinations[edge.to!]!.name);
+        else if ("to" in edge && edge.to && isDoorway(edge.to))
+          sections.set(edge.to, destinations[edge.to]!.name);
     }
   };
+  // A variant change acts on the set of the nearest instance around its node, or of the component
+  // it is drawn in, unless it names another.
+  const ownSetOf = (instanceIds: readonly string[] | undefined, componentSetId?: string) =>
+    instanceIds?.length ? snapshot.instances[instanceIds[0]]?.setId : componentSetId;
 
   const inherits = new Map<string, Set<string>>();
   for (const source of snapshot.sources) {
     if (!screenIds.has(source.canvasId)) continue;
-    const instanceId = flowInstanceIdOf(source);
+    const instanceId = outermostInstanceOf(source);
     const inheritedFrom = instanceId ? unchanged.get(instanceId)?.id : undefined;
     if (inheritedFrom)
       inherits.set(
         source.canvasId,
         (inherits.get(source.canvasId) ?? new Set()).add(inheritedFrom),
       );
-    else list({ screen: source.canvasId }, source.canvasId, source, source.reactions);
+    else
+      list(
+        { screen: source.canvasId },
+        source.canvasId,
+        { ...source, variantSetId: ownSetOf(source.instanceIds) },
+        source.reactions,
+      );
   }
   const usedComponents = [
     ...new Set([
       ...[...inherits.values()].flatMap((ids) => [...ids]),
-      ...[...statesOn].flatMap(([canvasId, ids]) => (screenIds.has(canvasId) ? ids : [])),
+      ...[...statesOn].flatMap(([canvasId, { stateIds }]) =>
+        screenIds.has(canvasId) ? stateIds : [],
+      ),
     ]),
   ];
-  for (const componentId of usedComponents)
-    for (const [nodeId, node] of Object.entries(snapshot.components[componentId].reactions))
-      list({ component: componentId }, componentId, { id: nodeId, ...node }, node.reactions);
+  for (const componentId of usedComponents) {
+    const component = snapshot.components[componentId];
+    for (const [nodeId, node] of Object.entries(component.reactions))
+      list(
+        { component: componentId },
+        componentId,
+        { id: nodeId, name: node.name, variantSetId: ownSetOf(node.instanceIds, component.setId) },
+        node.reactions,
+      );
+  }
 
   const screenEntries: FlowScreen[] = screens.map((screen) => {
     const links = shown.get(screen.id);
@@ -755,6 +832,7 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
     screens: screenEntries,
     ...(components.length ? { components } : {}),
     ...(elsewhere.size ? { elsewhere: [...elsewhere].map(([id, name]) => ({ id, name })) } : {}),
+    ...(sections.size ? { sections: [...sections].map(([id, name]) => ({ id, name })) } : {}),
     deadEnds,
     broken,
   };

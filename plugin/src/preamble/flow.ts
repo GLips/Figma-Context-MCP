@@ -17,7 +17,7 @@ import { sceneFigma as figma } from "./scene-access.js";
 import { resolveTarget } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 import {
-  describePrototypeFlow, flowInstanceIdOf, flowVariantChangesOf, isCanvasLevelParentType,
+  describePrototypeFlow, flowVariantChangesOf, isCanvasLevelParentType,
   type FlowSnapshot, type FlowSnapshotAction, type FlowSnapshotReaction, type FlowSnapshotTrigger, type PrototypeFlow, type SnapshotEasing, type SnapshotTransition,
 } from "@framelink/core";
 import type { Target } from "./ir.js";
@@ -40,27 +40,32 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
   walkCanvas(scope);
 
   const reacting = scope.findAll((node) => reactionsOf(node).length > 0) as ReactingNode[];
-  const sources: FlowSnapshot["sources"] = [];
-  for (const node of reacting) {
-    const reactions = reactionsOf(node).map(decodeReaction);
-    sources.push({ id: node.id, name: node.name, type: node.type, canvasId: canvasIdOf(node), ...await variantSetFacts(node, reactions), reactions });
-  }
+  const sources: FlowSnapshot["sources"] = reacting.map((node) => {
+    const instanceIds = instanceIdsOf(node);
+    return { id: node.id, name: node.name, type: node.type, canvasId: canvasIdOf(node), ...(instanceIds.length ? { instanceIds } : {}), reactions: reactionsOf(node).map(decodeReaction) };
+  });
 
-  const instanceComponents: FlowSnapshot["instanceComponents"] = {};
+  // Each instance whose main component matters: a source's outermost, whose links it may inherit,
+  // and every instance around a node that changes a variant, which may be the one it changes.
+  const instances: FlowSnapshot["instances"] = {};
   const components: FlowSnapshot["components"] = {};
-  for (const source of sources) {
-    const instanceId = flowInstanceIdOf(source);
-    if (!instanceId || instanceId in instanceComponents) continue;
-    const instance = await figma.getNodeByIdAsync(instanceId) as InstanceNode | null;
-    const main = instance && await instance.getMainComponentAsync();
-    // A library component's links point into the library file, so they can't be compared here: the
-    // instance's links list on its screen instead.
-    if (!main || main.remote) {
-      instanceComponents[instanceId] = null;
-      continue;
+  const readInstances = async (holders: readonly { instanceIds?: string[]; reactions: readonly FlowSnapshotReaction[] }[]) => {
+    for (const holder of holders) {
+      const ids = holder.instanceIds ?? [];
+      for (const id of changesVariant(holder.reactions) ? ids : ids.slice(-1)) {
+        if (id in instances) continue;
+        const instance = await figma.getNodeByIdAsync(id) as InstanceNode | null;
+        const main = instance && await instance.getMainComponentAsync();
+        // A library component's links point into the library file, so they can't be compared here: the
+        // instance's links list on its screen instead.
+        instances[id] = main && !main.remote ? { mainId: main.id, ...setOf(main) } : null;
+      }
     }
-    instanceComponents[instanceId] = main.id;
-    if (!components[main.id]) components[main.id] = await decodeComponent(main);
+  };
+  await readInstances(sources);
+  for (const source of sources) {
+    const mainId = source.instanceIds && instances[source.instanceIds.slice(-1)[0]]?.mainId;
+    if (mainId && !components[mainId]) components[mainId] = await decodeComponent(await figma.getNodeByIdAsync(mainId) as ComponentNode);
   }
 
   // A variant change shows another state of a component, and that state's links go live with it, so
@@ -81,6 +86,7 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
     components[id] = await decodeComponent(node);
     pendingStates.push(...changesOf(componentReactions(components[id])));
   }
+  for (const component of Object.values(components)) await readInstances(Object.values(component.reactions));
 
   const destinations: FlowSnapshot["destinations"] = {};
   const reactionLists = [...sources.map((source) => source.reactions), ...Object.values(components).flatMap((c) => Object.values(c.reactions).map((n) => n.reactions))];
@@ -92,7 +98,8 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
 
   return describePrototypeFlow({
     scope: { id: scope.id, name: scope.name, type: scope.type },
-    canvas, sources, instanceComponents, components, destinations,
+    canvas, sources, instances, components, destinations,
+    enclosingSectionIds: enclosingSectionIdsOf(scope),
     starts: startsOf(page),
   });
 }
@@ -134,11 +141,12 @@ async function decodeComponent(main: ComponentNode): Promise<FlowSnapshot["compo
   const reactions: FlowSnapshot["components"][string]["reactions"] = {};
   for (const node of [main, ...main.findAll((n) => reactionsOf(n).length > 0)]) {
     const own = reactionsOf(node).map(decodeReaction);
-    if (own.length) reactions[node.id] = { name: node.name, ...await variantSetFacts(node, own), reactions: own };
+    const instanceIds = instanceIdsOf(node, main);
+    if (own.length) reactions[node.id] = { name: node.name, ...(instanceIds.length ? { instanceIds } : {}), reactions: own };
   }
   // A variant is named by its axis values; its set's name says which component it is.
   const name = main.parent?.type === "COMPONENT_SET" ? `${main.parent.name}, ${main.name}` : main.name;
-  return { id: main.id, name, reactions };
+  return { id: main.id, name, ...setOf(main), reactions };
 }
 
 function describeDestination(node: SceneNode): FlowSnapshot["destinations"][string] {
@@ -146,14 +154,27 @@ function describeDestination(node: SceneNode): FlowSnapshot["destinations"][stri
   return { name: node.name, type: node.type, canvasId: canvasIdOf(node), ...(set ? { variant: { ...(node as ComponentNode).variantProperties }, setId: set.id } : {}) };
 }
 
-// The set a variant change on `node` changes unless it names another: its nearest instance's or
-// component's. Read only for a node that changes a variant, since an instance's costs a lookup.
-async function variantSetFacts(node: BaseNode, reactions: readonly FlowSnapshotReaction[]): Promise<{ variantSetId?: string }> {
-  if (!reactions.some((reaction) => flowVariantChangesOf(reaction.actions).length)) return {};
-  let at: BaseNode | null = node;
-  while (at && at.type !== "INSTANCE" && at.type !== "COMPONENT") at = at.parent;
-  const component = at?.type === "INSTANCE" ? await at.getMainComponentAsync() : at;
-  return component?.parent?.type === "COMPONENT_SET" ? { variantSetId: component.parent.id } : {};
+function setOf(component: ComponentNode): { setId?: string } {
+  return component.parent?.type === "COMPONENT_SET" ? { setId: component.parent.id } : {};
+}
+
+// The instances `node` sits in or is, innermost first, up to its canvas-level node, or up to `root`
+// for a node inside a component's definition.
+function instanceIdsOf(node: BaseNode, root?: BaseNode): string[] {
+  const ids: string[] = [];
+  for (let at: BaseNode | null = node; at && at !== root && !isCanvasLevelParentType(at.type); at = at.parent)
+    if (at.type === "INSTANCE") ids.push(at.id);
+  return ids;
+}
+
+function changesVariant(reactions: readonly FlowSnapshotReaction[]): boolean {
+  return reactions.some((reaction) => flowVariantChangesOf(reaction.actions).length > 0);
+}
+
+function enclosingSectionIdsOf(scope: FlowScopeNode): string[] {
+  const ids: string[] = [];
+  for (let at = scope.parent; at && at.type === "SECTION"; at = at.parent) ids.push(at.id);
+  return ids;
 }
 
 function destinationIdsOf(actions: readonly FlowSnapshotAction[]): string[] {
