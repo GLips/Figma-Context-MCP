@@ -113,13 +113,6 @@ export {
 export { hitTestCommentPin } from "./comment-pin.js";
 export type { CommentPinGeometry } from "./comment-pin.js";
 
-// CSS values have one home (css-values/): every px length, and later every paint and effect, is
+// CSS values have one home (css-values/): every px length and paint, and later every effect, is
 // read and printed there, for the REST read, the plugin read and the plugin's writes alike.
-export {
-  CssValueError,
-  parseCssPxLength,
-  resolveNodeCssBox,
-  UNIT_CSS_BOX,
-  dispatchByKind,
-} from "./css-values/index.js";
-export type { CssPxLength, CssBox, KindHandlerTable } from "./css-values/index.js";
+export * from "./css-values/index.js";

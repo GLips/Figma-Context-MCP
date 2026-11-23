@@ -1,0 +1,277 @@
+import type { SnapshotGradientPaint, SnapshotSolidPaint } from "../snapshot.js";
+import { cssBlendModeFromFigma, parseCssBlendMode, type CssBlendMode } from "./blend.js";
+import type { CssBox } from "./box.js";
+import { brandCssValue, type CssBranded } from "./brand.js";
+import {
+  cssColorFromSnapshot,
+  makeCssColor,
+  printCssColor,
+  readCssColor,
+  type CssColor,
+} from "./color.js";
+import { CssValueError } from "./errors.js";
+import {
+  isCssGradientFunction,
+  printCssGradient,
+  readCssGradient,
+  type CssGradient,
+} from "./gradient.js";
+import {
+  areUsableGradientHandles,
+  defaultGradientHandles,
+  describeGradientHandlesAsCss,
+  makeGradientHandleGeometry,
+  resolveCssGradientHandles,
+  type GradientHandleGeometry,
+  type GradientType,
+} from "./gradient-geometry.js";
+import { dispatchByKind, type KindHandlerTable } from "./handler-table.js";
+import { parseCssComponentValues } from "./lexer.js";
+
+/** A solid. A paint's own opacity is folded into the colour's alpha. */
+export interface CssSolidPaintValue {
+  readonly kind: "solid";
+  readonly color: CssColor;
+  readonly blendMode?: CssBlendMode;
+}
+
+/**
+ * A gradient as CSS wrote it, which means nothing until it meets a box. `diamond` is set only by a
+ * `{ type: "GRADIENT_DIAMOND", gradient: "radial-gradient(…)" }` leaf; CSS itself has no diamond.
+ */
+export interface CssGradientPaintValue {
+  readonly kind: "cssGradient";
+  readonly gradient: CssGradient;
+  readonly diamond: boolean;
+  readonly blendMode?: CssBlendMode;
+}
+
+/**
+ * A gradient in Figma's box-free handle form: one read from a node, a native alias, or a CSS
+ * gradient resolved against its box. `opacity` is the paint's own, kept apart from the stops.
+ */
+export interface CssHandleGradientPaintValue {
+  readonly kind: "handleGradient";
+  readonly geometry: GradientHandleGeometry;
+  readonly opacity: number;
+  readonly blendMode?: CssBlendMode;
+}
+
+export type CssPaint = CssBranded<
+  "CssPaint",
+  CssSolidPaintValue | CssGradientPaintValue | CssHandleGradientPaintValue
+>;
+
+/** A paint a Figma writer can take as it is: nothing left to resolve against a box. */
+export type ResolvedCssPaint = Extract<CssPaint, { kind: "solid" | "handleGradient" }>;
+
+/** A paint as the read prints it: a bare colour, a blended solid, or a gradient leaf. */
+export type PrintedCssPaint =
+  | string
+  | { type: "SOLID"; color: string; blendMode: CssBlendMode }
+  | { type: GradientType; gradient: string; blendMode?: CssBlendMode };
+
+const makeCssPaint = (
+  value: CssSolidPaintValue | CssGradientPaintValue | CssHandleGradientPaintValue,
+): CssPaint => brandCssValue("CssPaint", value);
+
+const withBlend = (blendMode: CssBlendMode | undefined) => (blendMode ? { blendMode } : {});
+
+// ---- parse ----
+
+/** A paint string: a colour, or a linear/radial/conic gradient. */
+export function parseCssPaint(text: unknown): CssPaint {
+  if (typeof text !== "string") throw CssValueError.notText(text, "a CSS color or gradient");
+  const values = parseCssComponentValues(text);
+  if (values.length !== 1) {
+    throw new CssValueError(text, values[1]?.offset ?? 0, "one CSS color or gradient");
+  }
+  const [value] = values;
+  if (isCssGradientFunction(value)) {
+    return makeCssPaint({
+      kind: "cssGradient",
+      gradient: readCssGradient(text, value),
+      diamond: false,
+    });
+  }
+  return makeCssPaint({ kind: "solid", color: readCssColor(text, value) });
+}
+
+/** Which CSS function each gradient leaf type takes. */
+const CSS_FUNCTION_BY_GRADIENT_TYPE: Readonly<Record<GradientType, CssGradient["kind"]>> = {
+  GRADIENT_LINEAR: "linear",
+  GRADIENT_RADIAL: "radial",
+  GRADIENT_DIAMOND: "radial",
+  GRADIENT_ANGULAR: "conic",
+};
+
+const isGradientType = (type: unknown): type is GradientType =>
+  typeof type === "string" &&
+  Object.prototype.hasOwnProperty.call(CSS_FUNCTION_BY_GRADIENT_TYPE, type);
+
+/**
+ * A paint leaf as the read prints one: `{ type: "SOLID", color, blendMode? }` or
+ * `{ type: "GRADIENT_*", gradient, blendMode? }`. The type must agree with the gradient's function
+ * (a diamond takes radial-gradient). Unknown keys are the caller's to refuse.
+ */
+export function parseCssPaintLeaf(leaf: {
+  readonly type?: unknown;
+  readonly color?: unknown;
+  readonly gradient?: unknown;
+  readonly blendMode?: unknown;
+}): CssPaint {
+  const blend = withBlend(
+    leaf.blendMode === undefined ? undefined : parseCssBlendMode(leaf.blendMode),
+  );
+  if (leaf.type === "SOLID") {
+    const paint = parseCssPaint(leaf.color);
+    if (paint.kind !== "solid") throw new CssValueError(String(leaf.color), 0, "a CSS color");
+    return makeCssPaint({ ...paint, ...blend });
+  }
+  if (!isGradientType(leaf.type)) {
+    throw CssValueError.notText(
+      leaf.type,
+      'a paint leaf type: "SOLID", "GRADIENT_LINEAR", "GRADIENT_RADIAL", "GRADIENT_ANGULAR" or "GRADIENT_DIAMOND"',
+    );
+  }
+  const paint = parseCssPaint(leaf.gradient);
+  const want = CSS_FUNCTION_BY_GRADIENT_TYPE[leaf.type];
+  if (paint.kind !== "cssGradient" || paint.gradient.kind !== want) {
+    throw new CssValueError(
+      String(leaf.gradient),
+      0,
+      `a ${want}-gradient(…) for a ${leaf.type} leaf`,
+    );
+  }
+  return makeCssPaint({ ...paint, diamond: leaf.type === "GRADIENT_DIAMOND", ...blend });
+}
+
+// ---- from a snapshot (a read, or a native alias the plugin decoded) ----
+
+/**
+ * How a snapshot paint is taken. `alias` is author input (a native Figma paint pasted into a fill):
+ * malformed handles, a hidden paint or an unknown blend are refused. `read` reports what a node
+ * holds, so it never refuses: malformed handles print as the type's default geometry, and the blend
+ * it has no keyword for (PASS_THROUGH) is the default it omits.
+ */
+export type SnapshotPaintSource = "alias" | "read";
+
+export function cssPaintFromSnapshot(
+  paint: SnapshotSolidPaint | SnapshotGradientPaint,
+  source: SnapshotPaintSource = "alias",
+): CssPaint {
+  if (source === "alias" && paint.visible === false) {
+    throw CssValueError.notText(
+      paint.visible,
+      "a visible paint (a hidden native paint cannot be written)",
+    );
+  }
+  const blendMode = cssBlendModeFromFigma(paint.blendMode);
+  if (
+    source === "alias" &&
+    paint.blendMode !== undefined &&
+    paint.blendMode !== "PASS_THROUGH" &&
+    !blendMode
+  ) {
+    throw CssValueError.notText(paint.blendMode, "a Figma BlendMode");
+  }
+  if (paint.type === "SOLID") {
+    return makeCssPaint({
+      kind: "solid",
+      color: cssColorFromSnapshot(paint.color, paint.opacity ?? 1),
+      ...withBlend(blendMode),
+    });
+  }
+  const stops = paint.stops.map((stop) => ({
+    position: stop.position,
+    color: cssColorFromSnapshot(stop.color),
+  }));
+  const geometry =
+    source === "alias"
+      ? makeGradientHandleGeometry(paint.type, paint.handles, stops)
+      : readGeometry(paint, stops);
+  return makeCssPaint({
+    kind: "handleGradient",
+    geometry,
+    opacity: paint.opacity ?? 1,
+    ...withBlend(blendMode),
+  });
+}
+
+function readGeometry(
+  paint: SnapshotGradientPaint,
+  stops: { position: number; color: CssColor }[],
+): GradientHandleGeometry {
+  const clamped = stops.map((s) => ({ ...s, position: Math.min(1, Math.max(0, s.position)) }));
+  // A node's own gradient with collapsed handles still prints; its true field is undefined.
+  const handles = areUsableGradientHandles(paint.handles)
+    ? paint.handles
+    : defaultGradientHandles(paint.type);
+  return makeGradientHandleGeometry(paint.type, handles, clamped);
+}
+
+// ---- resolve and print ----
+
+const CSS_PAINT_RESOLVERS: KindHandlerTable<CssPaint, [CssBox], ResolvedCssPaint> = {
+  solid: (paint) => paint,
+  handleGradient: (paint) => paint,
+  cssGradient: (paint, box) =>
+    makeCssPaint({
+      kind: "handleGradient",
+      geometry: resolveCssGradientHandles(paint.gradient, box, paint.diamond),
+      opacity: 1,
+      ...withBlend(paint.blendMode),
+    }) as ResolvedCssPaint,
+};
+
+/** A paint against the box it lands on: CSS gradient geometry becomes Figma handles. */
+export function resolveCssPaint(paint: CssPaint, box: CssBox): ResolvedCssPaint {
+  return dispatchByKind(CSS_PAINT_RESOLVERS, paint, box);
+}
+
+const GRADIENT_TYPE_BY_CSS_KIND: Readonly<Record<CssGradient["kind"], GradientType>> = {
+  linear: "GRADIENT_LINEAR",
+  radial: "GRADIENT_RADIAL",
+  conic: "GRADIENT_ANGULAR",
+};
+
+const nonNormalBlend = (blendMode: CssBlendMode | undefined) =>
+  withBlend(blendMode === "normal" ? undefined : blendMode);
+
+const CSS_PAINT_PRINTERS: KindHandlerTable<CssPaint, [CssBox], PrintedCssPaint> = {
+  solid: ({ color, blendMode }) => {
+    const blend = nonNormalBlend(blendMode).blendMode;
+    return blend
+      ? { type: "SOLID", color: printCssColor(color), blendMode: blend }
+      : printCssColor(color);
+  },
+  cssGradient: ({ gradient, diamond, blendMode }) => ({
+    type: diamond ? "GRADIENT_DIAMOND" : GRADIENT_TYPE_BY_CSS_KIND[gradient.kind],
+    gradient: printCssGradient(gradient),
+    ...nonNormalBlend(blendMode),
+  }),
+  handleGradient: ({ geometry, opacity, blendMode }, box) => {
+    // The paint's opacity multiplies into each stop's alpha: CSS has no paint opacity.
+    const folded = makeGradientHandleGeometry(
+      geometry.type,
+      geometry.handles,
+      geometry.stops.map(({ position, color }) => ({
+        position,
+        color: makeCssColor(color.r, color.g, color.b, color.a * opacity),
+      })),
+    );
+    return {
+      type: geometry.type,
+      gradient: printCssGradient(describeGradientHandlesAsCss(folded, box)),
+      ...nonNormalBlend(blendMode),
+    };
+  },
+};
+
+/**
+ * A paint as the read spells it, against the box it lies on. A paint with no node behind it (a paint
+ * style, a variable) prints against UNIT_CSS_BOX, where its geometry genuinely lives.
+ */
+export function printCssPaint(paint: CssPaint, box: CssBox): PrintedCssPaint {
+  return dispatchByKind(CSS_PAINT_PRINTERS, paint, box);
+}

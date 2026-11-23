@@ -7,3 +7,55 @@ export { resolveNodeCssBox, UNIT_CSS_BOX } from "./box.js";
 export type { CssBox } from "./box.js";
 export { dispatchByKind } from "./handler-table.js";
 export type { KindHandlerTable } from "./handler-table.js";
+export { formatCssNumber } from "./number.js";
+export { CSS_COLOR_FORMS, cssColorFromSnapshot, parseCssColor, printCssColor } from "./color.js";
+export type { CssColor } from "./color.js";
+export {
+  cssBlendModeFromFigma,
+  FIGMA_BLEND_MODE_BY_CSS_KEYWORD,
+  figmaBlendModeFromCss,
+  parseCssBlendMode,
+} from "./blend.js";
+export type { CssBlendMode, FigmaBlendModeName } from "./blend.js";
+export { parseCssGradient, printCssGradient } from "./gradient.js";
+export type {
+  CssColorStop,
+  CssConicGradientValue,
+  CssGradient,
+  CssLengthPercentage,
+  CssLinearDirection,
+  CssLinearGradientValue,
+  CssPosition,
+  CssRadialExtent,
+  CssRadialGradientValue,
+  CssRadialSize,
+  CssStopPosition,
+} from "./gradient.js";
+export {
+  areUsableGradientHandles,
+  defaultGradientHandles,
+  describeGradientHandlesAsCss,
+  resolveCssGradientHandles,
+} from "./gradient-geometry.js";
+export type {
+  GradientHandle,
+  GradientHandleGeometry,
+  GradientHandleStop,
+  GradientType,
+} from "./gradient-geometry.js";
+export {
+  cssPaintFromSnapshot,
+  parseCssPaint,
+  parseCssPaintLeaf,
+  printCssPaint,
+  resolveCssPaint,
+} from "./paint.js";
+export type {
+  CssGradientPaintValue,
+  CssHandleGradientPaintValue,
+  CssPaint,
+  CssSolidPaintValue,
+  PrintedCssPaint,
+  ResolvedCssPaint,
+  SnapshotPaintSource,
+} from "./paint.js";
