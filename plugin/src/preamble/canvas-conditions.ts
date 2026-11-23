@@ -12,6 +12,7 @@ import { warnings, type ClippedCrop, type ConditionRule } from "./warnings.js";
 import { describePageRootOverlap, takeLandedPageRoots } from "./page-root-landing.js";
 import { describeFailure } from "./flcm-error.js";
 import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
+import { printCssPx } from "@framelink/core";
 
 /** Rules that only read the canvas: cheap enough to re-judge once more at the run's end. The text
  *  rules measure on a scratch copy, which needs an undo step of its own, so they are only pruned. */
@@ -79,7 +80,7 @@ function offendersOf(container: SceneNode & ChildrenMixin): Offender[] {
 }
 
 const named = (node: SceneNode): string => node.id + " " + JSON.stringify(node.name ?? "");
-const px = (amount: number): string => Number(amount.toFixed(2)) + "px";
+const px = printCssPx;
 const andMore = (count: number): string => (count > 1 ? " and " + (count - 1) + " more" : "");
 
 /**
