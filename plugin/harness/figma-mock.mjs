@@ -168,8 +168,10 @@ class Node {
     this.paddingTop = this.paddingRight = this.paddingBottom = this.paddingLeft = 0;
     this.primaryAxisAlignItems = "MIN";
     this.counterAxisAlignItems = "MIN";
+    // A fresh frame turned row or column hugs its primary axis and keeps its counter size
+    // [verified live: scripts/probe-layout-flip.mjs freshFree/freeToRow].
     this.primaryAxisSizingMode = "AUTO";
-    this.counterAxisSizingMode = "AUTO";
+    this.counterAxisSizingMode = "FIXED";
     this.layoutGrow = 0;
     this.layoutAlign = "INHERIT";
     // tokens — see the token block below; both must exist before the paint setters run
@@ -284,8 +286,8 @@ class Node {
   }
 
   // Leaving auto-layout keeps the size a hugging frame and its filled children show: nothing is
-  // left to measure a hug or a fill against, and Figma doesn't snap to a stale stored size. Not
-  // verified live yet; scripts/probe-layout-flip.mjs (rowGrowToNone, rowHugToNone) asks.
+  // left to measure a hug or a fill against [verified live: scripts/probe-layout-flip.mjs
+  // rowGrowToNone, rowHugToNone, gridFillToNone].
   get layoutMode() { return this._layoutMode; }
   set layoutMode(value) {
     if (this._isAuto && value === "NONE") {

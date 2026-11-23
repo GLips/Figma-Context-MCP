@@ -389,7 +389,9 @@ type OwnAxisBeforeFlip = { axis: Axis; word: string | undefined; px: number };
 // A flip moves every in-flow child to a new placement at once, so each child's fill follows the
 // move rule (fillAxesLostToPlacement): kept and re-aimed between row, column and grid, pinned to its
 // px into free-form. The frame's own sizing keeps its word per literal axis: Figma stores it as
-// primary/counter, which a row↔column flip would otherwise swap between width and height. Returns
+// primary/counter and doesn't re-aim them, so a row↔column flip swaps width and height, and a
+// free-form frame gaining a direction hugs its new main axis [verified live:
+// scripts/probe-layout-flip.mjs rowHugToCol, freeToRow]. Returns
 // that sizing, whose hugs the caller writes once the container words allow them.
 function flipLayoutMode(node: any, previous: LayoutMode, next: LayoutMode): readonly OwnAxisBeforeFlip[] {
   const own = AXIS_NAMES.map(axis => ({ axis, word: ownWordBeforeFlip(node, axis, previous), px: node[AXES[axis].dimension] as number }));
@@ -401,8 +403,9 @@ function flipLayoutMode(node: any, previous: LayoutMode, next: LayoutMode): read
     return { child, kept: filled.filter(axis => !lost.includes(axis)), lost, hugs, size: { width: child.width as number, height: child.height as number } };
   });
   // Cleared under the OLD mode, where each mark still means the axis it filled: Figma re-reads a
-  // mark on the new axes the moment the mode changes, and that size outlives clearing it after
-  // [verified live, fig-125]. FREE's clear is the guard against marks parked by the UI.
+  // mark on the new axes the moment the mode changes (a row's grow fills height once it turns
+  // column), and that size outlives clearing it after [verified live, fig-125;
+  // scripts/probe-layout-flip.mjs rowGrowToCol]. FREE's clear is the guard against UI-parked marks.
   layoutBehavior(node).clearChildren(node);
   node.layoutMode = next.native;
   fixOwnSizing(node, next, own);
