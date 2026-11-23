@@ -25,8 +25,9 @@ const refsOf = (member) => member.children.map((layer) => layer.componentPropert
 
 const icon = await flcm.component({ type: "FRAME", name: name("icon A"), width: 16, height: 16, fill: "#ff0000" });
 const other = await flcm.component({ type: "FRAME", name: name("icon B"), left: 40, width: 16, height: 16, fill: "#0000ff" });
-const card = (state) => flcm.component(
-  { type: "FRAME", name: "Card", top: 80, width: 160, height: 120, layout: { mode: "column", gap: 8, padding: 8 }, children: [
+// Side by side: flcm.variants keeps each member where it stands, and the overlap check covers the originals too.
+const card = (state, left) => flcm.component(
+  { type: "FRAME", name: "Card", top: 80, left, width: 160, height: 120, layout: { mode: "column", gap: 8, padding: 8 }, children: [
     { type: "TEXT", name: "Title", text: "Headline", componentPropertyReferences: { text: "Title" } },
     { type: "TEXT", name: "Badge", text: state, componentPropertyReferences: { visible: "Badge" } },
     { type: "INSTANCE", name: "Icon", componentId: icon.id, componentPropertyReferences: { componentId: "Icon" } },
@@ -34,8 +35,8 @@ const card = (state) => flcm.component(
   ] },
   { propertyDefinitions: { Title: { type: "text" }, Badge: { type: "boolean" }, Icon: { type: "instance_swap" }, Image: { type: "slot" } } },
 );
-const a = await card("Default");
-const b = await card("Hover");
+const a = await card("Default", 0);
+const b = await card("Hover", 200);
 const set = await flcm.variants([{ component: a, variant: { State: "Default" } }, { component: b, variant: { State: "Hover" } }], { name: name("cards") });
 const setNode = await live(set);
 const [first, second] = setNode.children;
