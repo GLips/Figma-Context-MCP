@@ -75,15 +75,15 @@ function nativeEffect(input: unknown, at: string): WriteEffect {
     if (key !== "secondaryColor" || effect[key] !== undefined) nativeColor("effect", effect[key], at + "." + key, true);
   }
   for (const key of NATIVE_POINTS[type] ?? []) requirePoint(effect, key, at, "an { x, y } object of numbers");
-  if (type === "NOISE") checkNoise(effect, at);
+  if (type === "NOISE" || type === "TEXTURE") checkUniformGrain(effect, at);
   if (type === "LAYER_BLUR" || type === "BACKGROUND_BLUR") checkBlur(effect, at);
   // Undecoded on purpose: the codec refuses a field the effect's type ignores, which decoding drops.
   const css: CssEffect = locatedParse(() => cssEffectFromNativeAlias(effect as unknown as SnapshotEffect), at);
   return effect.visible === false ? { kind: "hidden", effect: css } : css;
 }
 
-function checkNoise(effect: Record<string, unknown>, at: string): void {
-  // A uniform grain is the only one the read and the codec carry.
+// A noise's or texture's uniform grain is the only one the read and the codec carry.
+function checkUniformGrain(effect: Record<string, unknown>, at: string): void {
   const vector = effect.noiseSizeVector;
   if (vector !== undefined && !(isPlainObject(vector) && vector.x === effect.noiseSize && vector.y === effect.noiseSize)) {
     throw nativeRefusal(at + ".noiseSizeVector", "flcm writes only a uniform grain, its noiseSizeVector { x: noiseSize, y: noiseSize }");

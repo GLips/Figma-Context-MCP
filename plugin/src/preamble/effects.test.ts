@@ -48,6 +48,7 @@ test("a native effect flcm can't write is refused by name, before anything is de
     [[{ ...noise, noiseType: "MULTITONE" }], /effects\[0\]\.opacity/],
     [[{ ...noise, noiseType: "DUOTONE" }], /effects\[0\]\.secondaryColor/],
     [[{ ...noise, noiseType: "GRAINY" }], /effects\[0\]\.noiseType/],
+    [[{ type: "TEXTURE", noiseSize: 3, noiseSizeVector: { x: 3, y: 9 }, radius: 4, clipToShape: true }], /effects\[0\]\.noiseSizeVector/],
     [[{ type: "SHADER" }], /Figma effect objects/],
   ];
   for (const [input, path] of cases) assert.throws(() => normalizeEffects(input, "effects", "FRAME"), path, JSON.stringify(input));
