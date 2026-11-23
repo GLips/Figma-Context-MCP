@@ -9,10 +9,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock, seedStyle } from "../../harness/figma-mock.mjs";
 import * as flcm from "./runtime.js";
+import { installIdleFlcmHost } from "./test-support/paste-back.js";
 
 function setup() {
   const figma = createFigmaMock();
-  (globalThis as any).__flcmHost = { callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false };
+  installIdleFlcmHost();
   seedStyle({ type: "PAINT", name: "Brand/Primary", paints: [{ type: "SOLID", color: { r: 1, g: 0, b: 0 }, opacity: 1 }] });
   return figma;
 }

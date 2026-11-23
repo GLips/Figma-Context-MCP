@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import { CssValueError } from "@framelink/core";
 import type { FlcmErrorKind } from "../protocol.js";
 
 // flcm-error — the one error type flcm throws, in the preamble and the plugin host alike. Code that
@@ -160,9 +161,14 @@ function isEngineError(cause: unknown): boolean {
   return ENGINE_ERRORS.some((type) => cause instanceof type);
 }
 
-/** Any thrown value as an FlcmError: itself, flcm's own bug, or a FigmaRefusalError around what Figma threw. */
+/**
+ * Any thrown value as an FlcmError: itself, the author's CSS a core codec refused, flcm's own bug,
+ * or a FigmaRefusalError around what Figma threw.
+ */
 export function asFlcmError(cause: unknown): FlcmError {
   if (cause instanceof FlcmError) return cause;
+  // Core knows the text and the offset but not the spec path, which locateFailure adds at the site.
+  if (cause instanceof CssValueError) return new FlcmError("authoring", cause.message);
   if (isEngineError(cause)) return new FlcmError("internal", "flcm's own code failed: " + JSON.stringify(describeFailure(cause)) + ".");
   return new FigmaRefusalError(cause);
 }
@@ -174,7 +180,7 @@ export function failureKindOf(cause: unknown): FlcmErrorKind {
 
 /** Figma itself threw this, as opposed to flcm detecting a limit of Figma's (also kind "figma"). */
 export function isFigmaRefusal(cause: unknown): boolean {
-  return cause instanceof FigmaRefusalError || (!(cause instanceof FlcmError) && !isEngineError(cause));
+  return asFlcmError(cause) instanceof FigmaRefusalError;
 }
 
 /** The text of any thrown value, for quoting in a message. Never branch on what it returns. */

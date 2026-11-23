@@ -24,6 +24,87 @@ const FLCM_ERROR_MESSAGE =
 // rule sets skip it (their `ignores`); its sources get the FlcmError rule and the repo-wide import ban.
 const PLUGIN_SOURCES = "plugin/src/**/*.ts";
 
+// CSS values are read and printed only by the codecs in core/src/css-values. These bans are a speed
+// bump, not proof: the guarantee is that writers take branded codec output. They target what
+// CSS-value parsing looks like (a unit after a number in a regex, a CSS function name, parseFloat),
+// never generic punctuation, which component ids and variant names split on too.
+const CSS_VALUE_PARSE_MESSAGE =
+  "Read CSS values through the codecs in core/src/css-values (e.g. parseCssPxLength from @framelink/core), not by hand.";
+const CSS_VALUE_ASSERTION_MESSAGE =
+  "Only a css-values codec makes a codec type. Parse the value instead of asserting it into one.";
+const CSS_VALUE_PRIVATE_IMPORT_MESSAGE =
+  "The CSS lexer and brands are private to core/src/css-values; use the codecs @framelink/core exports.";
+const CSS_UNIT = "px|deg|grad|rad|turn|r?em|fr|%";
+const CSS_FUNCTION = "rgba?|hsla?|hwb|okl(ab|ch)|blur|drop-shadow|(linear|radial|conic)-gradient";
+const CSS_VALUE_PARSE_BANS = [
+  // A unit straight after a number pattern: `\dpx`, `)px`, `[\d.]+deg`. A bare "rad" (radius) is fine.
+  `Literal[regex.pattern=/(\\)|\\]|[+*?}]|\\\\d)(${CSS_UNIT})(?![a-z])/i]`,
+  `Literal[regex.pattern=/(${CSS_FUNCTION}|gradient)\\\\\\(/i]`,
+  "CallExpression[callee.name=/^parse(Float|Int)$/]",
+  "CallExpression[callee.object.name='Number'][callee.property.name=/^parse(Float|Int)$/]",
+  `CallExpression[callee.property.name=/^(split|startsWith|endsWith|indexOf|lastIndexOf|includes|replace|replaceAll)$/] > Literal[value=/^(${CSS_UNIT})$|^(${CSS_FUNCTION})\\(?$/i]`,
+].map((selector) => ({ selector, message: CSS_VALUE_PARSE_MESSAGE }));
+// A codec type is asserted anywhere inside the target type too: `as CssBox[]`, `as Extract<Css…>`.
+// KindHandlerTable is here because an asserted table skips the exhaustiveness it exists for.
+const CSS_VALUE_ASSERTION_BANS = [
+  {
+    selector:
+      ":matches(TSAsExpression, TSTypeAssertion) > .typeAnnotation :matches(TSTypeReference[typeName.name=/^(Css[A-Z]\\w*|KindHandlerTable)$/])",
+    message: CSS_VALUE_ASSERTION_MESSAGE,
+  },
+  {
+    selector:
+      ":matches(TSAsExpression, TSTypeAssertion) > TSTypeReference.typeAnnotation[typeName.name=/^(Css[A-Z]\\w*|KindHandlerTable)$/]",
+    message: CSS_VALUE_ASSERTION_MESSAGE,
+  },
+];
+const CSS_VALUE_PRIVATE_IMPORTS = [
+  // A regex, not a gitignore group: a group never matches a specifier that climbs with "../".
+  { regex: "(^|/)css-values/(brand|lexer)(\\.js)?$", message: CSS_VALUE_PRIVATE_IMPORT_MESSAGE },
+];
+// Files that still read CSS by hand, each until the codec slice that replaces it. path.ts reads SVG
+// path data, not CSS, and stays.
+const CSS_VALUE_PARSE_ALLOWLIST = [
+  "plugin/src/preamble/path.ts",
+  "plugin/src/preamble/css.ts",
+  "plugin/src/preamble/grid-tracks.ts",
+  "plugin/src/preamble/fonts.ts",
+];
+
+// Each block below states its whole no-restricted-syntax list: in flat config a later block's list
+// replaces an earlier one's for the same file, so a ban not spread in here silently drops.
+const LOCAL_LISTENER_SYNTAX_BANS = [
+  // Named-import bans can't see `http.createServer` or `new ws.WebSocketServer`, so a server
+  // module may only be imported by name.
+  ...["ImportNamespaceSpecifier", "ImportDefaultSpecifier"].map((specifier) => ({
+    selector: `ImportDeclaration[importKind!='type'][source.value=${SERVER_MODULE_PATTERN}] > ${specifier}`,
+    message: LOCAL_LISTENER_MESSAGE,
+  })),
+  {
+    selector: `ImportExpression[source.value=${SERVER_MODULE_PATTERN}]`,
+    message: LOCAL_LISTENER_MESSAGE,
+  },
+  {
+    selector: "MemberExpression[object.name='WebSocket'][property.name='Server']",
+    message: LOCAL_LISTENER_MESSAGE,
+  },
+  {
+    selector: "CallExpression[callee.property.name='listen']",
+    message: LOCAL_LISTENER_MESSAGE,
+  },
+];
+const FLCM_ERROR_SYNTAX_BANS = [
+  {
+    selector: "NewExpression[callee.name=/^(Error|TypeError|RangeError|SyntaxError)$/]",
+    message: FLCM_ERROR_MESSAGE,
+  },
+  {
+    selector: "CallExpression[callee.name=/^(Error|TypeError|RangeError|SyntaxError)$/]",
+    message: FLCM_ERROR_MESSAGE,
+  },
+  { selector: "MemberExpression[property.name='message']", message: FLCM_ERROR_MESSAGE },
+];
+
 export default [
   { ...js.configs.recommended, ignores: ["plugin/**"] },
   {
@@ -58,7 +139,10 @@ export default [
     // The core's internal walk seam is test-only; the test block below re-permits it.
     files: ["**/*.ts", "**/*.tsx"],
     rules: {
-      "no-restricted-imports": ["error", { paths: [CORE_INTERNAL_IMPORT] }],
+      "no-restricted-imports": [
+        "error",
+        { paths: [CORE_INTERNAL_IMPORT], patterns: CSS_VALUE_PRIVATE_IMPORTS },
+      ],
     },
   },
   {
@@ -88,28 +172,22 @@ export default [
               message: LOCAL_LISTENER_MESSAGE,
             },
           ],
+          patterns: CSS_VALUE_PRIVATE_IMPORTS,
         },
       ],
+      "no-restricted-syntax": ["error", ...LOCAL_LISTENER_SYNTAX_BANS, ...CSS_VALUE_ASSERTION_BANS],
+    },
+  },
+  {
+    // The REST adapters decode Figma's wire into snapshots, the one place outside core a CSS
+    // string could be tempted to be read.
+    files: ["src/adapters/**/*.ts"],
+    rules: {
       "no-restricted-syntax": [
         "error",
-        // Named-import bans can't see `http.createServer` or `new ws.WebSocketServer`, so a server
-        // module may only be imported by name.
-        ...["ImportNamespaceSpecifier", "ImportDefaultSpecifier"].map((specifier) => ({
-          selector: `ImportDeclaration[importKind!='type'][source.value=${SERVER_MODULE_PATTERN}] > ${specifier}`,
-          message: LOCAL_LISTENER_MESSAGE,
-        })),
-        {
-          selector: `ImportExpression[source.value=${SERVER_MODULE_PATTERN}]`,
-          message: LOCAL_LISTENER_MESSAGE,
-        },
-        {
-          selector: "MemberExpression[object.name='WebSocket'][property.name='Server']",
-          message: LOCAL_LISTENER_MESSAGE,
-        },
-        {
-          selector: "CallExpression[callee.property.name='listen']",
-          message: LOCAL_LISTENER_MESSAGE,
-        },
+        ...LOCAL_LISTENER_SYNTAX_BANS,
+        ...CSS_VALUE_ASSERTION_BANS,
+        ...CSS_VALUE_PARSE_BANS,
       ],
     },
   },
@@ -117,8 +195,32 @@ export default [
     // The boundary itself: the one place a listener may be created and bound.
     files: ["src/utils/local-listener.ts"],
     rules: {
-      "no-restricted-imports": "off",
-      "no-restricted-syntax": "off",
+      "no-restricted-imports": [
+        "error",
+        { paths: [CORE_INTERNAL_IMPORT], patterns: CSS_VALUE_PRIVATE_IMPORTS },
+      ],
+      "no-restricted-syntax": ["error", ...CSS_VALUE_ASSERTION_BANS],
+    },
+  },
+  {
+    files: ["core/src/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": ["error", ...CSS_VALUE_ASSERTION_BANS, ...CSS_VALUE_PARSE_BANS],
+    },
+  },
+  {
+    // The codecs themselves. Their conversions over a union are KindHandlerTables, which fail to
+    // compile when a member is missing; a switch on kind would not.
+    files: ["core/src/css-values/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "SwitchStatement[discriminant.property.name='kind']",
+          message:
+            "Convert a CSS-value union with a KindHandlerTable (css-values/handler-table.ts).",
+        },
+      ],
     },
   },
   {
@@ -142,22 +244,24 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
-        {
-          selector: "NewExpression[callee.name=/^(Error|TypeError|RangeError|SyntaxError)$/]",
-          message: FLCM_ERROR_MESSAGE,
-        },
-        {
-          selector: "CallExpression[callee.name=/^(Error|TypeError|RangeError|SyntaxError)$/]",
-          message: FLCM_ERROR_MESSAGE,
-        },
-        { selector: "MemberExpression[property.name='message']", message: FLCM_ERROR_MESSAGE },
+        ...FLCM_ERROR_SYNTAX_BANS,
+        ...CSS_VALUE_ASSERTION_BANS,
+        ...CSS_VALUE_PARSE_BANS,
       ],
     },
   },
   {
     // The one module that reads a failure's text and builds the error type itself.
     files: ["plugin/src/preamble/flcm-error.ts"],
-    rules: { "no-restricted-syntax": "off" },
+    rules: {
+      "no-restricted-syntax": ["error", ...CSS_VALUE_ASSERTION_BANS, ...CSS_VALUE_PARSE_BANS],
+    },
+  },
+  {
+    files: CSS_VALUE_PARSE_ALLOWLIST,
+    rules: {
+      "no-restricted-syntax": ["error", ...FLCM_ERROR_SYNTAX_BANS, ...CSS_VALUE_ASSERTION_BANS],
+    },
   },
   {
     files: ["scripts/**/*.mjs"],
@@ -178,6 +282,7 @@ export default [
       "plugin/*",
       "!plugin/src",
       "plugin/src/**/*.test.ts",
+      "plugin/src/**/test-support/**",
       ".agent_cache/**",
       ".claude/**",
       ".scratch/**",
