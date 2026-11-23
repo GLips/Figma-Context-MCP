@@ -66,11 +66,11 @@ import {
   COMPONENTS_PROPERTIES,
   COMPONENTS_VARIANTS,
   COMPONENTS_EDIT_MAIN,
-  COMPONENTS_INTRO,
-  COMPONENTS_EDIT,
+  INSTANCES_INTRO,
+  INSTANCES_EDIT,
   INSTANCE_WRITE_RULES_INTRO,
-  COMPONENTS_DETACH,
-  COMPONENTS_RULES,
+  INSTANCES_DETACH,
+  INSTANCES_RULES,
 } from "./narrative.js";
 import { EXAMPLES } from "./examples.js";
 import type { DocsChannel } from "./channels.js";
@@ -384,10 +384,10 @@ const SECTION_CONTENT: Record<FlcmReferenceSection, SectionContent> = {
       `### LINE — line props\n\nA LINE takes the placement words from Size & position, but not its size words, plus:\n\n${propTable(ownFields(FIELD_GROUPS.line, FIELD_GROUPS.size))}\n\n` +
       `### VECTOR — path props (\`d\` / \`vectorPaths\`)\n\nBare geometry: the node's box is the path's bounding box, so there is no \`width\`/\`height\` here — \`scale\` is the size word.\n\n${propTable(ownFields(FIELD_GROUPS.path, FIELD_GROUPS.appearance))}\n\n` +
       `### VECTOR — svg props (\`svg\`)\n\nA canvas of art, so it takes the shared and size/position props too. These two reach the vectors INSIDE the import.\n\n${propTable(FIELD_GROUPS.svg)}\n\n` +
-      // The instance table prints once, here beside its sibling node types; the components section's
+      // The instance table prints once, here beside its sibling node types; the instances section's
       // prose explains the same two words at length rather than repeating the table.
       "### INSTANCE — component words\n\n(An instance also takes every `FRAME` prop above; each one " +
-      "named is a root-level override. `componentId` names the component in the props form, and swaps it under edit — see the components section.)\n\n" +
+      "named is a root-level override. `componentId` names the component in the props form, and swaps it under edit — see the instances section.)\n\n" +
       `${propTable({ ...FIELD_GROUPS.swap, ...FIELD_GROUPS.instance })}`,
   },
   annotations: {
@@ -416,12 +416,10 @@ const SECTION_CONTENT: Record<FlcmReferenceSection, SectionContent> = {
       `${EDIT_REMOVAL}\n\n${EDIT_RULES}\n\n${EDIT_MANY}`,
   },
   components: {
-    title: "Components — making and using them",
+    title: "Components — making and changing them",
     blurb:
-      "flcm.component / variants to make one; INSTANCE / edit / detach to stamp, override, swap, detach",
+      "make one: flcm.component, properties and bindings, variants, editing the main component",
     body: () =>
-      // The swap word (`componentId`) has no table here: it is edit-only, so it rides the edit
-      // section's table, and the narrative below says what it does.
       `${COMPONENTS_CREATE}\n\n### flcm.component options\n\n${propTable(FIELD_GROUPS.componentOptions)}\n\n` +
       `### Properties\n\n${COMPONENTS_PROPERTIES}\n\n` +
       // The binding word has no table of its own: the Properties prose and its sample carry the whole
@@ -430,13 +428,22 @@ const SECTION_CONTENT: Record<FlcmReferenceSection, SectionContent> = {
       // No tables for the variants entry/options or the edit-only definition words: the code samples
       // show both shapes, and the definition words already ride the edit section's field table.
       `### Variants — \`flcm.variants\`\n\n${COMPONENTS_VARIANTS}\n\n` +
-      `### Changing a component — \`flcm.edit\`\n\n${COMPONENTS_EDIT_MAIN}\n\n` +
+      `### Changing a component — \`flcm.edit\`\n\n${COMPONENTS_EDIT_MAIN}`,
+  },
+  // Split from components at Figma's own line, main component vs instance: an agent building screens
+  // from an existing design system only ever needs this half.
+  instances: {
+    title: "Instances — using a component",
+    blurb:
+      "use one: INSTANCE, componentProperties/overrides/swap, what an instance refuses, detach",
+    body: () =>
       // No instance or fill-word table here: the instance table prints in the props section beside the
-      // other node types, and the fill word's whole shape is in the "Filling a slot" prose.
-      `### Using one — \`INSTANCE\`\n\n${COMPONENTS_INTRO}\n\n` +
-      // COMPONENTS_RULES is the section's one refusal catalogue; the prose above states each other
+      // other node types, and the fill word's whole shape is in the slot-content prose. The swap word
+      // (`componentId`) is edit-only, so it rides the edit section's table.
+      `### Placing one — \`INSTANCE\`\n\n${INSTANCES_INTRO}\n\n` +
+      // INSTANCES_RULES is the section's one refusal catalogue; the prose above states each other
       // refusal beside the rule it enforces, so nothing is listed twice.
-      `${COMPONENTS_EDIT}\n\n${instanceWriteRulesSection()}\n\n${COMPONENTS_DETACH}\n\n${COMPONENTS_RULES}`,
+      `${INSTANCES_EDIT}\n\n${instanceWriteRulesSection()}\n\n${INSTANCES_DETACH}\n\n${INSTANCES_RULES}`,
   },
   recipes: {
     title: "Recipes",

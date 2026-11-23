@@ -371,7 +371,7 @@ ${sample("componentProperties")}
 - **One field per type, on the node that owns it:** \`boolean\` → \`visible\` (any node), \`text\` → \`text\` (\`TEXT\`), \`instance_swap\` → \`componentId\` (\`INSTANCE\`), \`slot\` → \`slot\` (\`FRAME\`). A field on the wrong node type fails at the verb; an undeclared name fails loud listing the declared ones, a mismatched type fails loud.
 - **A property's default IS its bound layer's content**: the text it shows, its \`visible\`, its instance's component. Figma keeps the two identical in a main component, so there is no \`defaultValue\`: to start instances somewhere else, author the layer that way. Promoting existing layers keeps their content. A new layer that leaves the field unwritten (no \`text\`, no \`visible\`) has no content of its own: it takes the other binders' value, else \`""\` / \`true\`.
 - **Every property is bound in the same call.** One nothing binds is refused. To promote existing layers, pass the frame as data and bind its live children (\`{ id: frame, children: [{ id: layer, componentPropertyReferences: … }] }\`, listing every child to keep their order), or promote the bare frame and add + bind with \`editMany\` (below). Several binders must show the same content; if they differ, the call is refused naming each layer and its value, so make them agree in that call.
-- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (below). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
+- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (the instances section). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
 - **A slot frame's name IS its property's name.** Figma keeps one name for both: binding names the frame after the property, and renaming either later renames both. So a FRAME's own \`name\` must match its \`slot\` (or be left out); a mismatch is refused.
 - **\`variant\` is not a type.** Axes come from folding components into a set (\`flcm.variants\`).
 - **A binding means something only with a component behind it**: this call, or an insert into / an edit of a layer inside a live component (below). Under \`render\`, or an insert or edit anywhere else, it is refused naming the word.`;
@@ -416,13 +416,13 @@ ${sample("boundInserts")}
 
 Every name must already be declared, except a \`slot\` naming a property that doesn't exist, which **declares it**; naming one that already has its frame is refused. Into a set's VARIANT, a new \`slot\` declares the property on the SET and this variant realizes it; the others insert their own bound frame. An insert into the COMPONENT_SET itself is refused: its children are its variants.`;
 
-export const COMPONENTS_INTRO = `Create an instance with \`{ type: "INSTANCE", componentId: componentTarget }\`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
+export const INSTANCES_INTRO = `Create an instance with \`{ type: "INSTANCE", componentId: componentTarget }\`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
 
 componentProperties maps property names to values. overrides maps component-relative sublayer paths to edit deltas. An omitted prop follows its component. Root appearance and layout props are overrides too.
 
-Slot content is plain specs in \`overrides[path].children\`. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise.`;
+A slot is declared on the component (the components section); an instance fills it with plain specs in \`overrides[path].children\`. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise.`;
 
-export const COMPONENTS_EDIT = `### Changing an instance
+export const INSTANCES_EDIT = `### Changing an instance
 
 No separate variant or swap verb: **an instance changes through \`flcm.edit\`, in the words \`get\` reports on it.**
 
@@ -439,13 +439,13 @@ ${sample("instanceEdits")}
 // table under it from instance-write-policy.ts, so the refusals and their fixes are never restated here.
 export const INSTANCE_WRITE_RULES_INTRO = `Inside an INSTANCE, a layer's look is yours to override and its geometry is the component's. Figma silently ignores some geometry writes there and throws on others, so flcm refuses both, naming the rule; nothing is applied. Restating a value the layer already has is fine, but a number on an axis that hugs or fills is not a restatement: it would fix that size. The instance's own size and position, and the content of its slots, are open; only its direction follows the component. A slot's own direction stays locked, and so do the layers of a nested instance placed in a slot.`;
 
-export const COMPONENTS_DETACH = `### Breaking the link — \`flcm.detach\`
+export const INSTANCES_DETACH = `### Breaking the link — \`flcm.detach\`
 
 \`await flcm.detach(target)\` turns an instance into a FRAME with a **new id** holding new-id copies of the subtree, and returns its handle. One-way. A **nested** instance fails loud naming the enclosing one: Figma's detach would take every enclosing instance with it, so flcm makes you say so. Prefer overriding.`;
 
 // The section's one refusal catalogue: the cross-cutting resolution checks. Every other refusal
 // sits beside the rule it enforces, so nothing is listed twice.
-export const COMPONENTS_RULES = `### Refused before the first write
+export const INSTANCES_RULES = `### Refused before the first write
 
 On an instance, each of these resolves against the live component before the first write, so nothing is created or changed and the refusal names the component's real property names, variants and paths:
 

@@ -214,7 +214,7 @@ export function hasContainerLayout(type: string): boolean {
  * its section table by this, so a section added, renamed or dropped on either side fails typecheck.
  */
 export type FlcmReferenceSection =
-  | "mental-model" | "layout" | "reads" | "verbs" | "props" | "annotations" | "values" | "edit" | "components" | "recipes";
+  | "mental-model" | "layout" | "reads" | "verbs" | "props" | "annotations" | "values" | "edit" | "components" | "instances" | "recipes";
 
 // Where the reference lists a type's words: a type flcm creates has its own table in props; one it
 // only edits is described against FRAME's in edit, beside the floor every row-less type gets.

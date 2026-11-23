@@ -436,7 +436,7 @@ A canvas of art, so it takes the shared and size/position props too. These two r
 
 ### INSTANCE — component words
 
-(An instance also takes every `FRAME` prop above; each one named is a root-level override. `componentId` names the component in the props form, and swaps it under edit — see the components section.)
+(An instance also takes every `FRAME` prop above; each one named is a root-level override. `componentId` names the component in the props form, and swaps it under edit — see the instances section.)
 
 | Prop | Type | Notes |
 | --- | --- | --- |
@@ -732,7 +732,7 @@ Prefer it to a loop of `flcm.edit` whenever more than one node changes:
 
 Props only: tree shape stays with the placement verbs, `remove` and `clone`.
 
-## Components — making and using them
+## Components — making and changing them
 
 `await flcm.component(specOrTarget, options?)` promotes a FRAME to a COMPONENT. A new spec is placed on the current page; a live root stays where it is and receives the named edits and children before promotion. The return is the spec copied with ids, with type COMPONENT and the new component id at the root. Figma preserves child identity during promotion. Save the returned component in session; the replaced FRAME root id no longer resolves.
 
@@ -775,7 +775,7 @@ await flcm.component(
 - **One field per type, on the node that owns it:** `boolean` → `visible` (any node), `text` → `text` (`TEXT`), `instance_swap` → `componentId` (`INSTANCE`), `slot` → `slot` (`FRAME`). A field on the wrong node type fails at the verb; an undeclared name fails loud listing the declared ones, a mismatched type fails loud.
 - **A property's default IS its bound layer's content**: the text it shows, its `visible`, its instance's component. Figma keeps the two identical in a main component, so there is no `defaultValue`: to start instances somewhere else, author the layer that way. Promoting existing layers keeps their content. A new layer that leaves the field unwritten (no `text`, no `visible`) has no content of its own: it takes the other binders' value, else `""` / `true`.
 - **Every property is bound in the same call.** One nothing binds is refused. To promote existing layers, pass the frame as data and bind its live children (`{ id: frame, children: [{ id: layer, componentPropertyReferences: … }] }`, listing every child to keep their order), or promote the bare frame and add + bind with `editMany` (below). Several binders must show the same content; if they differ, the call is refused naming each layer and its value, so make them agree in that call.
-- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (below). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
+- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (the instances section). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
 - **A slot frame's name IS its property's name.** Figma keeps one name for both: binding names the frame after the property, and renaming either later renames both. So a FRAME's own `name` must match its `slot` (or be left out); a mismatch is refused.
 - **`variant` is not a type.** Axes come from folding components into a set (`flcm.variants`).
 - **A binding means something only with a component behind it**: this call, or an insert into / an edit of a layer inside a live component (below). Under `render`, or an insert or edit anywhere else, it is refused naming the word.
@@ -858,13 +858,15 @@ await flcm.append(comp, { type: "FRAME", width: 240, height: 80, componentProper
 
 Every name must already be declared, except a `slot` naming a property that doesn't exist, which **declares it**; naming one that already has its frame is refused. Into a set's VARIANT, a new `slot` declares the property on the SET and this variant realizes it; the others insert their own bound frame. An insert into the COMPONENT_SET itself is refused: its children are its variants.
 
-### Using one — `INSTANCE`
+## Instances — using a component
+
+### Placing one — `INSTANCE`
 
 Create an instance with `{ type: "INSTANCE", componentId: componentTarget }`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
 
 componentProperties maps property names to values. overrides maps component-relative sublayer paths to edit deltas. An omitted prop follows its component. Root appearance and layout props are overrides too.
 
-Slot content is plain specs in `overrides[path].children`. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise.
+A slot is declared on the component (the components section); an instance fills it with plain specs in `overrides[path].children`. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise.
 
 ### Changing an instance
 
