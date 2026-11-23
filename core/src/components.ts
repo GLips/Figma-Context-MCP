@@ -408,8 +408,11 @@ function diffChildren(
   return out;
 }
 
-/** Fields never compared: the id is implied by the path, children are compared structurally. */
-const DIFF_SKIP_KEYS = new Set(["id", "children", "readOnlySource", "elided"]);
+/**
+ * Fields never compared: the id is implied by the path, children are compared structurally, and
+ * `warnings` describe the canvas, not a designer's override (a held read gains them mid-call).
+ */
+const DIFF_SKIP_KEYS = new Set(["id", "children", "readOnlySource", "elided", "warnings"]);
 
 /**
  * A field's comparable form. A token reference compares by identity: the same variable resolving
