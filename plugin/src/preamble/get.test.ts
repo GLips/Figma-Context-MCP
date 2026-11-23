@@ -15,6 +15,7 @@ import { get } from "./read.js";
 import { render } from "./structure.js";
 import * as flcm from "./runtime.js";
 import { FlcmError, isFigmaRefusal } from "./flcm-error.js";
+import { installIdleFlcmHost, overTheWire } from "./test-support/paste-back.js";
 
 test("get on a frame returns the expanded canonical shape — values inline, children included", async () => {
   createFigmaMock();
@@ -257,4 +258,45 @@ test("a raw Figma throw inside flcm.get names the call and is a Figma refusal", 
     assert.match(err.message, /^flcm\.get: Figma refused: "in get_fills: boom"/);
     return true;
   });
+});
+
+// A depth read reads one level past its cut (the cut node's own words depend on its children) and
+// counts the rest; what goes over the wire is cut at the depth asked for, as get_figma_data cuts it.
+test("get with a depth returns that many levels, each cut node counting what lies under it", async () => {
+  const mock = createFigmaMock();
+  installIdleFlcmHost();
+  await render({
+    type: "FRAME",
+    key: "outer",
+    children: [
+      {
+        type: "FRAME",
+        key: "card",
+        children: [
+          { type: "RECTANGLE", width: 4, height: 4 },
+          { type: "FRAME", key: "inner", children: [{ type: "RECTANGLE", width: 4, height: 4 }, { type: "RECTANGLE", width: 4, height: 4, visible: false }] },
+        ],
+      },
+      { type: "TEXT", text: "leaf" },
+    ],
+  });
+
+  const read = await get("outer", { depth: 1 });
+  const wired = await overTheWire(mock, read);
+  const [card, leaf] = wired.node.children;
+  assert.equal(card.children, undefined);
+  assert.deepEqual(card.elided, { depth: { children: 2, descendants: 4 } });
+  assert.equal(leaf.elided, undefined);
+  // Nothing below the level past the cut was read.
+  const inner = read.node.children![0].children![1];
+  assert.equal(inner.children, undefined);
+  assert.equal(inner.readOnlySource?.depthCutCounts?.descendants, 2);
+});
+
+test("get refuses a depth that isn't a positive whole number, and options it doesn't know", async () => {
+  createFigmaMock();
+  await render({ type: "FRAME", key: "outer" });
+  for (const options of [{ depth: 0 }, { depth: 1.5 }, { depth: "2" }, { deep: 1 }, 3]) {
+    await assert.rejects(flcm.get("outer", options as never), (err: unknown) => err instanceof FlcmError && err.kind === "authoring");
+  }
 });

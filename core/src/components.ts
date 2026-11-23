@@ -513,10 +513,12 @@ export function describeInstanceChanges(
   for (const node of nodes) {
     if (node.children) describeInstanceChanges(node.children, components);
     const entry = node.componentId ? components[node.componentId] : undefined;
-    if (node.type !== "INSTANCE" || !entry?.children) continue;
+    // No child list: the producer stopped above this instance's children (a depth limit), so
+    // there is nothing to diff, and an empty list would read as every child hidden by hand.
+    if (node.type !== "INSTANCE" || !entry?.children || !node.children) continue;
     const overrides = diffChildren(
       entry.children,
-      node.children ?? [],
+      node.children,
       { instanceId: node.id, referenceRoot: entry.childrenFrom ?? "" },
       new Set(),
     );

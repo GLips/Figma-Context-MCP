@@ -13,7 +13,7 @@ export const EXPECTED_DIR = path.join(path.dirname(fileURLToPath(import.meta.url
  * refactors gutting everything underneath.
  */
 export async function runFixture(fixture: GoldenFixture): Promise<SimplifiedDesign> {
-  return readRestFixture(fixture.response, { nodeId: fixture.nodeId });
+  return readRestFixture(fixture.response, { nodeId: fixture.nodeId, depth: fixture.depth });
 }
 
 /**

@@ -1,0 +1,248 @@
+{
+  "nodes": [
+    {
+      "id": "40:1",
+      "name": "Screen",
+      "type": "FRAME",
+      "visible": true,
+      "clipsContent": true,
+      "children": [
+        {
+          "id": "40:2",
+          "name": "Badge",
+          "type": "INSTANCE",
+          "visible": true,
+          "clipsContent": true,
+          "mainComponentId": "40:9",
+          "children": [
+            {
+              "id": "I40:2;40:10",
+              "name": "Dot",
+              "type": "FRAME",
+              "visible": true,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "color": {
+                    "r": 1,
+                    "g": 0,
+                    "b": 0
+                  },
+                  "visible": true
+                }
+              ],
+              "children": [],
+              "absoluteBoundingBox": {
+                "x": 15,
+                "y": 15,
+                "width": 20,
+                "height": 20
+              },
+              "width": 20,
+              "height": 20,
+              "x": 5,
+              "y": 5,
+              "layoutSizingHorizontal": "FIXED",
+              "layoutSizingVertical": "FIXED"
+            }
+          ],
+          "absoluteBoundingBox": {
+            "x": 10,
+            "y": 10,
+            "width": 60,
+            "height": 30
+          },
+          "width": 60,
+          "height": 30,
+          "x": 10,
+          "y": 10,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED"
+        },
+        {
+          "id": "40:3",
+          "name": "Icon",
+          "type": "FRAME",
+          "visible": true,
+          "children": [
+            {
+              "id": "40:4",
+              "name": "Dot",
+              "type": "ELLIPSE",
+              "visible": true,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "color": {
+                    "r": 0,
+                    "g": 0,
+                    "b": 0
+                  },
+                  "visible": true
+                }
+              ],
+              "absoluteBoundingBox": {
+                "x": 80,
+                "y": 10,
+                "width": 8,
+                "height": 8
+              },
+              "width": 8,
+              "height": 8,
+              "x": 0,
+              "y": 0,
+              "layoutSizingHorizontal": "FIXED",
+              "layoutSizingVertical": "FIXED"
+            }
+          ],
+          "absoluteBoundingBox": {
+            "x": 80,
+            "y": 10,
+            "width": 8,
+            "height": 8
+          },
+          "width": 8,
+          "height": 8,
+          "x": 80,
+          "y": 10,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED"
+        },
+        {
+          "id": "40:5",
+          "name": "Group",
+          "type": "FRAME",
+          "visible": true,
+          "children": [
+            {
+              "id": "40:6",
+              "name": "Icon",
+              "type": "FRAME",
+              "visible": true,
+              "children": [
+                {
+                  "id": "40:7",
+                  "name": "Dot",
+                  "type": "ELLIPSE",
+                  "visible": true,
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 0,
+                        "b": 0
+                      },
+                      "visible": true
+                    }
+                  ],
+                  "absoluteBoundingBox": {
+                    "x": 100,
+                    "y": 10,
+                    "width": 8,
+                    "height": 8
+                  },
+                  "width": 8,
+                  "height": 8,
+                  "x": 0,
+                  "y": 0,
+                  "layoutSizingHorizontal": "FIXED",
+                  "layoutSizingVertical": "FIXED"
+                }
+              ],
+              "absoluteBoundingBox": {
+                "x": 100,
+                "y": 10,
+                "width": 8,
+                "height": 8
+              },
+              "width": 8,
+              "height": 8,
+              "x": 0,
+              "y": 0,
+              "layoutSizingHorizontal": "FIXED",
+              "layoutSizingVertical": "FIXED"
+            }
+          ],
+          "absoluteBoundingBox": {
+            "x": 100,
+            "y": 10,
+            "width": 40,
+            "height": 40
+          },
+          "width": 40,
+          "height": 40,
+          "x": 100,
+          "y": 10,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED"
+        }
+      ],
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 0,
+        "width": 200,
+        "height": 100
+      },
+      "width": 200,
+      "height": 100,
+      "x": 0,
+      "y": 0,
+      "layoutSizingHorizontal": "FIXED",
+      "layoutSizingVertical": "FIXED"
+    },
+    {
+      "id": "40:9",
+      "name": "Badge",
+      "type": "COMPONENT",
+      "visible": true,
+      "key": "badge-key",
+      "description": "",
+      "clipsContent": true,
+      "children": [
+        {
+          "id": "40:10",
+          "name": "Dot",
+          "type": "FRAME",
+          "visible": true,
+          "fills": [
+            {
+              "type": "SOLID",
+              "color": {
+                "r": 0,
+                "g": 0,
+                "b": 1
+              },
+              "visible": true
+            }
+          ],
+          "children": [],
+          "absoluteBoundingBox": {
+            "x": 405,
+            "y": 5,
+            "width": 20,
+            "height": 20
+          },
+          "width": 20,
+          "height": 20,
+          "x": 5,
+          "y": 5,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED"
+        }
+      ],
+      "absoluteBoundingBox": {
+        "x": 400,
+        "y": 0,
+        "width": 60,
+        "height": 30
+      },
+      "width": 60,
+      "height": 30,
+      "x": 400,
+      "y": 0,
+      "layoutSizingHorizontal": "FIXED",
+      "layoutSizingVertical": "FIXED"
+    }
+  ]
+}

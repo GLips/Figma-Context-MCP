@@ -6,7 +6,7 @@ import { paintSlot } from "./transformers/style.js";
 import { hasAutoLayout } from "./utils.js";
 import { componentPath, liveSublayerId } from "./instance-path.js";
 import type { SimplifyResult } from "./simplify.js";
-import type { NodeSnapshot } from "./snapshot.js";
+import type { DepthCutCounts, NodeSnapshot } from "./snapshot.js";
 import type { SimplifiedNode, Elision } from "./types.js";
 
 export interface ProjectOptions {
@@ -36,11 +36,10 @@ function projectTrees(
 ): SimplifyResult {
   const notes = createComponentNotes();
   const cuts = new Map<string, Elision>();
-  const cut = (node: SimplifiedNode, field: string, value: unknown) => {
-    const list = cuts.get(node.id) ?? {};
-    list[field] = JSON.stringify(value)?.length ?? null;
-    cuts.set(node.id, list);
-  };
+  const elide = (node: SimplifiedNode, entry: Elision) =>
+    cuts.set(node.id, { ...cuts.get(node.id), ...entry });
+  const cut = (node: SimplifiedNode, field: "d" | "vectorPaths" | "children", value: unknown) =>
+    elide(node, { [field]: JSON.stringify(value).length });
   const walk = (
     input: SimplifiedNode[],
     depth: number,
@@ -104,14 +103,16 @@ function projectTrees(
           if (kept.length) node.children = kept;
         }
         if ((node.children?.length ?? 0) !== children.length) cut(full, "children", children);
-      } else if (children?.length && atLimit) cut(full, "children", children);
-      // A depth-limited REST response can omit the child list before core ever sees it.
-      if (
+      } else if (children?.length && atLimit) elide(full, { depth: countBelow(snapshot) });
+      // The producer stopped above this node's children: a depth-limited plugin read counted them,
+      // a depth-limited REST file response omits the list with nothing to count it by.
+      if (snapshot.depthCutCounts) elide(full, { depth: { ...snapshot.depthCutCounts } });
+      else if (
         children === undefined &&
         options.maxDepth !== undefined &&
         CONTAINER_TYPES.has(snapshot.type)
       )
-        cut(full, "children", undefined);
+        elide(full, { depth: { children: null, descendants: null } });
       if (!atLimit && children && !node.children && node.type !== "IMAGE-SVG")
         notes.emptiedContainers.add(node.id);
       out.push(node);
@@ -146,6 +147,28 @@ function projectTrees(
   for (const entry of Object.values(components))
     if (entry.children) mark(entry.children, entry.childrenFrom);
   return result;
+}
+
+/**
+ * What lies under a node whose children a depth limit cut, counted on the snapshot tree. Where the
+ * producer stopped further down, its own counts stand in for the unread rest; a container it left
+ * uncounted makes the total unknown rather than short.
+ */
+function countBelow(snapshot: NodeSnapshot): DepthCutCounts {
+  const descendantsOf = (node: NodeSnapshot): number | null => {
+    if (node.children) {
+      let total = 0;
+      for (const child of node.children) {
+        const below = descendantsOf(child);
+        if (below === null) return null;
+        total += 1 + below;
+      }
+      return total;
+    }
+    if (node.depthCutCounts) return node.depthCutCounts.descendants;
+    return CONTAINER_TYPES.has(node.type) ? null : 0;
+  };
+  return { children: snapshot.children?.length ?? null, descendants: descendantsOf(snapshot) };
 }
 
 // ---------------------------------------------------------------------------
@@ -259,13 +282,25 @@ export function isElision(value: unknown): value is { elided: Elision } {
     Array.isArray(value.elided)
   )
     return false;
-  const sizes = Object.values(value.elided);
+  const entries = Object.entries(value.elided);
   return (
-    sizes.length > 0 &&
-    sizes.every(
-      (size) =>
-        size === null || (typeof size === "number" && Number.isSafeInteger(size) && size >= 0),
-    )
+    entries.length > 0 &&
+    entries.every(([key, entry]) => (key === "depth" ? isDepthCutCounts(entry) : isCount(entry)))
+  );
+}
+
+const isCount = (value: unknown): boolean =>
+  value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+
+function isDepthCutCounts(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  return (
+    keys.length === 2 &&
+    "children" in value &&
+    "descendants" in value &&
+    isCount(value.children) &&
+    isCount(value.descendants)
   );
 }
 

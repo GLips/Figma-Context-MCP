@@ -642,6 +642,9 @@ export interface SlimHandle extends Identity {
 // would let `{ type: "LINE", height: 10 }` type-check.
 declare const READ_NODE: unique symbol;
 export type ReadNode = Omit<SimplifiedNode, "children"> & { readonly [READ_NODE]: true; children?: ReadNode[] };
+// `depth`: how many levels of children to keep below the target, counted as get_figma_data counts its
+// depth. Each node cut there reports `elided.depth: { children, descendants }`.
+export interface GetOptions { depth?: number }
 // `note` is core's ARTBOARD_READ_NOTE, present only when the read holds an artboard.
 export interface GetResult { node: ReadNode; components?: Record<string, SimplifiedComponentEntry>; note?: string }
 

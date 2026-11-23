@@ -36,6 +36,12 @@ export interface SceneReadOptions {
   /** Collects the ids the walk had to omit; the caller reports them. */
   unreadable?: UnreadableSink;
   comments?: CommentCounts;
+  /**
+   * The projection depth the caller will cut at (`ProjectOptions.maxDepth`). The walk reads one
+   * level past it, because a cut node's own words depend on its children (whether all of them
+   * stretch, a set's variants), and counts what lies below that. Unset, it reads everything.
+   */
+  depth?: number;
 }
 
 /**
@@ -44,13 +50,14 @@ export interface SceneReadOptions {
  */
 export async function readSceneDesign(
   roots: readonly SceneReadRoot[],
-  { resolveToken, annotationCategories, unreadable, comments }: SceneReadOptions,
+  { resolveToken, annotationCategories, unreadable, comments, depth }: SceneReadOptions,
 ): Promise<SimplifyResult> {
+  const levels = depth === undefined ? Infinity : depth + 1;
   const mainComponents: MainComponentSink = new Map();
   const snapshots: NodeSnapshot[] = [];
   const placements = new Map<string, PlacementContext>();
   for (const { node, parent } of roots) {
-    const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent);
+    const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent, levels);
     snapshots.push(snapshot);
     if (parent) placements.set(snapshot.id, scenePlacement(parent));
   }
@@ -59,6 +66,7 @@ export async function readSceneDesign(
     mainComponents,
     annotationCategories,
     resolveToken,
+    levels,
   );
   if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
   return simplify(snapshots, {
@@ -84,6 +92,7 @@ async function offTreeDefinitions(
   mainComponents: MainComponentSink,
   annotationCategories: ReadonlyMap<string, string>,
   resolveToken: SceneTokenResolver,
+  levels: number,
 ): Promise<NodeSnapshot[]> {
   const definitions: NodeSnapshot[] = [];
   const attempted = new Set<string>();
@@ -102,6 +111,10 @@ async function offTreeDefinitions(
             resolveToken,
             mainComponents,
             annotationCategories,
+            undefined,
+            undefined,
+            // A projection cuts a definition at the same depth as the tree, counting from its root.
+            levels,
           ),
         );
       } catch {

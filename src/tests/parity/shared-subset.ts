@@ -289,8 +289,11 @@ export function parityView(
 ): { nodes: Rec[]; components: Rec } {
   const design: SimplifiedDesign = JSON.parse(
     JSON.stringify(input, (key, value) => {
+      // Cut sizes are JSON lengths, which differ by producer; a depth cut's counts never do.
       if (key === "elided" && !Array.isArray(value))
-        return Object.fromEntries(Object.keys(value).map((field) => [field, null]));
+        return Object.fromEntries(
+          Object.entries(value).map(([field, size]) => [field, field === "depth" ? size : null]),
+        );
       // Pin 3: a token reference compares by its token's id.
       if (key === "variable" || key === "style") {
         if (typeof value === "string") return tokenIds[key][value] ?? value;
