@@ -69,8 +69,9 @@ function projectTrees(roots: SimplifiedNode[], context: ReadContext): SimplifyRe
         const provenance = context.notes.components.get(id);
         if (provenance) notes.components.set(id, provenance);
       }
+      // The snapshot's variants, not the simplified children: a set at a depth cut emits none.
       if (full.type === "COMPONENT_SET")
-        for (const child of children ?? []) {
+        for (const child of snapshot.children ?? []) {
           const provenance = context.notes.components.get(child.id);
           if (provenance) notes.components.set(child.id, provenance);
         }
@@ -98,8 +99,9 @@ function projectTrees(roots: SimplifiedNode[], context: ReadContext): SimplifyRe
   const definitions = walk(context.definitions, false);
   const components = extractComponents(nodes, notes, definitions);
   const result: SimplifyResult = { nodes, styles: {}, templates: {}, components };
-  // Markers attach after diffing so they cannot change component deltas; compression keeps them
-  // out of template bodies for the same reason.
+  // Size markers attach after diffing so they cannot change component deltas. A depth marker is
+  // already on the node while diffing (diffNode reads it); DIFF_SKIP_KEYS keeps it out of deltas,
+  // and compression keeps both out of template bodies.
   const mark = (list: SimplifiedNode[], donorId?: string) => {
     for (const node of list) {
       // A donated body is keyed in the definition's id space; its cuts were recorded on the donor.

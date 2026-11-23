@@ -223,3 +223,23 @@ test("a stacked solid stroke folds to the one color a viewer sees, as fill does"
   expect(typeof node.stroke).toBe("string");
   expect(node.stroke).toBe(node.fill);
 });
+
+test("a component set at a depth cut still names its variants on the wire", async () => {
+  const variant = (id: string, name: string): NodeSnapshot => ({
+    id,
+    name,
+    type: "COMPONENT",
+    componentKey: `k-${id}`,
+  });
+  const set: NodeSnapshot = {
+    id: "set",
+    name: "State",
+    type: "COMPONENT_SET",
+    children: [variant("v1", "State=A"), variant("v2", "State=B")],
+  };
+  const wire = project(
+    await simplify([{ id: "f", name: "F", type: "FRAME", children: [set] }], { maxDepth: 1 }),
+  );
+  expect(Object.keys(wire.components).sort()).toEqual(["set", "v1", "v2"]);
+  expect(wire.components.v1).toMatchObject({ name: "State=A", componentSetId: "set" });
+});
