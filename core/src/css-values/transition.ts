@@ -61,7 +61,7 @@ const isDirectional = (type: SnapshotTransition["type"]): type is DirectionalKin
 /**
  * Figma's direction is the way the moving screen travels (LEFT: it moves leftward). So an incoming
  * screen is named by the edge it comes from (PUSH LEFT is `from-right`), and an outgoing one by the
- * edge it leaves through (MOVE_OUT LEFT is `to-left`). [unverified: pending scripts/probes/flow.ts]
+ * edge it leaves through (MOVE_OUT LEFT is `to-left`). Present mode confirms PUSH LEFT and MOVE_IN TOP (scripts/probes/flow.ts).
  */
 const OUTGOING: ReadonlySet<string> = new Set<DirectionalKind>(["MOVE_OUT", "SLIDE_OUT"]);
 const EDGE: Readonly<Record<SnapshotTransitionDirection, string>> = {

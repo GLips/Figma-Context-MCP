@@ -21,7 +21,8 @@
 // Runbook: open the Framelink plugin in a SCRATCH file, run `pnpm probe:flow`, click Allow, then
 // answer the questions at the terminal. The page's starting points are restored at the end.
 //
-// Live verdict: not yet run.
+// Live verdict (2026-11-23): every Figma fact held. Stored seconds are float32 (0.3 reads
+// 0.30000001), and present mode can add a flow start of its own, so neither is compared exactly.
 
 import { createInterface } from "node:readline/promises";
 import { type FlowSourcedLink, type PrototypeFlow } from "../../core/src/prototype-flow.js";
@@ -124,7 +125,7 @@ const toggleInstance = off.c.createInstance(); next.appendChild(toggleInstance);
 const toggleLabel = toggleInstance.children[1];
 await toggleLabel.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(timer.id, "NAVIGATE", null)] }]);
 const hover = button(start, "Hover", 600);
-await hover.setReactionsAsync([{ trigger: { type: "MOUSE_ENTER", delay: 0.1, deprecatedVersion: false }, actions: [node(next.id, "NAVIGATE", null)] }]);
+await hover.setReactionsAsync([{ trigger: { type: "MOUSE_ENTER", delay: 0.1 }, actions: [node(next.id, "NAVIGATE", null)] }]);
 
 page.flowStartingPoints = [...page.flowStartingPoints, { nodeId: start.id, name: names.start }];
 return {
@@ -156,13 +157,13 @@ void defineLiveProbe({
 
       check(
         "the plugin stores a 300ms duration as written, in seconds",
-        wired.raw.pushDuration,
-        0.3,
+        Math.fround(wired.raw.pushDuration),
+        Math.fround(0.3),
       );
       check(
         "the plugin stores an 1800ms timer as written, in seconds",
-        wired.raw.timerTimeout,
-        1.8,
+        Math.fround(wired.raw.timerTimeout),
+        Math.fround(1.8),
       );
       check(
         "an instance sublayer's reactions are its component's",
@@ -235,9 +236,11 @@ void defineLiveProbe({
       const screen = (id: string) => flow.screens.find((s) => s.id === id);
       const linksOf = (id: string): FlowSourcedLink[] => screen(id)?.links ?? [];
       const withoutFrom = ({ from: _from, ...link }: FlowSourcedLink) => link;
-      check("starts keep the section's start", flow.starts, [
-        { name: wired.startName, screen: wired.start },
-      ]);
+      check(
+        "starts keep the section's start",
+        flow.starts.filter((s) => s.screen === wired.start),
+        [{ name: wired.startName, screen: wired.start }],
+      );
       check("the push and the hover read back in words", linksOf(wired.start).map(withoutFrom), [
         { on: "click", go: wired.timer, transition: "push from-right 300ms ease-out" },
         { on: "mouseenter", delay: 100, go: wired.next },

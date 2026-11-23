@@ -10,9 +10,9 @@
 // graph check is the core's (describePrototypeFlow), so a REST producer would read the same.
 //
 // Units: the plugin API stores transition durations in SECONDS where REST stores ms (the typings'
-// own example reads 0.2), so the decode converts. Trigger timers and delays are read as seconds too,
-// as the app-prototype session wrote them, though Figma's Trigger page says "Both timeout and delay
-// are stored in milliseconds" (text it shares with REST). [unverified: scripts/probes/flow.ts settles it]
+// own example reads 0.2), so the decode converts. Trigger timers and delays are seconds too, whatever
+// Figma's Trigger page says ("stored in milliseconds", text it shares with REST): a stored 1.8 shows
+// as 1800ms in the panel (scripts/probes/flow.ts). Each is a float32, so 0.3 reads 0.30000001.
 import { sceneFigma as figma } from "./scene-access.js";
 import { resolveTarget } from "./target.js";
 import { FlcmError } from "./flcm-error.js";

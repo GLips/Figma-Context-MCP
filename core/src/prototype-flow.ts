@@ -672,9 +672,9 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   /**
    * The canvas nodes an edge may show next, when it lands somewhere that exists. A section in scope,
    * or holding it, is a doorway, never a screen: Figma opens the frame of it the viewer last visited
-   * (its help page on sections in prototyping), and no doc says which a first visit opens, so every
-   * frame inside counts as one the link may show. That can hide an unreachable frame, never invent one.
-   * [unverified: pending scripts/probes/flow.ts]
+   * (its help page on sections in prototyping); a first visit opens its first frame (scripts/probes/
+   * flow.ts, live). Which frame was last visited is runtime state, so every frame inside counts as one
+   * the link may show. That can hide an unreachable frame, never invent one.
    */
   const isDoorway = (id: string) =>
     destinations[id]?.type === "SECTION" &&
