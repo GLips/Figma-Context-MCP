@@ -1,6 +1,7 @@
 import { admittedOnWire, childrenInsideDefinition } from "./admission.js";
 import { createComponentNotes, extractComponents } from "./components.js";
 import { readContext, type ReadContext } from "./read-context.js";
+import { isNoiseName } from "./project-names.js";
 import { computeGridChildOrder } from "./transformers/layout.js";
 import { paintSlot } from "./transformers/style.js";
 import { hasAutoLayout } from "./utils.js";
@@ -31,147 +32,311 @@ export function finishStepsNow<T>(steps: PausableSteps<T>): T {
 }
 
 /**
- * Project copies the runtime tree; cuts never mutate data an agent is still using. A depth limit is
- * not a projection cut: `simplify` already stopped there, so the tree it hands over is the cut tree.
+ * Where a value sits in what egress walks, as a chain up to the returned value: built per node,
+ * spelled out only when a hook names a place.
  */
+export interface EgressPath {
+  readonly up: EgressPath | undefined;
+  readonly key: string | number;
+}
+
+/**
+ * How a producer that shares the read with an agent (the plugin) takes part in projecting it. A
+ * read node the agent edited projects by the same rules, from what it holds now: the fields it
+ * kept pass through `copy`, and a child the read didn't place there is the agent's, copied whole.
+ */
+export interface ReadEgress {
+  scheduler?: WalkScheduler;
+  /** Drop noise names from tree nodes here. REST drops them after compression (`projectNames`). */
+  names?: boolean;
+  /** Copies a kept field's value, or a child that isn't this read's node. Absent: kept as held. */
+  copy?(value: unknown, path: EgressPath | undefined): PausableSteps<unknown>;
+  /** A field the agent left undefined on a read node at a known place; JSON will drop it. */
+  undefinedField?(path: EgressPath): void;
+  /** Each node of the output once it is final, the marker for a hidden root included. */
+  finished?(node: SimplifiedNode): void;
+  /** The objects on the way down, shared with the producer's own walk so a cycle through both is caught. */
+  ancestors?: Set<object>;
+  refuseCycle?(): never;
+  /** JSON lengths counted this egress, so a subtree under several cuts is counted once. */
+  lengths?: WeakMap<object, number>;
+}
+
+/** What `projectReadSteps` walks: a read's roots, where the one root sits, and whether they're delivered. */
+export interface ReadRoots {
+  nodes: readonly SimplifiedNode[];
+  /** The place of a lone root in what egress walks; fields are only named undefined under it. */
+  at?: EgressPath;
+  /** False when only the components are delivered, the tree walked for what it notes. */
+  delivered?: boolean;
+}
+
+/** The wire shape of a whole read. A depth limit is not a projection cut: simplify stopped there. */
 export function project(full: SimplifyResult): SimplifyResult {
-  return finishStepsNow(projectSteps(full));
+  return finishStepsNow(projectReadSteps(readContext(full), { nodes: full.nodes }));
 }
 
-/** `project`, pausing per node when `scheduler` asks. */
-export function projectSteps(
-  full: SimplifyResult,
-  scheduler?: WalkScheduler,
-): PausableSteps<SimplifyResult> {
-  return projectTrees(full.nodes, readContext(full), scheduler);
-}
-
-export function projectReadNode(node: SimplifiedNode, full: SimplifyResult): SimplifiedNode {
-  return finishStepsNow(projectReadNodeSteps(node, full));
-}
-
-/** `projectReadNode`, pausing per node when `scheduler` asks. */
+/** One read node as it leaves alone, or the marker for it when the wire omits it (a hidden root). */
 export function* projectReadNodeSteps(
   node: SimplifiedNode,
-  full: SimplifyResult,
-  scheduler?: WalkScheduler,
+  egress: ReadEgress = {},
+  at?: EgressPath,
 ): PausableSteps<SimplifiedNode> {
-  const result = yield* projectTrees([node], readContext(full), scheduler);
-  return (
-    result.nodes[0] ?? {
-      id: node.id,
-      visible: false,
-      elided: { node: JSON.stringify(node).length },
-    }
-  );
+  const result = yield* projectReadSteps(readContext(node), { nodes: [node], at }, egress);
+  if (result.nodes[0]) return result.nodes[0];
+  const marker: SimplifiedNode = { id: node.id, visible: false, elided: result.elided![0].elided };
+  egress.finished?.(marker);
+  return marker;
 }
 
-function* projectTrees(
-  roots: SimplifiedNode[],
+// Read metadata and the runtime's own words; overrides and slots are derived again below.
+const UNPROJECTED_FIELDS = new Set([
+  "children",
+  "d",
+  "vectorPaths",
+  "locked",
+  "clip",
+  "constraints",
+  "mixBlendMode",
+  "readOnlySource",
+  "visible",
+  "overrides",
+  "slots",
+  // The producer attaches the warnings standing at egress (`finished`); a held copy may be stale.
+  "warnings",
+]);
+
+/** Whether a field's value is anything but a string, number or boolean, so `copy` must see it. */
+const holdsData = (value: unknown): boolean =>
+  typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean";
+
+/**
+ * The wire shape of `roots` and of the read's components. Output nodes are built from the fields
+ * the wire keeps; the read itself is never written. A rule taken from the snapshot applies only
+ * where its inputs still match it: a paint folds only if the node holds the paint the snapshot
+ * gives, and children reorder or collapse only while they are the read nodes simplify placed.
+ */
+export function* projectReadSteps(
   context: ReadContext,
-  scheduler: WalkScheduler | undefined,
+  roots: ReadRoots,
+  egress: ReadEgress = {},
 ): PausableSteps<SimplifyResult> {
+  const { scheduler } = egress;
+  const ancestors = egress.ancestors ?? new Set<object>();
+  const lengths = egress.lengths ?? new WeakMap<object, number>();
+  // Outputs the agent's own values became: printed whole, never marked or named.
+  const foreign = new WeakSet<object>();
   const notes = createComponentNotes();
   const cuts = new Map<string, Elision>();
   const cut = (node: SimplifiedNode, field: "d" | "vectorPaths" | "children", value: unknown) =>
-    cuts.set(node.id, { ...cuts.get(node.id), [field]: JSON.stringify(value).length });
+    cuts.set(node.id, { ...cuts.get(node.id), [field]: jsonLength(value, lengths) });
+  // Without an egress copy (a plain project), the agent's values are kept as held.
+  function* copy(value: unknown, at: EgressPath | undefined): PausableSteps<unknown> {
+    return egress.copy ? yield* egress.copy(value, at) : value;
+  }
+
+  // The paint a slot prints: the folded one while the node holds what the snapshot unfolds to.
+  function paint(
+    full: SimplifiedNode,
+    snapshot: NodeSnapshot,
+    slot: "fill" | "stroke",
+    hasChildren: boolean,
+  ): { folded: SimplifiedNode["fill"] } | undefined {
+    if (!sameJsonValue(full[slot], paintSlot(snapshot, slot, { fold: false, hasChildren })))
+      return undefined;
+    return { folded: paintSlot(snapshot, slot, { fold: true, hasChildren }) };
+  }
+
+  function* projectNode(
+    full: SimplifiedNode,
+    snapshot: NodeSnapshot,
+    at: EgressPath | undefined,
+    insideDefinition: boolean,
+  ): PausableSteps<SimplifiedNode> {
+    const held = full as unknown as Record<string, unknown>;
+    const placed = context.childrenOf.get(snapshot);
+    const hasChildren = !!placed?.length;
+    const paints = {
+      fill: paint(full, snapshot, "fill", hasChildren),
+      stroke: paint(full, snapshot, "stroke", hasChildren),
+    };
+    const node = {} as Record<string, unknown>;
+    for (const key of Object.keys(held)) {
+      const value = held[key];
+      if (value === undefined) {
+        if (at) egress.undefinedField?.({ up: at, key });
+        continue;
+      }
+      if (UNPROJECTED_FIELDS.has(key)) continue;
+      const folded = (key === "fill" || key === "stroke") && paints[key];
+      if (folded) {
+        if (folded.folded !== undefined) node[key] = folded.folded;
+      } else node[key] = holdsData(value) ? yield* copy(value, at && { up: at, key }) : value;
+    }
+    for (const slot of ["fill", "stroke"] as const) {
+      const folded = paints[slot]?.folded;
+      if (folded !== undefined && !(slot in node)) node[slot] = folded;
+    }
+    const out = node as unknown as SimplifiedNode;
+    if (full.type === "VECTOR") out.type = "IMAGE-SVG";
+    if (full.d !== undefined) cut(full, "d", full.d);
+    if (full.vectorPaths !== undefined) cut(full, "vectorPaths", full.vectorPaths);
+    // Notes are collected only for nodes admitted by the wire's visibility/depth rules.
+    for (const id of [full.id, full.componentId, snapshot.mainComponent?.set?.id]) {
+      if (!id) continue;
+      const provenance = context.notes.components.get(id);
+      if (provenance) notes.components.set(id, provenance);
+    }
+    const children = held.children;
+    const intact =
+      Array.isArray(children) &&
+      children.length === placed?.length &&
+      children.every((child, i) => context.snapshots.get(child) === placed[i]);
+    // The snapshot's variants, not the simplified children: a set at a depth cut emits none.
+    if (full.type === "COMPONENT_SET" && (intact || children === undefined))
+      for (const child of placed ?? []) {
+        const provenance = context.notes.components.get(child.id);
+        if (provenance) notes.components.set(child.id, provenance);
+      }
+    if (context.notes.instanceEdits.has(full.id))
+      notes.instanceEdits.set(full.id, context.notes.instanceEdits.get(full.id)!);
+    if (context.notes.unverifiedDefinitions.has(full.id)) notes.unverifiedDefinitions.add(full.id);
+    if (Array.isArray(children) && children.length) {
+      const order = (intact && computeGridChildOrder(snapshot, placed)) || undefined;
+      const childrenAt = at && { up: at, key: "children" };
+      const projected = yield* walk(
+        order ? order.map((i) => children[i]) : children,
+        (i) => childrenAt && { up: childrenAt, key: order ? order[i] : i },
+        childrenInsideDefinition(full, insideDefinition),
+      );
+      if (projected.length) {
+        const kept = intact ? collapseSvgContainers(snapshot, placed!, out, projected) : projected;
+        if (kept.length) out.children = kept;
+      }
+      if ((out.children?.length ?? 0) !== children.length) cut(full, "children", children);
+    } else if (children !== undefined && !Array.isArray(children)) {
+      out.children = (yield* copy(children, at && { up: at, key: "children" })) as SimplifiedNode[];
+    }
+    if (Array.isArray(children) && !out.children && out.type !== "IMAGE-SVG")
+      notes.emptiedContainers.add(out.id);
+    return out;
+  }
+
   function* walk(
-    input: SimplifiedNode[],
+    input: readonly unknown[],
+    placeOf: (index: number) => EgressPath | undefined,
     insideDefinition: boolean,
   ): PausableSteps<SimplifiedNode[]> {
     const out: SimplifiedNode[] = [];
-    for (const full of input) {
+    for (const [index, item] of input.entries()) {
       if (scheduler?.()) yield* schedulerPauses(scheduler);
-      const snapshot = context.snapshots.get(full);
-      if (!snapshot) throw new Error("Read tree contains a node without producer metadata.");
+      const at = placeOf(index);
+      const snapshot = context.snapshots.get(item as SimplifiedNode);
+      if (!snapshot) {
+        const own = yield* copy(item, at);
+        if (own && typeof own === "object") foreign.add(own);
+        out.push(own as SimplifiedNode);
+        continue;
+      }
+      const full = item as SimplifiedNode;
       if (!admittedOnWire(full, insideDefinition)) continue;
-      const { children, d, vectorPaths, ...body } = full;
-      const node = JSON.parse(JSON.stringify(body)) as SimplifiedNode;
-      for (const field of [
-        "locked",
-        "clip",
-        "constraints",
-        "mixBlendMode",
-        "readOnlySource",
-      ] as const)
-        delete node[field];
-      delete node.visible;
-      delete node.overrides;
-      delete node.slots;
-      if (full.type === "VECTOR") {
-        node.type = "IMAGE-SVG";
-      }
-      if (d !== undefined) cut(full, "d", d);
-      if (vectorPaths !== undefined) cut(full, "vectorPaths", vectorPaths);
-      // The wire folds each paint slot; a slot that folds to nothing is absent.
-      for (const slot of ["fill", "stroke"] as const) {
-        const value = paintSlot(snapshot, slot, { fold: true });
-        if (value !== undefined) node[slot] = value;
-        else delete node[slot];
-      }
-      // Notes are collected only for nodes admitted by the wire's visibility/depth rules.
-      for (const id of [full.id, full.componentId, snapshot.mainComponent?.set?.id]) {
-        if (!id) continue;
-        const provenance = context.notes.components.get(id);
-        if (provenance) notes.components.set(id, provenance);
-      }
-      // The snapshot's variants, not the simplified children: a set at a depth cut emits none.
-      if (full.type === "COMPONENT_SET")
-        for (const child of snapshot.children ?? []) {
-          const provenance = context.notes.components.get(child.id);
-          if (provenance) notes.components.set(child.id, provenance);
-        }
-      if (context.notes.instanceEdits.has(full.id))
-        notes.instanceEdits.set(full.id, context.notes.instanceEdits.get(full.id)!);
-      if (context.notes.unverifiedDefinitions.has(full.id))
-        notes.unverifiedDefinitions.add(full.id);
-      if (children?.length) {
-        const order = computeGridChildOrder(snapshot) ?? children.map((_, i) => i);
-        const ordered = order.map((i) => children[i]);
-        const projected = yield* walk(ordered, childrenInsideDefinition(full, insideDefinition));
-        if (projected.length) {
-          const kept = collapseSvgContainers(snapshot, node, projected);
-          if (kept.length) node.children = kept;
-        }
-        if ((node.children?.length ?? 0) !== children.length) cut(full, "children", children);
-      }
-      if (children && !node.children && node.type !== "IMAGE-SVG")
-        notes.emptiedContainers.add(node.id);
-      out.push(node);
+      if (ancestors.has(full)) (egress.refuseCycle ?? refuseCycle)();
+      ancestors.add(full);
+      out.push(yield* projectNode(full, snapshot, at, insideDefinition));
+      ancestors.delete(full);
     }
     return out;
   }
-  const nodes = yield* walk(roots, false);
-  const definitions = yield* walk(context.definitions, false);
+
+  const nodes = yield* walk(roots.nodes, (i) => (i === 0 ? roots.at : undefined), false);
+  const definitions = yield* walk(context.definitions, () => undefined, false);
   const components = extractComponents(nodes, notes, definitions);
   const result: SimplifyResult = { nodes, styles: {}, templates: {}, components };
   // Size markers attach after diffing so they cannot change component deltas. A depth marker is
   // already on the node while diffing (diffNode reads it); DIFF_SKIP_KEYS keeps it out of deltas,
-  // and compression keeps both out of template bodies.
-  const mark = (list: SimplifiedNode[], donorId?: string) => {
+  // and compression keeps both out of template bodies. Names go after diffing too: a definition
+  // keeps its names, so dropping an instance's first would read as an override.
+  const mark = (list: SimplifiedNode[], donorId: string | undefined, tree: boolean) => {
     for (const node of list) {
+      if (foreign.has(node)) continue;
       // A donated body is keyed in the definition's id space; its cuts were recorded on the donor.
       const fullId = donorId ? liveSublayerId(donorId, componentPath(node.id)) : node.id;
       // A depth cut rides in on the node from simplify; the projection's own size cuts join it.
       const entries = { ...node.elided, ...cuts.get(fullId) };
       if (Object.keys(entries).length) node.elided = entries;
       else delete node.elided;
-      if (node.children) mark(node.children, donorId);
+      if (tree && egress.names && node.name !== undefined && isNoiseName(node.name, node.type))
+        delete node.name;
+      if (node.children) mark(node.children, donorId, tree);
       for (const delta of Object.values(node.overrides ?? {}))
-        if (delta.children) mark(delta.children, donorId);
-      for (const content of Object.values(node.slots ?? {})) mark(content, donorId);
+        if (delta.children) mark(delta.children, donorId, false);
+      for (const content of Object.values(node.slots ?? {})) mark(content, donorId, false);
+      egress.finished?.(node);
     }
   };
-  const omittedRoots = roots.filter((root) => !nodes.some((node) => node.id === root.id));
+  const omittedRoots = roots.nodes.filter((root) => !nodes.some((node) => node.id === root.id));
   if (omittedRoots.length)
     result.elided = omittedRoots.map((root) => ({
       id: root.id,
-      elided: { node: JSON.stringify(root).length },
+      elided: { node: jsonLength(root, lengths) },
     }));
-  mark(result.nodes);
+  if (roots.delivered !== false) mark(result.nodes, undefined, true);
   for (const entry of Object.values(components))
-    if (entry.children) mark(entry.children, entry.childrenFrom);
+    if (entry.children) mark(entry.children, entry.childrenFrom, false);
   return result;
+}
+
+function refuseCycle(): never {
+  throw new TypeError("Converting circular structure to JSON");
+}
+
+/** Whether two JSON values say the same thing, key order aside. */
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left).filter((key) => left[key] !== undefined);
+  if (keys.length !== Object.keys(right).filter((key) => right[key] !== undefined).length)
+    return false;
+  return keys.every((key) => sameJsonValue(left[key], right[key]));
+}
+
+/**
+ * `JSON.stringify(value).length`, the unit elision counts in. Nodes and child lists are counted
+ * by hand and remembered in `lengths`, so a subtree under several cuts is counted once; any other
+ * value is short enough to stringify natively.
+ */
+function jsonLength(value: unknown, lengths: WeakMap<object, number>): number {
+  const counting = new Set<object>();
+  // Undefined where JSON leaves the value out (undefined, a function, a symbol).
+  const lengthOf = (item: unknown): number | undefined => {
+    if (!item || typeof item !== "object") return JSON.stringify(item)?.length;
+    const known = lengths.get(item);
+    if (known !== undefined) return known;
+    const isList = Array.isArray(item);
+    if (!isList && !Array.isArray((item as { children?: unknown }).children))
+      return JSON.stringify(item).length;
+    if (counting.has(item)) refuseCycle();
+    counting.add(item);
+    let length = 2;
+    if (isList) {
+      for (const [i, entry] of item.entries()) length += (i ? 1 : 0) + (lengthOf(entry) ?? 4);
+    } else {
+      let first = true;
+      for (const [key, entry] of Object.entries(item)) {
+        const size = lengthOf(entry);
+        if (size === undefined) continue;
+        length += (first ? 0 : 1) + JSON.stringify(key).length + 1 + size;
+        first = false;
+      }
+    }
+    counting.delete(item);
+    lengths.set(item, length);
+    return length;
+  };
+  return lengthOf(value)!;
 }
 
 // ---------------------------------------------------------------------------
@@ -233,12 +398,14 @@ const SVG_COLLAPSE_AUTOLAYOUT_THRESHOLD = 10;
  * payload for decorative patterns built with auto-layout (e.g., grids of dots).
  *
  * @param node - Original Figma node
+ * @param placed - Its snapshot's children, which simplify moved into the read context
  * @param result - SimplifiedNode being built
  * @param children - Processed children
  * @returns Children to include (empty array if collapsed)
  */
 function collapseSvgContainers(
   node: NodeSnapshot,
+  placed: readonly NodeSnapshot[],
   result: SimplifiedNode,
   children: SimplifiedNode[],
 ): SimplifiedNode[] {
@@ -247,7 +414,7 @@ function collapseSvgContainers(
   // drop it; mid-walk every child still has a type, so the `?? ""` is a
   // type-level concession that never matches at runtime.
   if (!children.every((child) => SVG_ELIGIBLE_TYPES.has(child.type ?? ""))) return children;
-  if (hasImageFillOnSelfOrDirectChildren(node)) return children;
+  if (hasImageFillOnSelfOrDirectChildren(node, placed)) return children;
 
   if (hasAutoLayout(node) && children.length < SVG_COLLAPSE_AUTOLAYOUT_THRESHOLD) {
     return children;
@@ -264,14 +431,12 @@ function collapseSvgContainers(
  * if a deeper descendant has image fills, its parent won't collapse (stays FRAME),
  * and FRAME isn't SVG-eligible, so the chain breaks naturally at each level.
  */
-function hasImageFillOnSelfOrDirectChildren(node: NodeSnapshot): boolean {
-  if (node.fills?.some((fill) => fill.type === "IMAGE")) {
-    return true;
-  }
-  if (node.children) {
-    return node.children.some((child) => child.fills?.some((fill) => fill.type === "IMAGE"));
-  }
-  return false;
+function hasImageFillOnSelfOrDirectChildren(
+  node: NodeSnapshot,
+  placed: readonly NodeSnapshot[],
+): boolean {
+  if (node.fills?.some((fill) => fill.type === "IMAGE")) return true;
+  return placed.some((child) => child.fills?.some((fill) => fill.type === "IMAGE"));
 }
 
 /** Markers are metadata, including when an agent retypes one into an authored child list. */

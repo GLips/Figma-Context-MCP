@@ -1,5 +1,14 @@
 import { expect, test } from "vitest";
-import { simplify, project, projectReadNode, projectNames } from "../src/index.js";
+import {
+  simplify,
+  project,
+  projectReadNodeSteps,
+  finishStepsNow,
+  projectNames,
+} from "../src/index.js";
+import type { SimplifiedNode } from "../src/types.js";
+
+const projectReadNode = (node: SimplifiedNode) => finishStepsNow(projectReadNodeSteps(node));
 import type { NodeSnapshot } from "../src/snapshot.js";
 
 const path: NodeSnapshot = {
@@ -27,7 +36,7 @@ test("runtime retains SVG children, hidden nodes and producer detail; projection
   expect(wire.nodes[0].children).toBeUndefined();
   expect(wire.nodes[0].elided).toEqual({ children: JSON.stringify(full.nodes[0].children).length });
   expect(JSON.stringify(full)).toBe(before);
-  const leaf = projectReadNode(full.nodes[0].children![0], full);
+  const leaf = projectReadNode(full.nodes[0].children![0]);
   expect(leaf.type).toBe("IMAGE-SVG");
   expect(leaf.elided).toEqual({ d: JSON.stringify(path.vectorPaths![0].data).length });
   expect(projectNames(leaf).elided).toEqual(leaf.elided);
@@ -74,7 +83,7 @@ test("a depth cut counts everything below, hidden layers too, through where the 
   const held = full.nodes[0].children![0];
   expect(held.children).toBeUndefined();
   expect(held.elided).toEqual({ depth: { children: 3, descendants: 43 } });
-  expect(projectReadNode(held, full).elided).toEqual(held.elided);
+  expect(projectReadNode(held).elided).toEqual(held.elided);
   expect(project(full).nodes[0].children![0].elided).toEqual(held.elided);
 });
 
@@ -146,12 +155,15 @@ test("readOnlySource and child edges reconstruct the entire producer snapshot wi
     blendMode: "MULTIPLY",
     children: [path],
   };
+  const before = structuredClone(source);
   const full = await simplify([source]);
+  // The snapshot itself is the root's readOnlySource, shared rather than copied.
+  expect(full.nodes[0].readOnlySource).toBe(source);
   const restore = (node: (typeof full.nodes)[number]): NodeSnapshot => ({
     ...node.readOnlySource!,
     ...(node.children ? { children: node.children.map(restore) } : {}),
   });
-  expect(restore(full.nodes[0])).toEqual(source);
+  expect(restore(full.nodes[0])).toEqual(before);
 });
 
 test("solid paint stacks flatten only in project", async () => {

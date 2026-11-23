@@ -23,9 +23,12 @@ import type { SimplifiedLayout } from "./common.js";
  * Returns null when the parent isn't a grid, has no children, or when the
  * existing order already matches anchor order (no work to do).
  */
-export function computeGridChildOrder(parent: NodeSnapshot): number[] | null {
-  if (!hasGridLayout(parent) || !parent.children) return null;
-  const children = parent.children;
+export function computeGridChildOrder(
+  parent: NodeSnapshot,
+  // After simplify a snapshot's children live in its read context, so projection passes them.
+  children: readonly NodeSnapshot[] | undefined = parent.children,
+): number[] | null {
+  if (!hasGridLayout(parent) || !children) return null;
   if (children.length < 2) return null;
 
   const isAbsolute = (c: NodeSnapshot) => isLayout(c) && c.layoutPositioning === "ABSOLUTE";
