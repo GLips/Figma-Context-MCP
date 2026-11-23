@@ -5,7 +5,7 @@
 // LIVE PROBE for fig-191: reads of instances that nest instances write back. What the mock assumes
 // and this checks in live Figma: an override sets a nested instance's values and swaps it, exposed
 // or not; each such read, and a slot filled beside its own placeholder, pastes back unchanged with
-// every id kept; a read with its root id removed makes an instance with the same nested state and
+// every id kept; a read with its root id removed makes an instance with the same nested swap and
 // one placeholder; and a placeholder moved within its slot comes back under a new id (the mock's
 // _remintMovedPlaceholder). Re-run when instance.ts's nested planning, liveListPlacements
 // (bridge.ts) or the instance diff (core components.ts) changes.
@@ -61,14 +61,16 @@ const swapped = await flcm.append(holder, { type: "INSTANCE", componentId: card.
 check("(c) the swap and a text on the incoming layer land in one call", [(await read("I" + swapped.id + ";" + nested)).componentId, (await read("I" + swapped.id + ";" + nested + ";" + tag.children[0].id)).text], [tag.id, "Swapped"]);
 await pastesBack("(c)", swapped);
 
-const filled = await flcm.append(holder, { type: "INSTANCE", componentId: card.id });
+const filled = await flcm.append(holder, { type: "INSTANCE", componentId: card.id, overrides: { [nested]: { componentId: tag.id } } });
 const placeholder = (await read(filled)).children[2].children[0];
 await flcm.edit(filled, { slots: { Content: [placeholder, { type: "TEXT", text: "More" }] } });
 check("(d) the placeholder keeps its id beside new content", (await read(filled)).children[2].children.map((child) => child.id)[0], placeholder.id);
 await pastesBack("(d)", filled);
 
 const { id: _id, ...template } = await read(filled);
-const copy = await flcm.append(holder, { ...template, overrides: { ...template.overrides, [nested]: { componentId: tag.id } } });
+// An in-call read echoes the nested instance as a child too, so the template carries the swap both
+// ways; restating one of them differently would be refused as two answers.
+const copy = await flcm.append(holder, template);
 const copySlot = (await read(copy)).children[2].children;
 check("template: one placeholder of its own, then the moved content", copySlot.map((child) => [child.id.startsWith("I" + copy.id + ";"), child.text]), [[true, "Placeholder"], [false, "More"]]);
 check("template: the source keeps its placeholder", (await read(filled)).children[2].children.map((child) => child.id), [placeholder.id]);
