@@ -10,6 +10,7 @@ import { recordedRestSource } from "../src/adapters/rest/recorded-source.js";
 import type { NodeCounter, SimplifiedNode } from "@framelink/core";
 import { serializeResult } from "../src/utils/serialize.js";
 import { wrapForSerialization } from "../src/utils/serializable-design.js";
+import { figmaFileKey } from "../src/utils/figma-url.js";
 
 const argv = cli({
   name: "benchmark-simplify",
@@ -108,7 +109,7 @@ async function main() {
   // resolve from it, library ones fall back to a donor as they would on a 403.
   const { design: result } = await readRestDesign(
     recordedRestSource(apiResponse),
-    { fileKey: "benchmark" },
+    { fileKey: figmaFileKey("benchmark") },
     { nodeCounter },
   );
   const simplifyMs = performance.now() - simplifyStart;

@@ -245,7 +245,7 @@ const SIZE_FIELDS = fieldsFor(WORD_GROUPS.size)({
   // without moving, or ("none", edit only) returns the node to the flow.
   left: prop(
     z.union([z.number(), z.string()]),
-    'Naming `left` or `top` takes the node out of an auto-layout flow, like position: absolute. On a render root it is the page position; without it every root stacks at the origin.',
+    'Naming `left` or `top` takes the node out of an auto-layout flow, like position: absolute. On a page root it is the page position, kept even over other content; with neither `left` nor `top`, the root lands clear of what is already on the page.',
     'number | "Npx" | "N%"',
   ),
   top: prop(z.union([z.number(), z.string()]), "As `left`.", 'number | "Npx" | "N%"'),
@@ -370,10 +370,9 @@ const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
 
 // text is content; fill is paint. boldWeight controls markdown emphasis, not base text style.
 const TEXT_FIELDS = fieldsFor(WORD_GROUPS.text)({
-  ["fontSize" satisfies keyof typeof INPUT_ALIASES]: inputAlias(z.number()),
   text: prop(
     z.custom<string | TextRunInput[]>(),
-    "A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content.",
+    "A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content. flcm loads every font it writes.",
     "string | run[]",
   ),
   textStyle: prop(
@@ -492,19 +491,26 @@ const INSTANCE_FIELDS = fieldsFor(WORD_GROUPS.instance)({
   exposed: prop(z.boolean(), "Expose this nested instance's existing controls in the enclosing instance panel. Writable only inside a component definition; false clears it."),
   componentProperties: prop(
     z.custom<Record<string, ComponentPropertyInput>>(),
-    "Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content is `children` under `overrides`.",
+    "Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content goes under `slots`.",
     "{ [name]: string | boolean | component target }",
   ),
   overrides: prop(
     z.custom<Record<string, OverrideDeltaInput>>(),
-    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a SLOT's path the delta also takes `children`.",
+    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a nested instance's SLOT path the delta also takes `children`.",
     "{ [path]: delta }",
+  ),
+  slots: prop(
+    // Typed node[] on NodeSpec's INSTANCE branch: a NodeSpec here would make NodeSpec its own input.
+    z.custom<Record<string, unknown[]>>(),
+    "Slot content by the slot's property name, as `get` reports it: the same name fills that slot in whichever variant the instance shows. Plain child specs: ids move and edit, omitted ids create, unmentioned content remains.",
+    "{ [slot name]: node[] }",
   ),
 });
 
 // The fill word — the one word that exists ONLY inside an `overrides` entry, and only at a SLOT's
-// path. Read words are write words: `get` republishes a filled slot's content as `children` under
-// the slot's path, and that is exactly the spelling that fills one. Not an edit word on any node
+// path. Read words are write words: `get` republishes a filled NESTED instance's slot content as
+// `children` under that slot's path (its own slots go under `slots`, by name), and that is exactly
+// the spelling that fills one. Not an edit word on any node
 // type (edit-plan's per-type gate never sees it): a SLOT's content is stated whole from the
 // instance, or grown with the structural verbs, and the definition's bound frame grows with `append`.
 const SLOT_CONTENT_FIELDS = fieldsFor(WORD_GROUPS.slotContent)({
@@ -592,7 +598,6 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   layout: FRAME_FIELDS.layout,
   text: TEXT_FIELDS.text,
   textStyle: TEXT_FIELDS.textStyle,
-  fontSize: TEXT_FIELDS.fontSize,
   boldWeight: TEXT_FIELDS.boldWeight,
   // The INSTANCE words. Reused from the compiler's group (not restated), because editing an
   // instance is the same vocabulary `get` reports on it and `INSTANCE` creates it with —
@@ -601,6 +606,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   exposed: INSTANCE_FIELDS.exposed,
   componentProperties: INSTANCE_FIELDS.componentProperties,
   overrides: INSTANCE_FIELDS.overrides,
+  slots: INSTANCE_FIELDS.slots,
   ...SWAP_FIELDS,
   // The COMPONENT words. The binding word is the compiler's own statement — which property drives
   // which of this node's fields — restated here rather than reused, because edit alone can UNBIND
@@ -615,7 +621,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
 });
 const EditSchema = z.object(EDIT_FIELDS);
 export type EditDelta = z.infer<typeof EditSchema>;
-type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
+type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "slots" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
 
 // One entry of an flcm.editMany batch — the plain-data node shape the whole surface uses: `id` is
 // live identity (exactly as in a render spec), and every other key is an flcm.edit delta word. A key
@@ -769,7 +775,7 @@ export type NodeSpec =
   | NewNode<"LINE", LineProps>
   | NewNode<"VECTOR", PathProps & { svg?: undefined }>
   | NewNode<"VECTOR", SvgProps & { svg: string }>
-  | NewNode<"INSTANCE", InstanceProps & { componentId: Target }>
+  | NewNode<"INSTANCE", InstanceProps & { componentId: Target; slots?: Record<string, NodeSpec[]> }>
   | ({ id: string; type?: string; children?: NodeSpec[] } & EditDelta)
   | (Omit<ReadNode, "children"> & { children?: NodeSpec[] });
 // What a placement verb returns: the spec copied, with an id on every node — itself a spec, so it
@@ -864,7 +870,7 @@ interface VerbDoc {
   args: string;
   category: VerbCategory;
   // The ≤2KB quick-start spelling, when the full signature doesn't fit its budget — written in the
-  // same `flcm.`-prefixed form as `signature`, since the renderer strips the prefix from both.
+  // same `await flcm.` form as `signature`, since the renderer strips both words from either.
   // `null` means "folded into the PREVIOUS entry's combined spelling": verbs that differ only in
   // where they place (append/prepend, insertBefore/insertAfter) print as one line. The verb TABLE
   // is unaffected — it always renders the full `signature`.
@@ -872,15 +878,15 @@ interface VerbDoc {
 }
 
 export const VERBS: VerbDoc[] = [
-  {"category": "render", "signature": "await flcm.render(spec)", "builds": "the spec copied with ids on every node", "args": "Place on the current page. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call."},
+  {"category": "render", "signature": "await flcm.render(spec)", "builds": "the spec copied with ids on every node", "args": "Place on the current page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call."},
   {"category": "structure", "signature": "await flcm.append(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the last child. Unmentioned live children remain."},
   {"category": "structure", "signature": "await flcm.prepend(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the first child."},
   {"category": "structure", "signature": "await flcm.insertBefore(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately before the sibling."},
   {"category": "structure", "signature": "await flcm.insertAfter(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately after the sibling."},
   {"category": "structure", "signature": "await flcm.replace(target, spec)", "builds": "the spec copied with ids on every node", "args": "Place in the target position, then remove the target. New roots inherit omitted placement and size; explicit props win."},
-  {"category": "structure", "signature": "await flcm.remove(target)", "builds": "{ removedId, from? }", "args": "Delete the node and subtree. from is the former parent handle, absent for pages."},
-  {"category": "structure", "signature": "await flcm.clone(target, props?, parent?)", "builds": "the copy's handle", "args": "Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent."},
-  {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page. The returned root id is the component id. options declares name, description and propertyDefinitions."},
+  {"category": "structure", "signature": "await flcm.remove(target)", "builds": "{ removedId, from? } or { absentId }", "args": "Delete the node and subtree. from is the former parent handle, absent for pages. An id or handle naming no live node changes nothing and returns { absentId }, so `for (const id of ids) await flcm.remove(id)` needs no try/catch. A key that matches nothing still throws."},
+  {"category": "structure", "signature": "await flcm.clone(target, props?, parent?)", "builds": "the copy's handle", "args": "Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover."},
+  {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions."},
   {"category": "component", "signature": "await flcm.variants(entries, options)", "builds": "a COMPONENT_SET handle", "args": "Each entry is { component: target, variant: { axis: value } }. options names the set."},
   {"category": "component", "signature": "await flcm.detach(target)", "builds": "a FRAME handle", "args": "Detach an instance. Root and descendant ids change."},
   {"category": "edit", "signature": "await flcm.edit(target, changes)", "builds": "an updated handle", "args": "Apply only the named props. Structure changes use placement verbs."},

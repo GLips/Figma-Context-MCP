@@ -24,6 +24,7 @@ import { SESSION_HANDLE_PATTERN, type DocumentReport } from "@framelink/plugin/p
 import { answerLinkSetup } from "./fixtures/plugin-link-peer.js";
 import { TEST_DOCUMENT, TEST_SESSION_REQUEST } from "./fixtures/write-access.js";
 import { mintExecutionId } from "~/commercial/execution-id.js";
+import { FAILED_RUN_KEPT_CHANGES } from "~/commercial/plugin-bridge/execution.js";
 
 // Exercise production startup/handshake/images/execution on an ephemeral test port.
 // Figma only scans its fixed production block, so these tests cannot drive a live document.
@@ -260,9 +261,21 @@ describe("saved-script CLI using production plugin services", () => {
       file: FIGMA_FILE,
       session: expect.stringMatching(SESSION_HANDLE_PATTERN),
       console: ["before throw"],
-      errors: "boom",
+      // The run changed the file before it threw, so its error says those changes stay.
+      errors: `boom\n${FAILED_RUN_KEPT_CHANGES}`,
     });
     expect(await readFile(screenshot, "utf8")).toBe("png");
+  });
+
+  it("says nothing of kept changes when the plugin saw the failed run change nothing", async () => {
+    const finished = run();
+    const { closed } = await plugin((frame, socket) => {
+      if (frame.type === "EXECUTE_CODE")
+        reply(socket, frame, { console: [], errors: "boom", documentChanged: false });
+    });
+    expect(await finished).toBe(1);
+    await closed;
+    expect(JSON.parse(stdout).errors).toBe("boom");
   });
 
   it("rejects a malformed execution reply without saving a success artifact or replaying", async () => {

@@ -13,36 +13,25 @@
 // before and after a fix.
 //
 // Runbook:
-//   1. pnpm build:plugin, and import plugin/manifest.json from this checkout if the plugin is stale.
+//   1. pnpm build:plugin in this checkout, then close and reopen the plugin if it is stale.
 //   2. Open the plugin in a file with a page the bench may fill (BENCH_PAGE).
 //   3. FIGMA_DOCUMENT=<document id> pnpm bench:live [scenario…] — Allow this project once in the plugin.
+// The fixture stays between runs on purpose; what each scenario makes is swept before the next.
 // Env: BENCH_PAGE (page name, required), BENCH_INSTANCES (fixture size, default 200).
 // `pnpm bench:live fixture-reset` deletes the fixture; the next run rebuilds it at the new size.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { PluginBridge } from "../src/commercial/plugin-bridge/bridge.ts";
-import { RequestTrace } from "../src/commercial/plugin-bridge/request-trace.ts";
-import { WS_PORT_BLOCK } from "../plugin/src/protocol.ts";
-import { executeOnProbeTarget, targetForProbe } from "./probe-link.mjs";
-import { buildSandboxPreamble } from "../plugin/src/preamble/index.mjs";
-import { mintSessionHandle } from "../src/commercial/plugin-bridge/session-handle.ts";
+import { RequestTrace, type TraceEvent } from "../../src/commercial/plugin-bridge/request-trace.js";
+import { mintSessionHandle } from "../../src/commercial/plugin-bridge/session-handle.js";
+import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 
-const PREAMBLE = await buildSandboxPreamble();
 const PAGE = process.env.BENCH_PAGE;
 const INSTANCES = Number(process.env.BENCH_INSTANCES ?? 200);
 // Raw createInstance is cheap; batches keep each call's timing readable.
 const INSTANCES_PER_CALL = 40;
 const FIXTURE_SECTION = "bench-fixture";
 
-if (!PAGE) {
-  console.error("Set BENCH_PAGE to the name of a page the bench may fill.");
-  process.exit(1);
-}
-
-const t0 = Date.now();
-const log = (msg) => console.log(`[bench +${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
-
-// Prepended to every run: switch to the bench page, and `step` times one awaited operation. A run
+// Prepended to every run (after `nodePrefix`, which run() sets): switch to the bench page, and `step` times one awaited operation. A run
 // that throws still reports the steps it finished, which is what locates a slow or stuck verb.
 const PRELUDE = `
 const __steps = [];
@@ -55,7 +44,7 @@ if (!__page) throw new Error("no page named " + ${JSON.stringify(JSON.stringify(
 await figma.setCurrentPageAsync(__page);
 `;
 
-function benchCode(body) {
+function benchCode(body: string) {
   return `${PRELUDE}
 try {
   const value = await (async () => { ${body}\n })();
@@ -108,7 +97,15 @@ if (!toggle || !heavy) {
 }
 `;
 
-const FIXTURE_FILL = (target) =>
+interface BenchFixture {
+  instances: number;
+  heavyId: string;
+  toggleId: string;
+  sampleInstanceId: string | null;
+  deepRowId: string | null;
+}
+
+const FIXTURE_FILL = (target: number) =>
   benchCode(`
 ${FIXTURE_DEFINITIONS}
 const have = section.children.filter((n) => n.type === "INSTANCE").length;
@@ -130,35 +127,28 @@ return {
 };`);
 
 // The shape of the build that wedged: components holding nested variant instances, then sets.
-function buildScenario(fx) {
+function buildScenario(fx: BenchFixture) {
   return `
-const made = [];
-try {
-  for (let s = 0; s < 3; s++) {
-    const members = [];
-    for (const kind of ["A", "B"]) {
-      const c = await step("component " + s + kind, () => flcm.component({
-        type: "FRAME", name: "Kind=" + kind, left: 60000 + s * 400, top: 0,
-        layout: { mode: "row", gap: 8, padding: 8 },
-        children: [
-          { type: "TEXT", text: "Set " + s + " " + kind },
-          { type: "INSTANCE", componentId: ${JSON.stringify(fx.toggleId)}, componentProperties: { State: "Off" } },
-          { type: "INSTANCE", componentId: ${JSON.stringify(fx.heavyId)}, rotation: 45 },
-        ],
-      }));
-      made.push(c.id);
-      members.push({ component: c.id, variant: { Kind: kind } });
-    }
-    const set = await step("variants " + s, () => flcm.variants(members, { name: "bench-set-" + s }));
-    made.push(set.id);
+for (let s = 0; s < 3; s++) {
+  const members = [];
+  for (const kind of ["A", "B"]) {
+    const c = await step("component " + s + kind, () => flcm.component({
+      type: "FRAME", name: nodePrefix + "Kind=" + kind, left: 60000 + s * 400, top: 0,
+      layout: { mode: "row", gap: 8, padding: 8 },
+      children: [
+        { type: "TEXT", text: "Set " + s + " " + kind },
+        { type: "INSTANCE", componentId: ${JSON.stringify(fx.toggleId)}, componentProperties: { State: "Off" } },
+        { type: "INSTANCE", componentId: ${JSON.stringify(fx.heavyId)}, rotation: 45 },
+      ],
+    }));
+    members.push({ component: c.id, variant: { Kind: kind } });
   }
-} finally {
-  for (const id of made.reverse()) (await figma.getNodeByIdAsync(id))?.remove();
+  await step("variants " + s, () => flcm.variants(members, { name: nodePrefix + "set " + s }));
 }`;
 }
 
 // Scenarios: each body runs in one call and times its verbs with `step`. `fx` is the fixture's ids.
-const SCENARIOS = {
+const SCENARIOS: Record<string, (fx: BenchFixture) => string> = {
   // Target lookups by id and by key: neither may cost a walk of the page.
   lookup: (fx) => `
 const id = ${JSON.stringify(fx.sampleInstanceId)};
@@ -169,24 +159,19 @@ for (let i = 0; i < 5; i++) await step("measure(missing key)", () => flcm.measur
 
   // One component per variation, adding one ingredient at a time, to find what a component costs.
   "component-parts": (fx) => `
-const made = [];
 const variations = {
   "frame + text": [{ type: "TEXT", text: "Label" }],
   "+ small instance": [{ type: "TEXT", text: "Label" }, { type: "INSTANCE", componentId: ${JSON.stringify(fx.toggleId)} }],
   "+ heavy instance": [{ type: "TEXT", text: "Label" }, { type: "INSTANCE", componentId: ${JSON.stringify(fx.heavyId)} }],
   "+ heavy rotated": [{ type: "TEXT", text: "Label" }, { type: "INSTANCE", componentId: ${JSON.stringify(fx.heavyId)}, rotation: 45 }],
 };
-try {
-  let n = 0;
-  for (const [label, children] of Object.entries(variations)) {
-    for (let i = 0; i < 3; i++) {
-      const spec = { type: "FRAME", left: 70000 + n++ * 400, top: 0, layout: { mode: "row", gap: 8 }, children };
-      made.push((await step("render " + label, () => flcm.render(spec))).id);
-      made.push((await step("component " + label, () => flcm.component({ ...spec, left: 70000 + n++ * 400 }))).id);
-    }
+let n = 0;
+for (const [label, children] of Object.entries(variations)) {
+  for (let i = 0; i < 3; i++) {
+    const spec = { type: "FRAME", name: nodePrefix + label, left: 70000 + n++ * 400, top: 0, layout: { mode: "row", gap: 8 }, children };
+    await step("render " + label, () => flcm.render(spec));
+    await step("component " + label, () => flcm.component({ ...spec, left: 70000 + n++ * 400 }));
   }
-} finally {
-  for (const id of made.reverse()) (await figma.getNodeByIdAsync(id))?.remove();
 }`,
 
   // Edits deep inside the fixture section: the post-write layout checks climb to the section.
@@ -196,23 +181,15 @@ for (let i = 0; i < 3; i++) await step("edit deep row", () => flcm.edit(id, { op
 
   // One text render after another: each loads its font, so this counts how many loads succeed.
   "font-loads": () => `
-const made = [];
-try {
-  for (let i = 0; i < 20; i++)
-    made.push((await step("render text " + i, () => flcm.render({ type: "TEXT", text: "t" + i, left: 80000 + i * 100, top: 0 }))).id);
-} finally {
-  for (const id of made.reverse()) (await figma.getNodeByIdAsync(id))?.remove();
-}`,
+for (let i = 0; i < 20; i++)
+  await step("render text " + i, () => flcm.render({ type: "TEXT", name: nodePrefix + "text " + i, text: "t" + i, left: 80000 + i * 100, top: 0 }));`,
 
   // Text edits load the node's font without listing the available fonts: tells a load apart from a list.
   "font-edits": () => `
 const text = figma.createText();
+text.name = nodePrefix + "edited text";
 text.x = 80000; text.y = 400;
-try {
-  for (let i = 0; i < 20; i++) await step("edit text " + i, () => flcm.edit(text.id, { text: "e" + i }));
-} finally {
-  text.remove();
-}`,
+for (let i = 0; i < 20; i++) await step("edit text " + i, () => flcm.edit(text.id, { text: "e" + i }));`,
 
   find: () => `
 await step("find name=bench-row", () => flcm.find({ name: "bench-row" }));
@@ -226,116 +203,123 @@ const section = figma.currentPage.children.find((n) => n.type === "SECTION" && n
 section?.remove();
 return { removed: !!section };`);
 
-function printSteps(name, wallMs, result) {
+interface BenchResult {
+  steps: [string, number][];
+  value?: unknown;
+  error?: string;
+  /** The plugin's statuses for the run: where it was, every heartbeat, even if it never replied. */
+  trace: TraceEvent[];
+}
+
+function printSteps(name: string, wallMs: number, result: BenchResult) {
   console.log(`\n── ${name}: ${wallMs}ms wall`);
-  for (const [label, ms] of result?.steps ?? [])
-    console.log(`   ${String(ms).padStart(7)}ms  ${label}`);
-  // The plugin's live step reports, so a run that hangs still shows the step it stopped at.
-  for (const e of result?.trace ?? [])
+  for (const [label, ms] of result.steps) console.log(`   ${String(ms).padStart(7)}ms  ${label}`);
+  printTrace(result.trace);
+  if (result.error) console.log(`   ERROR: ${result.error}`);
+}
+
+function printTrace(trace: readonly TraceEvent[]) {
+  for (const e of trace)
     console.log(
-      `   ${String(e.hostElapsedMs).padStart(7)}ms  · ${e.hostStage}${e.operation ? " " + e.operation : ""}`,
+      `   ${String(e.elapsedMs).padStart(7)}ms  · ${e.phase}` +
+        (e.operation ? ` ${e.operation}` : "") +
+        (e.callsSettled !== undefined ? ` (${e.callsSettled} call(s) settled)` : "") +
+        (e.ahead !== undefined ? ` (${e.ahead} run(s) ahead)` : ""),
     );
-  if (result?.error) console.log(`   ERROR: ${result.error}`);
 }
 
-// One session for the whole bench, so the plugin's activity feed reads as one agent's work.
-const SESSION_HANDLE = mintSessionHandle();
-let sessionCreated = false;
-
-async function run(target, code) {
-  const started = Date.now();
-  try {
-    const session = { handle: SESSION_HANDLE, create: !sessionCreated };
-    traced.length = 0;
-    const reply = await executeOnProbeTarget(bridge, target, {
-      code,
-      preamble: PREAMBLE,
-      session,
-    });
-    sessionCreated = true;
-    const wallMs = Date.now() - started;
-    const trace = runTrace();
-    if (reply.errors) return { wallMs, result: { steps: [], error: reply.errors, trace } };
-    return { wallMs, result: { ...reply.result, trace } };
-  } catch (error) {
-    return {
-      wallMs: Date.now() - started,
-      result: {
-        steps: [],
-        error: error instanceof Error ? error.message : String(error),
-        trace: runTrace(),
-      },
-    };
-  }
-}
-
-// Runs are sequential, so every host step reported since a run was submitted is that run's. The
-// trace logs only a run's first events, so the steps it kept last — where a stuck run stopped —
+// Runs are sequential, so every status reported since a run was submitted is that run's. The
+// trace emits only a run's first events, so the statuses it kept last — where a stuck run stopped —
 // are appended from its snapshot.
-const traced = [];
+const traced: TraceEvent[] = [];
 const requestTrace = new RequestTrace((event) => {
-  if (event.stage === "host") traced.push(event);
+  if (event.stage === "status") traced.push(event);
 });
-const bridge = new PluginBridge({ capabilities: new Map(), trace: requestTrace });
-function runTrace() {
+function runTrace(): TraceEvent[] {
   const head = [...traced];
   const last = head.at(-1);
   if (!last) return head;
   const tail = requestTrace
     .snapshot(last.requestId)
-    .filter((event) => event.stage === "host" && event.hostElapsedMs > last.hostElapsedMs);
+    .filter((event) => event.stage === "status" && event.elapsedMs > last.elapsedMs);
   return [...head, ...tail];
 }
-let started = false;
-async function main() {
-  if (started) return; // a reconnect must not start a second bench
-  started = true;
-  const requested = process.argv.slice(2);
-  const target = await targetForProbe(bridge, log);
-  log(`session ${SESSION_HANDLE}`);
 
-  if (requested.includes("fixture-reset")) {
-    const { result } = await run(target, FIXTURE_RESET);
-    log(
-      result?.error
-        ? `reset failed: ${result.error}`
-        : `fixture removed: ${result?.value?.removed}`,
-    );
-    process.exit(0);
+async function runBench(probe: LiveProbe, page: string): Promise<string> {
+  // One session for the whole bench, so the plugin's activity feed reads as one agent's work.
+  const handle = mintSessionHandle();
+  let sessionCreated = false;
+  const nodePrefix = JSON.stringify(probe.nodeName(""));
+
+  // A sandbox error is the scenario's result; a run that was refused or lost ends the bench, after
+  // its statuses are printed.
+  async function run(code: string): Promise<{ wallMs: number; result: BenchResult }> {
+    traced.length = 0;
+    const started = Date.now();
+    let reply;
+    try {
+      reply = await probe.execute(`const nodePrefix = ${nodePrefix};\n${code}`, {
+        session: { handle, create: !sessionCreated },
+      });
+    } catch (error) {
+      printTrace(runTrace());
+      throw error;
+    }
+    sessionCreated = true;
+    const wallMs = Date.now() - started;
+    const trace = runTrace();
+    if (reply.errors) return { wallMs, result: { steps: [], error: reply.errors, trace } };
+    return { wallMs, result: { ...(reply.result as Omit<BenchResult, "trace">), trace } };
   }
 
-  let fixture;
+  probe.log(`session ${handle}`);
+  const requested = process.argv.slice(2);
+  if (requested.includes("fixture-reset")) {
+    const { result } = await run(FIXTURE_RESET);
+    if (result.error) probe.fail(`reset failed: ${result.error}`);
+    return `fixture removed: ${(result.value as { removed: boolean }).removed}`;
+  }
+
+  let fixture: BenchFixture;
   for (;;) {
-    const { wallMs, result } = await run(target, FIXTURE_FILL(INSTANCES));
-    if (result?.error) throw new Error(`fixture build failed: ${result.error}`);
-    fixture = result.value;
-    log(`fixture: ${fixture.instances}/${INSTANCES} instances (${wallMs}ms)`);
+    const { wallMs, result } = await run(FIXTURE_FILL(INSTANCES));
+    if (result.error) probe.fail(`fixture build failed: ${result.error}`);
+    fixture = result.value as BenchFixture;
+    probe.log(`fixture: ${fixture.instances}/${INSTANCES} instances (${wallMs}ms)`);
     if (fixture.instances >= INSTANCES) break;
   }
 
   const names = requested.length ? requested : Object.keys(SCENARIOS);
-  const report = { at: new Date().toISOString(), page: PAGE, instances: INSTANCES, scenarios: {} };
+  const report = {
+    at: new Date().toISOString(),
+    page,
+    instances: INSTANCES,
+    scenarios: {} as Record<string, unknown>,
+  };
   for (const name of names) {
     const scenario = SCENARIOS[name];
     if (!scenario)
-      throw new Error(`no scenario "${name}" — choose from ${Object.keys(SCENARIOS).join(", ")}`);
-    const { wallMs, result } = await run(target, benchCode(scenario(fixture)));
+      probe.fail(`no scenario "${name}" — choose from ${Object.keys(SCENARIOS).join(", ")}`);
+    const { wallMs, result } = await run(benchCode(scenario(fixture)));
     printSteps(name, wallMs, result);
     report.scenarios[name] = { wallMs, ...result };
+    // Before the next scenario is timed, so each one runs on the fixture alone.
+    await probe.sweep();
   }
   mkdirSync("logs", { recursive: true });
   const path = `logs/bench-live-${report.at.replace(/[:.]/g, "-")}.json`;
   writeFileSync(path, JSON.stringify(report, null, 2));
-  log(`saved ${path}`);
-  process.exit(0);
+  return `bench saved to ${path}`;
 }
 
-console.log("Framelink live bench. Waiting for the Figma plugin to connect…");
-bridge.start(
-  WS_PORT_BLOCK,
-  () =>
-    void main().catch((error) => {
-      console.error(`\n❌ ${error instanceof Error ? error.message : String(error)}`);
-      process.exit(1);
-    }),
-);
+if (PAGE) {
+  void defineLiveProbe({
+    name: "bench",
+    banner: "Framelink live bench.",
+    bridge: () => ({ capabilities: new Map(), trace: requestTrace }),
+    run: (probe) => runBench(probe, PAGE),
+  });
+} else {
+  console.error("Set BENCH_PAGE to the name of a page the bench may fill.");
+  process.exitCode = 1;
+}

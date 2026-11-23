@@ -19,24 +19,15 @@ test("aliases normalize compilers and edits without changing canonical output", 
     type: "FRAME",
     clipsContent: true,
     clip: true,
-    children: [{ type: "TEXT", text: "Copy", fontSize: 24, textStyle: { fontSize: 24 } }],
   });
   const node = await figma.getNodeByIdAsync(built.id);
   assert.equal(node.clipsContent, true);
-  assert.equal(node.children[0].fontSize, 24);
   await edit(node.id, { clipsContent: false });
-  await edit(node.children[0].id, { fontSize: 32 });
   assert.equal(node.clipsContent, false);
-  assert.equal(node.children[0].fontSize, 32);
   await assert.rejects(
     render({ type: "FRAME", clip: false, clipsContent: true }),
     /clip: clipsContent and clip give different values/,
   );
-  await assert.rejects(
-    render({ type: "TEXT", text: "x", fontSize: 12, textStyle: { fontSize: 13 } }),
-    /textStyle\.fontSize: fontSize and textStyle\.fontSize give different values/,
-  );
-  await assert.rejects(edit(node.id, { fontSize: 12 }), /a FRAME doesn't take the prop "fontSize"; drop it\. Every prop a FRAME takes is in the "props" section/);
 });
 
 test("native grid aliases compose across scopes and normalize through every write verb", async () => {
@@ -125,8 +116,8 @@ test("baseline authors and edits rows and rejects columns before writes", async 
     type: "FRAME",
     layout: { mode: "row", alignItems: "baseline" },
     children: [
-      { type: "TEXT", text: "small", fontSize: 12 },
-      { type: "TEXT", text: "large", fontSize: 24 },
+      { type: "TEXT", text: "small", textStyle: { fontSize: 12 } },
+      { type: "TEXT", text: "large", textStyle: { fontSize: 24 } },
       { type: "RECTANGLE", width: 10, height: 10 },
     ],
   });

@@ -447,6 +447,9 @@ export interface WriteProps {
   component?: Target;
   componentProperties?: Record<string, ComponentPropertyInput>;
   overrides?: Record<string, OverrideDeltaInput>;
+  // Slot content by the slot's property name, compiled at construction; which path each name
+  // reaches is the resolved variant's fact, so the gate folds them into `overrides` (instance.ts).
+  slots?: Record<string, WriteChild[]>;
   // The BINDING half of the component words, kept raw for the same reason: which property a name
   // reaches is decided by the flcm.component call that declares them, not by the compiler. The
   // compiler judges the bag's SHAPE and which fields ITS node type can bind; the verb's prepare
@@ -536,6 +539,7 @@ export interface InstanceEditWords {
   componentId?: Target;
   componentProperties?: Record<string, ComponentPropertyInput>;
   overrides?: Record<string, OverrideDeltaInput>;
+  slots?: Record<string, WriteChild[]>;
 }
 
 /** A node this call builds: its compiled words. */
@@ -646,7 +650,8 @@ export interface GetResult { node: ReadNode; components?: Record<string, Simplif
 
 // `remove` can't hand back a handle for a node that no longer exists, so it names the id it
 // deleted — enough for the agent to scrub any handle it was still holding.
-export interface RemoveResult { removedId: string; from?: Handle }
+// absentId: the id or handle named no live node, so nothing was removed (the node was already gone).
+export type RemoveResult = { removedId: string; from?: Handle } | { absentId: string };
 
 // A page, named the two ways anything addresses one. NOT a Handle: a page is not a SceneNode, has no
 // geometry, and can't be a `target` — every verb acts on the CURRENT page, which is what the page

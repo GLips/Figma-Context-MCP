@@ -23,6 +23,7 @@ import { NESTED_WORDS } from "./vocabulary.js";
 import { solid, linearGradient, radialGradient } from "./paint.js";
 import { shadow, layerBlurFromCssPx, backgroundBlurFromCssPx } from "./effects.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
+import { parseCssPxLength } from "@framelink/core";
 
 // FillInput / WriteGradientFill / WriteCssEffects moved to ir.ts (the figma-free type hub) so the schema
 // module can source them without importing this module's parsers. parseFill/parseCssEffects below still
@@ -276,13 +277,17 @@ function cssFn(s: string): { name: string; args: string[] } {
   return { name: s.slice(0, open).trim().toLowerCase(), args };
 }
 
+// A unitless zero alone: parseCssPxLength also takes "0px", which this gradient subset does not.
+const isUnitlessZero = (token: string) => /^-?0(\.0+)?$/.test(token);
+
 const SIDE_ANGLE: Record<string, number> = { top: 0, right: 90, bottom: 180, left: 270 };
 
 function parseLinearGradient(args: string[], raw: string): WritePaint {
   const head = args[0] || "";
   let angle = 180; // CSS default = "to bottom"
   let stops = args;
-  if (/^[-\d.]+deg$/i.test(head)) { angle = parseFloat(head); stops = args.slice(1); }
+  // A unitless zero angle is a CSS legacy case browsers still honour in linear-gradient: 0deg.
+  if (/^[-\d.]+deg$/i.test(head) || isUnitlessZero(head)) { angle = parseFloat(head); stops = args.slice(1); }
   else if (/^to\s+/i.test(head)) { angle = sideAngle(head, raw); stops = args.slice(1); }
   else if (/(grad|rad|turn)$/i.test(head)) throw badGradient(raw, "only deg angles are supported (got '" + head + "')");
   return linearGradient(angle, parseStops(stops, raw));
@@ -314,16 +319,19 @@ function sideAngle(token: string, raw: string): number {
   return SIDE_ANGLE[side];
 }
 
-// `<color> [<pos>%]` stops. Position is the trailing `N%` token (the color may contain spaces, e.g.
-// `rgba(0, 0, 0, 0.5)`). Missing positions get an even spread. Stop alpha rides on the stop color.
+// `<color> [<pos>]` stops. Position is the trailing whitespace-separated `N%` token, or a unitless
+// `0`, since a stop position is a <length-percentage> and CSS spells 0% that way too. The color may
+// itself contain spaces, e.g. `rgba(0, 0, 0, 0.5)`. Missing positions get an even spread. Stop alpha
+// rides on the stop color.
 function parseStops(stops: string[], raw: string): GradientStop[] {
   if (!stops.length) throw badGradient(raw, "needs at least one color stop");
   const n = stops.length;
   return stops.map((part, i) => {
-    const m = part.match(/\s+([\d.]+)%$/);
-    const color = m ? part.slice(0, part.length - m[0].length).trim() : part;
-    const position = m ? parseFloat(m[1]) / 100 : evenSpread(i, n);
-    return { position, color: parseColor(color) };
+    const m = part.match(/\s+(\S+)$/);
+    const percentPos = m && /^([\d.]+)%$/.exec(m[1]);
+    const position = percentPos ? parseFloat(percentPos[1]) / 100 : m && isUnitlessZero(m[1]) ? 0 : undefined;
+    const color = position !== undefined ? part.slice(0, part.length - m![0].length).trim() : part;
+    return { position: position ?? evenSpread(i, n), color: parseColor(color) };
   });
 }
 
@@ -366,10 +374,12 @@ function parseShadow(s: string): WriteEffect {
   const inner = tokens[0] === "inset";
   if (inner) tokens.shift();
   const lengths: number[] = [];
-  // `0` is the one unitless length CSS allows, and it's how every author spells a shadow with no
-  // x-offset ("0 2px 6px …"). Any OTHER bare number stays a non-length, so it falls through to the
-  // color and fails there by name rather than being read as px.
-  while (tokens.length && /^-?\d+(\.\d+)?px$|^-?0(\.0+)?$/.test(tokens[0])) lengths.push(parseFloat(tokens.shift()!));
+  // A unitless non-zero number is not a length, so it falls through to the color and fails there by
+  // name rather than being read as px.
+  for (let px = parseCssPxLength(tokens[0] ?? ""); px !== undefined; px = parseCssPxLength(tokens[0] ?? "")) {
+    lengths.push(px);
+    tokens.shift();
+  }
   if (lengths.length < 2) throw badEffect(s, "box-shadow needs at least <x>px <y>px");
   // No color token -> CSS `currentColor`, which we can't resolve here. Reject rather than silently
   // substitute a translucent black (a silent-wrong divergence per ADR-0003) — name the fix in the error.
@@ -391,9 +401,9 @@ function parseBlurs(css: string, build: (cssPx: number) => WriteEffect): WriteEf
   const fns = splitTopLevel(css.trim(), " ").map((t) => t.trim()).filter((t) => t.length);
   if (!fns.length) throw badEffect(css, "expected blur(Npx)");
   return fns.map((fn) => {
-    const m = fn.match(/^blur\(\s*([\d.]+)px\s*\)$/i);
-    if (!m) throw badEffect(css, "only blur(Npx) is supported (got '" + fn + "')");
-    return build(parseFloat(m[1]));
+    const radius = parseCssPxLength(/^blur\((.*)\)$/i.exec(fn)?.[1].trim() ?? "");
+    if (radius === undefined || radius < 0) throw badEffect(css, "only blur(Npx) is supported (got '" + fn + "')");
+    return build(radius);
   });
 }
 
@@ -403,14 +413,12 @@ function badEffect(s: string, why: string): FlcmError {
 
 // ---- Scalar metric coercions (author may pass a number or a CSS string) ----
 
-// A px-or-number leaf -> number. Accepts ONLY a number or a strict "Npx" — NOT parseFloat's leniency,
-// which silently coerces out-of-subset metrics to wrong pixels ("8em"->8, "50%"->50, "12foo"->12). The
-// whole point of the CSS surface is fidelity, so a metric outside the subset fails loud, naming the value.
+// A px-or-number leaf -> number. A metric outside the subset fails loud, naming the value.
 export function length(v: number | string): number {
   if (typeof v === "number") return v;
-  const m = /^(-?\d+(\.\d+)?)px$/.exec(String(v).trim());
-  if (!m) throw new FlcmError("authoring", 'expected a number or "Npx" (e.g. 24 or "24px"), got ' + JSON.stringify(v) + " — em/%/rem and bare numeric strings are not coerced.");
-  return parseFloat(m[1]);
+  const px = parseCssPxLength(String(v).trim());
+  if (px === undefined) throw new FlcmError("authoring", 'expected a number or "Npx" (e.g. 24 or "24px"), got ' + JSON.stringify(v) + " — em/%/rem are not coerced, and a bare number other than 0 needs px.");
+  return px;
 }
 
 // Each part of a shorthand rides `length`, which doesn't know the word it reads, so its refusal is

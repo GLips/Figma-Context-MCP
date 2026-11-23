@@ -466,8 +466,8 @@ const SECTIONS: Section[] = (
 
 const SECTION_IDS: readonly string[] = SECTIONS.map((s) => s.id);
 
-// Claude Code truncates tool descriptions at a hard 2KB, and the truncated tail (the return-envelope
-// contract + raw-figma guidance) is exactly what an agent needs. So the ≤2KB cap is a real invariant, not
+// Claude Code truncates tool descriptions at a hard 2KB, and the truncated tail (the must-knows, the
+// docs pointer and the return-envelope contract) is exactly what an agent needs. So the ≤2KB cap is a real invariant, not
 // a nicety — enforced here (tier-2) rather than trusted to a comment. Interpolating VERBS means adding
 // verbs grows the string, so this throws loud at startup / in validate if the quick-start ever overflows.
 const QUICKSTART_LIMIT_BYTES = 2048;
@@ -489,24 +489,29 @@ const CATEGORY_LABELS: Record<VerbCategory, string> = {
   component: "comp  ",
 };
 
-// The `flcm.` prefix is stated ONCE in the block header rather than repeated per verb: at 24 verbs
-// that repetition alone costs ~120 bytes of a 2048-byte budget, and the budget is the binding
-// constraint (see QUICKSTART_LIMIT_BYTES). A verb whose `quickStart` is null is already covered by
-// the previous entry's combined spelling and prints nothing.
-function quickStartVerbLines(): string {
+// The `flcm.` prefix and `await` are stated ONCE in the block header rather than repeated per verb:
+// at 24 verbs each repetition costs over 100 bytes of a 2048-byte budget, and the budget is the
+// binding constraint (see QUICKSTART_LIMIT_BYTES). The header names the verbs that take no await,
+// read off their spellings. A verb whose `quickStart` is null is already covered by the previous
+// entry's combined spelling and prints nothing.
+function quickStartVerbBlock(): string {
   // Map preserves insertion order, so categories print in first-seen VERBS order (no separate order array).
   const byCategory = new Map<VerbCategory, string[]>();
+  const syncVerbs: string[] = [];
   for (const v of VERBS) {
     const spelling = v.quickStart === undefined ? v.signature : v.quickStart;
     if (spelling === null) continue;
-    const stripped = spelling.replace(/\bflcm\./g, "");
+    const stripped = spelling.replace(/\bflcm\.|\bawait /g, "");
+    if (!/\bawait /.test(spelling)) syncVerbs.push(stripped.replace(/\(.*/, ""));
     const sigs = byCategory.get(v.category);
     if (sigs) sigs.push(stripped);
     else byCategory.set(v.category, [stripped]);
   }
-  return [...byCategory]
-    .map(([cat, sigs]) => `  ${CATEGORY_LABELS[cat]}: ${sigs.join(", ")}`)
-    .join("\n");
+  const lines = [...byCategory].map(
+    ([cat, sigs]) => `  ${CATEGORY_LABELS[cat]}: ${sigs.join(", ")}`,
+  );
+  const awaitWord = syncVerbs.length ? `await all but ${syncVerbs.join(", ")}` : "await all";
+  return `VERBS — all on \`flcm.\`, nothing else is; ${awaitWord}:\n${lines.join("\n")}`;
 }
 
 // The docs pointer prints the literal first call: it names the must-read section and shows that the
@@ -519,7 +524,7 @@ function docsPointer(channel: DocsChannel): string {
 // ---- The ≤2KB quick-start = the figma_execute_code description. Critical-first: execution model, generated
 // verb signatures, the must-knows, the pointer to the reference tool. ----
 export function buildQuickStart(channel: DocsChannel): string {
-  const verbLines = quickStartVerbLines();
+  const verbBlock = quickStartVerbBlock();
   const quickStart = `Execute JavaScript in Figma with \`flcm\`.
 
 EXECUTION: await/return directly; await every mutation. Not a transaction: verbs commit alone; after an error, inspect before retrying. Only session survives calls.${channel.savedScriptHowTo ? `\n\n${channel.savedScriptHowTo}` : ""}
@@ -529,14 +534,14 @@ AUTHOR:
   session.screen = await flcm.render(t); // copied spec with ids
   // id: move + edit; no id: create, at every depth.
 
-VERBS — all on \`flcm.\`, nothing else is:
-${verbLines}
+${verbBlock}
 
 MUST-KNOW
 - Store plain data; return ids for live nodes.
 - find predicates see the full read shape. Reads project at return/console: elided = cut sizes in JSON chars. Survey session.last or flcm.get(id); never rerun edits. Computed data stays whole.
 - Metrics take a number or "Npx"; width/height also take "N%", "fill", "hug". Colors/gradients/shadows are CSS strings. Bind designTokens(), not literals.
 - Unsupported CSS fails loud.
+- flcm verbs load every font they write; call figma.loadFontAsync only for raw text writes.
 
 ${docsPointer(channel)}
 
@@ -546,7 +551,7 @@ RETURNS { result, console, errors }: JSON-safe result, console lines, error or n
   if (bytes > QUICKSTART_LIMIT_BYTES) {
     throw new Error(
       `flcm quick-start is ${bytes} bytes, over the ${QUICKSTART_LIMIT_BYTES}B figma_execute_code description cap — ` +
-        `the truncated tail (return envelope, raw-figma guidance) is what an agent needs. Trim the prose or ` +
+        `the truncated tail (must-knows, docs pointer, return envelope) is what an agent needs. Trim the prose or ` +
         `move detail into a get_flcm_reference section.`,
     );
   }

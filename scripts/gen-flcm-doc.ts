@@ -57,7 +57,7 @@ function toJavaScript(region: string[]): string {
   const visit = (node: ts.Node): void => {
     if (ts.isTypeNode(node)) return; // cut whole by its owner; a nested cut would overlap
     if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && node.type) {
-      cuts.push([(node.questionToken ?? node.name).end, node.type.end]);
+      cuts.push([((ts.isParameter(node) && node.questionToken) || node.name).end, node.type.end]);
     } else if (ts.isFunctionLike(node) && node.type) {
       const colon = node.getChildren().find((child) => child.kind === ts.SyntaxKind.ColonToken)!;
       cuts.push([colon.getStart(), node.type.end]); // the return type

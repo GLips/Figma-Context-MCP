@@ -3,7 +3,8 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { registerRead } from "./egress.js";
-import type { WarningRecord } from "./warnings.js";
+import { warnings, type WarningRecord } from "./warnings.js";
+import { describeDetachedInstance } from "./detach-note.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { compileTree, treeNodes, placedTreeOf } from "./compile-tree.js";
 import type { NodeSpec, AuthoredTree } from "./schema.js";
@@ -29,14 +30,15 @@ import type { NodeSpec, AuthoredTree } from "./schema.js";
 // enterMutatingVerb expression, so its queue slot is reserved before it can yield.
 
 import { WriteNode, Target, Handle, RemoveResult } from "./ir.js";
-import { resolveTarget, isTargetShaped } from "./target.js";
+import { resolveTarget, lookUpTarget, isTargetShaped } from "./target.js";
 import { assertNodeStillOnCanvas, LoadedPages, createLoadedPages, loadPageForWrite, assertPageLoaded } from "./freshness.js";
-import { enterMutatingVerb, compensatedMutationFailure, type VerbResultBuilder } from "./mutation-lock.js";
+import { enterMutatingVerb, compensatedMutationFailure, SettledWithoutWriting, type VerbResultBuilder } from "./mutation-lock.js";
 import {
   mintHandle, beginRenderWalk, RenderResources,
   assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, foldBuiltRootForDestination, attachLiveNode, resettleMovedNode,
 } from "./bridge.js";
 import { landTree } from "./land-tree.js";
+import { settlePageRootLanding } from "./page-root-landing.js";
 import { loadTreeResources, gateTreeResources, loadEditResources, gateEditResources } from "./verb-resources.js";
 import { recordObligations } from "./obligation.js";
 import { deriveConcurrentEditObligations, deriveEditPlanObligations, liveObligationSite, obligationsOnTarget, realizeOnlyChecksOf } from "./obligation-derivation.js";
@@ -118,7 +120,7 @@ function slotsOpenIn(host: any, role: "destination" | "subject"): string {
   if (!slots.length) return "";
   return " — or place into one of its SLOTs, whose content is the instance's own: " +
     slots.map((s) => JSON.stringify(s.name) + " (id " + JSON.stringify(s.id) + ")").join(", ") +
-    ". Stating the content whole is flcm.edit(instance, { overrides: { \"<slotPath>\": { children: [ … ] } } })";
+    ". Stating the content whole is flcm.edit(instance, { slots: { " + JSON.stringify(slots[0].name) + ": [ … ] } })";
 }
 
 // A COMPONENT_SET's children are its VARIANTS — every one a COMPONENT, all sharing the set's axes.
@@ -199,19 +201,19 @@ function containerHandle(parent: any): Handle | undefined {
   return parent && parent.type !== "PAGE" ? mintHandle(parent) : undefined;
 }
 
-// `noteOverlap`: render's root lands on the page unseen, so it is told when it buried something (root-overlap.ts).
-interface PreparedInsert { kind: "insert"; dest: Destination; tree: WriteNode; resources: RenderResources; bindings?: InsertBindingPlan[]; noteOverlap: boolean }
+// `inheritsPlacement`: replace's root takes its target's spot, so the page-root rule (page-root-landing.ts) is not its.
+interface PreparedInsert { kind: "insert"; dest: Destination; tree: WriteNode; resources: RenderResources; bindings?: InsertBindingPlan[]; inheritsPlacement: boolean }
 // `layout` is the subject's parent-relative intent read BEFORE the reparent — under the OLD parent's
 // axes, the frame of reference the words were written in — authorized where it lands.
 interface PreparedPlacement { kind: "placement"; dest: Destination; layout: AuthorizedLiveLayout }
 
-function applyInsert(verb: string, { dest, tree, resources, bindings, noteOverlap }: PreparedInsert, span: ApplySpan): VerbResultBuilder<AuthoredTree> {
+function applyInsert(verb: string, { dest, tree, resources, bindings, inheritsPlacement }: PreparedInsert, span: ApplySpan): VerbResultBuilder<AuthoredTree> {
   // `bindings` is opted into ONLY for an insert landing inside a component (see RenderCtx.bindings):
   // without the list, buildNode throws on a bound node rather than dropping the authoring word.
   const ctx = beginRenderWalk({ ...resources, span }, { bindings: !!bindings });
   const fail = beginMutatingApply(dest.parent);
   try {
-    landTree(dest.parent, dest.place, tree, ctx, "flcm." + verb + ".spec", noteOverlap);
+    landTree(dest.parent, dest.place, tree, ctx, "flcm." + verb + ".spec", inheritsPlacement ? undefined : "flcm." + verb);
     // After the tree is attached and settled: the property references (and the slot properties this
     // insert declares) land in the same sealed span, so a bound layer is never on the canvas unbound.
     if (bindings) applyInsertBindings(bindings, ctx.bindings!);
@@ -278,7 +280,7 @@ function placeVerb(verb: string, anchor: PlacementAnchor, spec: NodeSpec, placem
       assertLiveNodeLandsUnderParent(liveRoot.node, dest.parent, subject, liveRoot.layout);
     }
     const bindings = prepareInsertBindings(subject, dest.parent, tree, resources);
-    return { kind: "insert", dest, tree, resources, bindings, noteOverlap: verb === "render" };
+    return { kind: "insert", dest, tree, resources, bindings, inheritsPlacement: false };
   }, (prepared, span) => applyInsert(verb, prepared, span));
 }
 
@@ -301,12 +303,18 @@ export function insertAfter(sibling: Target, spec: NodeSpec): Promise<AuthoredTr
 /**
  * flcm.remove(target) — delete a node and its subtree. Returns the id it deleted (so the agent can
  * scrub any handle it still holds) plus the vacated parent's fresh geometry, since a hug parent
- * reflows the moment a child leaves.
+ * reflows the moment a child leaves. An id or handle whose node is already gone is the outcome the
+ * caller asked for, so it settles as `{ absentId }` with nothing written instead of throwing: agents
+ * cleaning up by id would otherwise wrap every remove in a catch that also hides real refusals.
+ * The other verbs keep throwing on a gone node on purpose; each needs the node to do its work.
  */
 export function remove(target: Target): Promise<RemoveResult> {
   return enterMutatingVerb(
     "remove",
-    () => resolveTarget(target),
+    async () => {
+      const found = await lookUpTarget(target);
+      return "absentId" in found ? new SettledWithoutWriting<RemoveResult>({ absentId: found.absentId }) : found.node;
+    },
     (node: any) => {
       assertNodeStillOnCanvas(node, "flcm.remove");
       assertInstanceChildListUntouched(node, "subject");
@@ -335,9 +343,10 @@ export function remove(target: Target): Promise<RemoveResult> {
  * original's `flcm/key` and quietly mints a duplicate address (see clearKeysDeep). The copy comes
  * back key-less; key it yourself if you want to address it later.
  *
- * In an auto-layout destination the copy lands after the original; in a FREE-FORM one it lands at
- * the original's exact coordinates — directly on top of it. That's the faithful-duplicate contract,
- * not an oversight: `edit` the copy's left/top to separate them.
+ * In an auto-layout destination the copy lands after the original; in a free-form frame it lands at
+ * the original's exact coordinates, directly on top of it (overlap inside a frame is ordinary
+ * design). On a PAGE it takes the page-root rule (page-root-landing.ts): with no `left`/`top` in
+ * its props it moves clear of what it would cover, as Figma's Duplicate does.
  */
 export function clone(target: Target, parent?: Target): Promise<Handle>;
 export function clone(target: Target, props: EditDelta, parent?: Target): Promise<Handle>;
@@ -427,6 +436,9 @@ export function clone(target: Target, propsOrParent?: EditDelta | Target, parent
           const entry: EditApplyEntry = { node: copy, plan, site: {}, tag: "flcm.clone", fail };
           runEditOperations([entry], scheduleEditEntries([entry], "flcm.clone"), beginRenderWalk({ ...resources, span }));
         }
+        // Last, so the copy's own edits (a resize, a move) decide what it covers.
+        const authored = edit?.patch.layout?.left !== undefined || edit?.patch.layout?.top !== undefined;
+        try { settlePageRootLanding(copy, "flcm.clone", authored ? "authored" : "default"); } catch (cause) { throw fail(cause); }
         // The cleanup reaches only this span. A failure after it (the lock's settle, a style link,
         // the finalizer) takes the ordinary rollback, which undoes the copy with the rest.
         return () => mintHandle(copy);
@@ -481,7 +493,7 @@ function compileCloneProps(node: any, props: EditDelta) {
   const plan = compileEditPlan(node, props, "flcm.clone");
   if (plan.instanceWords || plan.componentWords) {
     throw new FlcmError("authoring",
-      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
+      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides, slot content and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
       { node: layerOf(node) },
     );
   }
@@ -539,7 +551,7 @@ export function replace(target: Target, spec: NodeSpec): Promise<AuthoredTree> {
       }
       return false;
     };
-    return { kind: "insert", original: node, dest, tree, resources, bindings: prepareInsertBindings("flcm.replace", dest.parent, tree, resources, removes), noteOverlap: false };
+    return { kind: "insert", original: node, dest, tree, resources, bindings: prepareInsertBindings("flcm.replace", dest.parent, tree, resources, removes), inheritsPlacement: true };
   }, (prepared, span) => {
     const build = applyInsert("replace", prepared, span);
     if (!treeNodes(prepared.tree).some(node => node.liveId === prepared.original.id)) {
@@ -559,15 +571,20 @@ const DETACH_SUBJECT = "flcm.detach";
  * flcm.detach(target) — break an instance's link to its component. The subtree becomes ordinary
  * layers under a FRAME with a NEW id (every sublayer id changes with it), returned as that frame's
  * handle with fresh geometry. One-way: nothing re-attaches it, so the old ids and any flcm/key
- * addressing them are worth re-reading after.
+ * addressing them are worth re-reading after. The frame carries a warning naming the component it
+ * left and the overridden layers now baked in as plain values, so the transcript keeps the step.
  */
 // A single expression on purpose: the queue slot is reserved before detach() can possibly yield,
 // which is the lock's invocation-order guarantee (see enterMutatingVerb) — don't add work above it.
 export function detach(target: Target): Promise<Handle> {
   return enterMutatingVerb(
     "detach",
-    () => resolveTarget(target),
-    (node: any) => {
+    async () => {
+      const node: any = await resolveTarget(target);
+      // Only this read is async; the note itself is built in the gate from the instance as it is then.
+      return { node, main: node.type === "INSTANCE" ? await node.getMainComponentAsync() : null };
+    },
+    ({ node, main }) => {
       assertNodeStillOnCanvas(node, DETACH_SUBJECT);
       if (node.type !== "INSTANCE") {
         throw new FlcmError(
@@ -594,12 +611,13 @@ export function detach(target: Target): Promise<Handle> {
           { node: layerOf(node) },
         );
       }
-      return node;
+      return { node, note: describeDetachedInstance(node, main) };
     },
-    (node) => {
+    ({ node, note }) => {
       const fail = beginMutatingApply(node);
       try {
         const frame = node.detachInstance();
+        warnings.add({ id: frame.id, message: note });
         return () => mintHandle(frame);
       } catch (cause) {
         throw fail(cause);

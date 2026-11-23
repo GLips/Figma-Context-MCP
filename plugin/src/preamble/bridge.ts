@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { warnings } from "./warnings.js";
-import { LAYOUT_MODES, CONSTRAINT_H, CONSTRAINT_V, layoutModeOf, effectiveLayoutMode, childLayout, placementKind, fillReading, type Axis, type ChildLayout, type LayoutMode } from "./layout-mode.js";
+import { AXES, LAYOUT_MODES, CONSTRAINT_H, CONSTRAINT_V, layoutModeOf, effectiveLayoutMode, childLayout, placementKind, fillReading, type Axis, type ChildLayout, type LayoutMode } from "./layout-mode.js";
 import { behaviorForMode, layoutBehavior, applySiblingOrder, growImplicitGridRows } from "./layout-native.js";
 import { aNodeOfType, hasContainerLayout } from "./vocabulary.js";
 import type { LiveTreeNode } from "./live-tree.js";
@@ -13,7 +13,7 @@ import type { ExposureWrite } from "./instance-exposure.js";
 import type { OverridePlan } from "./instance.js";
 import type { NodeSpec } from "./schema.js";
 import { applyBounds, assertBounds } from "./size-bounds.js";
-import { resizeToPlannedSize, trackSizing } from "./sizing-diagnostics.js";
+import { resizeToPlannedSize, restoreSizeAfterFlip, trackSizing } from "./sizing-diagnostics.js";
 import { concedeRealization } from "./obligation.js";
 import { settleAspectRatio, lockBuiltPathAspectRatio } from "./aspect-ratio.js";
 import {
@@ -42,13 +42,13 @@ import { warnBackgroundBlurWithoutFill } from "./background-blur-diagnostics.js"
 import { applyAnnotations } from "./annotation-categories.js";
 import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns } from "./ir.js";
 import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, type ResolvedTokens } from "./tokens.js";
-import { queueStyleLink, settlePivot, type ApplySpan } from "./apply-span.js";
+import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
 import { own } from "./validate.js";
 import {
   assertLayoutRealizableForType, assertGridSizing, assertPercentResolvable, assertSizingResolvesAgainstParentFrame, foldDesignedSizeForPage, ParentFlowFacts,
   assertTextFillHeightInFlow, assertLineSizingInFlow, assertLineFillUnrotated,
 } from "./layout-legality.js";
-import { toFigmaPaint, imagePaintAdjustments } from "./paint.js";
+import { toFigmaPaint, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import { toFigmaEffects } from "./effects.js";
 import { resolveFont, resolveFontStrict, fontDivergences, textStyleFont, FontMap } from "./fonts.js";
 import { writeKey, identityOf, type InstanceContextFacts } from "./identity.js";
@@ -217,14 +217,14 @@ function stampKey(node: any, wn: BuiltNode, ctx: RenderCtx): void {
 // Resolve one WritePaint to a plugin Paint. An image paint needs raster BYTES (prefetched from the
 // server into ctx.images, keyed by url) turned into an imageHash via figma.createImage — a figma.*
 // call, so it lives HERE in the bridge, not in the figma-free paint.ts. Every other paint maps purely.
-function paintOf(paint: WritePaint, ctx: RenderResources): Paint {
+function paintOf(paint: WritePaint, box: PaintBox, ctx: RenderResources): Paint {
   if (paint.kind === "image") return imagePaint(paint, ctx);
   // A bound solid is bound on the PAINT, before the stack is assigned: a literal paint written over a
   // bound one drops the binding, so the bound paint has to be the one that lands.
   if (paint.kind === "solid" && paint.colorVariable) {
-    return figma.variables.setBoundVariableForPaint(toFigmaPaint(paint) as SolidPaint, "color", variableFor(paint.colorVariable, ctx.tokens));
+    return figma.variables.setBoundVariableForPaint(toFigmaPaint(paint, box) as SolidPaint, "color", variableFor(paint.colorVariable, ctx.tokens));
   }
-  return toFigmaPaint(paint);
+  return toFigmaPaint(paint, box);
 }
 
 // THE order flip, and the only place either side of it is known. An authored stack is TOP FIRST (CSS
@@ -232,9 +232,9 @@ function paintOf(paint: WritePaint, ctx: RenderResources): Paint {
 // element is what you see on top. Walking backwards is that reversal. An empty stack maps to `[]` — the
 // compiled removal word — with no branch of its own. It takes a SITE, never a bare stack: only a
 // stack paintSitesOf yields was image-prefetched.
-function toFigmaPaintStack({ stack }: PaintSite, ctx: RenderResources): Paint[] {
+function toFigmaPaintStack({ stack }: PaintSite, box: PaintBox, ctx: RenderResources): Paint[] {
   const paints: Paint[] = [];
-  for (let i = stack.length - 1; i >= 0; i--) paints.push(paintOf(stack[i], ctx));
+  for (let i = stack.length - 1; i >= 0; i--) paints.push(paintOf(stack[i], box, ctx));
   return paints;
 }
 
@@ -279,13 +279,44 @@ function stampImageData(node: any, wn: WriteProps): void {
   node.setPluginData("flcm/image", JSON.stringify({ url: fill.url, placeholder: fill.placeholder }));
 }
 
+/**
+ * Write the node's own fill and stroke stacks, its text runs' fills, and the image provenance they
+ * carry, against the box it has now. Run it only once that box is final: applyPaint queues it on the
+ * span, and an edit queues its own write point that calls it.
+ */
+export function writeNodePaintStacks(node: any, wn: WriteProps, ctx: ApplyResources): void {
+  const box = paintBoxOf(node);
+  const runRanges = wn.runs ? textRunRanges(wn.runs) : [];
+  // paintSitesOf yields the base fill before the run fills, so the runs paint over it.
+  // A PRESENT-but-empty stack is the compiled removal word ("none") — write the clear; skipping
+  // empties would make removal an unspeakable intent (the ADR-0003 silent no-op).
+  for (const site of paintSitesOf(wn)) {
+    if (site.at !== "runFills") node[site.at] = toFigmaPaintStack(site, box, ctx);
+    // Figma refuses a zero-width range, and an empty run has no characters to paint.
+    else if (runRanges[site.run][1] > runRanges[site.run][0]) node.setRangeFills(...runRanges[site.run], toFigmaPaintStack(site, box, ctx));
+  }
+  stampImageData(node, wn);
+  if (wn.fills) ctx.span.paintDiagnostics.add(node);
+}
+
+// Each run's [start, end) in the characters its runs join into.
+function textRunRanges(runs: NonNullable<WriteProps["runs"]>): [number, number][] {
+  let at = 0;
+  return runs.map((run) => [at, (at += run.text.length)]);
+}
+
 // Additive appearance: only fields present on the WriteNode are touched. Property guards skip what a node
 // kind lacks (an ellipse has no cornerRadius). Creation defaults (omitted fill -> transparent) live in
 // the builders, NOT here — so an edit patch through this applier can never turn key-absence into a write.
-export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources): void {
-  // A PRESENT-but-empty stack is the compiled removal word ("none") — write the clear; skipping
-  // empties would make removal an unspeakable intent (the ADR-0003 silent no-op).
-  for (const site of paintSitesOf(wn)) if (site.at !== "runFills") node[site.at] = toFigmaPaintStack(site, ctx);
+// The paint stacks wait on the span for the node's final box; everything else lands now.
+export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources, fail?: (cause: unknown) => unknown): void {
+  const sites = paintSitesOf(wn);
+  // Live 2026-11-22: under strokesIncludedInLayout an INSIDE stroke's visible paints count toward hug
+  // (50×30 grew to 70×50 at weight 10, the child moved 10,10); a hidden paint didn't count, and an
+  // opacity-0 one did. So the stack lands now, for the settles to size against, and again once the box is final.
+  const strokes = sites.find((site) => site.at === "strokes");
+  if (strokes && node.strokesIncludedInLayout === true) node.strokes = toFigmaPaintStack(strokes, paintBoxOf(node), ctx);
+  if (sites.length) queuePaintWrite(ctx.span, node, (target) => writeNodePaintStacks(target, wn, ctx), fail);
   if (wn.strokeWeight != null) applyStrokeWeight(node, wn.strokeWeight, ctx.tokens);
   if (wn.strokeAlign != null && "strokeAlign" in node) node.strokeAlign = wn.strokeAlign;
   if (wn.borderRadius) applyCornerRadii(node, wn.borderRadius, ctx.tokens);
@@ -294,12 +325,11 @@ export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources): void
   // The `in` guard matters for edit targets: a SliceNode carries no MinimalBlendMixin at all.
   if (wn.opacity !== undefined && "opacity" in node) writeBindable(node, "opacity", wn.opacity, ctx.tokens);
   if (typeof wn.clip === "boolean" && "clipsContent" in node) node.clipsContent = wn.clip;
-  stampImageData(node, wn);
-  // AFTER the writes, and only when this write was about appearance: the diagnostic asks the LIVE node
-  // whether blur and fill ended up contradicting each other, so an edit naming one of them is judged
-  // against the other's existing value. Gated on presence so a layout-only edit doesn't re-report a
-  // node's standing state on every touch.
-  if (wn.fills || wn.effects) warnBackgroundBlurWithoutFill(node);
+  // Judged after the paints land, and only when this write was about appearance: the diagnostic asks
+  // the LIVE node whether blur and fill ended up contradicting each other, so an edit naming one of
+  // them is judged against the other's existing value. Gated on presence so a layout-only edit doesn't
+  // re-report a node's standing state on every touch. A fill marks it when written.
+  if (wn.effects) ctx.span.paintDiagnostics.add(node);
 }
 
 // Strokes split like corners: `strokeWeight` sets every side at once, the four per-side properties
@@ -344,7 +374,7 @@ function applyCornerRadii(node: any, r: CornerRadii<Bindable>, tokens: ResolvedT
 
 // Each style slot lands its values now, in the sealed span, so everything apply measures after this
 // sees the styled node; the link itself is queued for the lock (async-only under dynamic-page).
-function applyStyleSlots(node: any, wn: WriteProps, ctx: ApplyResources): void {
+export function applyStyleSlots(node: any, wn: WriteProps, ctx: ApplyResources): void {
   const styles = wn.styles;
   if (!styles) return;
   if (styles.fill) {
@@ -369,11 +399,10 @@ function applyContainer(node: any, authorized: AuthorizedLayout, tokens: Resolve
   const next = effectiveLayoutMode(layout, node);
   // Disable wrapping under the old mode before a direction change; only live rows accept the setter.
   if (layout.wrap === false && previous.word === "row") node.layoutWrap = "NO_WRAP";
-  if (layout.mode !== undefined) {
-    if (next.kind !== "free" && previous.word !== next.word) layoutBehavior(node).clearChildren(node);
-    node.layoutMode = next.native;
-  }
+  const ownBeforeFlip = previous.word !== next.word ? flipLayoutMode(node, previous, next) : undefined;
   layoutBehavior(node).container(node, layout, previous, tokens);
+  // After the container words: a grid hugs only once its tracks allow it.
+  if (ownBeforeFlip && next.kind !== "free") behaviorForMode(next).ownSize(node, hugWordsOf(ownBeforeFlip));
   if (layout.padding) {
     const p = layout.padding;
     writeBindable(node, "paddingTop", p.top, tokens);
@@ -383,13 +412,85 @@ function applyContainer(node: any, authorized: AuthorizedLayout, tokens: Resolve
   }
 }
 
+const AXIS_NAMES = ["horizontal", "vertical"] as const;
+
+type OwnAxisBeforeFlip = { axis: Axis; word: string | undefined; px: number };
+
+// A flip moves every in-flow child to a new placement at once, so each child's fill follows the
+// move rule (fillAxesLostToPlacement): kept and re-aimed between row, column and grid, pinned to its
+// px into free-form. The frame's own sizing keeps its word per literal axis: Figma stores it as
+// primary/counter and doesn't re-aim them, so a row↔column flip swaps width and height, and a
+// free-form frame gaining a direction hugs its new main axis [verified live:
+// scripts/probes/layout-flip.ts rowHugToCol, freeToRow]. Returns
+// that sizing, whose hugs the caller writes once the container words allow them.
+function flipLayoutMode(node: any, previous: LayoutMode, next: LayoutMode): readonly OwnAxisBeforeFlip[] {
+  const own = AXIS_NAMES.map(axis => ({ axis, word: ownWordBeforeFlip(node, axis, previous), px: node[AXES[axis].dimension] as number }));
+  const children = (node.children ?? []).filter((child: any) => child.layoutPositioning !== "ABSOLUTE").map((child: any) => {
+    // A free-form child has no fill word: a mark parked on it is inert, and STRETCH constraints describe the box.
+    const filled = previous.kind === "free" ? [] : AXIS_NAMES.filter(axis => convertSizing(child[AXES[axis].sizing]) === "fill");
+    const lost = fillAxesLostToPlacement(child, filled, previous.kind, next.kind);
+    const hugs = AXIS_NAMES.filter(axis => convertSizing(child[AXES[axis].sizing]) === "hug");
+    return { child, kept: filled.filter(axis => !lost.includes(axis)), lost, hugs, size: { width: child.width as number, height: child.height as number } };
+  });
+  // Cleared under the OLD mode, where each mark still means the axis it filled: Figma re-reads a
+  // mark on the new axes the moment the mode changes (a row's grow fills height once it turns
+  // column), and that size outlives clearing it after [verified live, fig-125;
+  // scripts/probes/layout-flip.ts rowGrowToCol]. FREE's clear is the guard against UI-parked marks.
+  layoutBehavior(node).clearChildren(node);
+  node.layoutMode = next.native;
+  fixOwnSizing(node, next, own);
+  // Before the container words, so an alignItems in the same delta has the last word on cross fill.
+  for (const { child, kept, lost, hugs, size } of children) {
+    if (kept.length && next.kind !== "free") behaviorForMode(next).fill(node, child, fillContextFor(next, kept), false);
+    if (lost.length) pinAxesAt(child, lost, hugs, size);
+  }
+  return own;
+}
+
+// A free-form frame hugs nothing, whatever raw axis modes it left parked when it left a layout.
+function ownWordBeforeFlip(node: any, axis: Axis, previous: LayoutMode): string | undefined {
+  const word = convertSizing(node[AXES[axis].sizing]);
+  return previous.kind === "free" && word === "hug" ? "fixed" : word;
+}
+
+// Every axis but a fill is fixed at the px it showed, so the container words (a grid's track and
+// sizing checks) read sizes that are the author's, not raw modes the flip swapped. A filled axis
+// gets only what stretch() itself writes: a main-axis FIXED, since a primary hug beats a stretch.
+// Hugs come back after the container words (hugWordsOf). Into free-form nothing hugs at all.
+function fixOwnSizing(node: any, next: LayoutMode, own: readonly OwnAxisBeforeFlip[]): void {
+  const [horizontal, vertical] = own;
+  restoreSizeAfterFlip(node, { width: horizontal.word === "fill" ? node.width : horizontal.px, height: vertical.word === "fill" ? node.height : vertical.px });
+  if (next.kind === "free") return;
+  const words: NonNullable<WriteLayout["sizing"]> = {};
+  for (const { axis, word } of own) if (word !== "fill" || (next.kind === "flow" && next.main === axis)) words[axis] = "fixed";
+  behaviorForMode(next).ownSize(node, words);
+}
+
+function hugWordsOf(own: readonly OwnAxisBeforeFlip[]): NonNullable<WriteLayout["sizing"]> {
+  return Object.fromEntries(own.filter(({ word }) => word === "hug").map(({ axis }) => [axis, "hug"]));
+}
+
+function fillContextFor(mode: Exclude<LayoutMode, { kind: "free" }>, axes: readonly Axis[]): ChildLayout {
+  const layout: WriteLayout = { sizing: Object.fromEntries(axes.map(axis => [axis, "fill"])) };
+  return mode.kind === "flow" ? { kind: "flow", mode, layout } : { kind: "grid", layout };
+}
+
+// A fill that cannot carry over keeps the px it had: fixed on its own axis, or a hug it fell back
+// to (a cross-stretched child's restored hug) would re-measure it to its content. The child's own
+// hugs on other axes are written back after the resize, which fixes every axis it touches.
+function pinAxesAt(child: any, lost: readonly Axis[], hugs: readonly Axis[], size: { width: number; height: number }): void {
+  const own = layoutModeOf(child);
+  if (own.kind !== "free") behaviorForMode(own).ownSize(child, Object.fromEntries(lost.map(axis => [axis, "fixed"])));
+  restoreSizeAfterFlip(child, { width: lost.includes("horizontal") ? size.width : child.width, height: lost.includes("vertical") ? size.height : child.height });
+  if (own.kind !== "free") behaviorForMode(own).ownSize(child, Object.fromEntries(hugs.filter(axis => !lost.includes(axis)).map(axis => [axis, "hug"])));
+}
+
 // Own-axis sizing, applied AFTER children so a `hug` axis measures real content. Carries out the
 // node's sizing plan (sizing-plan.ts), deciding nothing: the native modes (which axis is primary
 // depends on the node's own direction, read LIVE — applyContainer already set it), a text's
 // auto-resize, then the px resizes the plan names. An axis the plan leaves alone keeps its live mode.
 function applyOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
   const plan = layout.sizing;
-  if (plan.bounds) { trackSizing(node); applyBounds(node, layout, tokens); }
   const dims = dimensionsForResize(node, plan, tokens);
   if (plan.role === "container") layoutBehavior(node).ownSize(node, { horizontal: plan.horizontal.native, vertical: plan.vertical.native });
   // BEFORE the resize, or an auto-resizing text snaps straight back to its content.
@@ -401,6 +502,20 @@ function applyOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTok
       { width: width !== undefined, height: height !== undefined });
   }
   bindDimensions(node, plan, tokens);
+}
+
+// Bounds go BEFORE the resize, so a clamped size is the bound's. Figma refuses a min/max outside
+// auto layout: the node must be auto-layout or sit in an auto-layout parent [verified live, fig-170].
+// A fresh node still on the page is neither unless it is auto-layout itself, so a builder writes
+// only those here and attachBuiltChild writes the rest once the node lands.
+function applyBuiltOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
+  if (layout.sizing.bounds && isAutoLayout(node)) applyOwnBounds(node, layout, tokens);
+  applyOwnSizing(node, layout, tokens);
+}
+
+function applyOwnBounds(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
+  trackSizing(node);
+  applyBounds(node, layout, tokens);
 }
 
 const PLAN_AXES = [["horizontal", "width"], ["vertical", "height"]] as const;
@@ -545,6 +660,16 @@ export function settleApplySpan(span: ApplySpan): void {
   ].map((entry, order) => ({ ...entry, order, depth: depthOf(entry.node) }));
   for (const s of sizes.sort((a, b) => a.depth - b.depth || a.order - b.order)) s.settle();
   for (const p of span.pivots.splice(0)) settlePivot(span, p.node, p.layout);
+  // Last: nothing after this moves a box, so every paint resolves against the one its node keeps.
+  for (const p of span.paints.splice(0)) {
+    try {
+      p.write(p.node);
+    } catch (cause) {
+      throw p.fail ? p.fail(cause) : cause;
+    }
+  }
+  for (const node of span.paintDiagnostics) warnBackgroundBlurWithoutFill(node);
+  span.paintDiagnostics.clear();
 }
 
 function depthOf(node: any): number {
@@ -636,6 +761,8 @@ export function applyLivePlacement(layout: AuthorizedLiveLayout, resources: Live
 export function applyLiveOwnSizing(layout: AuthorizedLiveLayout, resources: LiveLayoutResources): void {
   if (!layout.node.parent) return;
   trackLiveSizing(layout);
+  // An edit writes bounds wherever it is asked to: Figma's own refusal names the problem, and "none" clears a stale one.
+  if (layout.sizing.bounds) applyOwnBounds(layout.node, layout, resources.tokens);
   applyOwnSizing(layout.node, layout, resources.tokens);
 }
 
@@ -706,10 +833,7 @@ function liveParentLayoutFacts(parent: any): ParentLayoutFacts {
   };
 }
 
-// Every layout delta the current verb is applying, by node id. A batch hands the WHOLE map rather
-// than one parent's delta because the projection below has to reach the grandparent: a container's
-// direction write clears its children's flow marks, so whether a parent's `fill` survives is the
-// grandparent's answer, not the parent's.
+// Every layout delta the current verb is applying, by node id.
 export type BatchLayoutDeltas = Record<string, WriteLayout>;
 
 /**
@@ -722,54 +846,42 @@ export type BatchLayoutDeltas = Record<string, WriteLayout>;
  * stores the mark and silently never honors it, the one outcome this surface rejects everywhere
  * else. Answering from the pre-batch canvas gets both backwards.
  *
- * TWO levels deep, and no further (ADR-0013): the parent's own delta, plus the grandparent's for
- * the one question the parent cannot answer about itself (does its fill survive). Projecting the
- * whole chain would mean simulating the batch; depth-ordered apply lands the rest correctly, and
- * anything still wrong is an apply-time refusal under invariant 2. A stated rule, not a derivation
- * — a verb that widens it re-argues the ADR rather than extending this function.
+ * Two levels, ADR-0013's bound: the parent's own delta, and the grandparent's alignItems. A flip
+ * keeps each literal axis's word, a free-form frame gaining a direction keeps its fixed size, and a
+ * grandparent's flip re-aims the parent's fill (or pins it at px, never a hug), so an unnamed axis
+ * hugs after exactly when it hugs now, unless the grandparent's alignItems re-states the cross fill.
  */
 function projectedParentLayoutFacts(parent: any, deltas: BatchLayoutDeltas | undefined): ParentLayoutFacts {
   const live = liveParentLayoutFacts(parent);
   const parentDelta = parent && deltas ? deltas[parent.id] : undefined;
-  if (!parentDelta) return live;
-  const nextMode = effectiveLayoutMode(parentDelta, parent);
-  const parentIsAuto = nextMode.kind !== "free";
-  const sizing = parentDelta.sizing || {};
-  // Does the delta ESTABLISH a direction (off→row/column, or a row↔column flip)? Then the live
-  // effective sizing is the wrong reading for an axis the delta doesn't name, in the one direction
-  // that matters: it was measured under the OLD direction. A free-form frame reports "hugs nothing"
-  // (nothing hugs off auto-layout) while its raw axis modes wait underneath — live, a fresh frame
-  // turned row comes up primary AUTO, counter FIXED — so the instant `mode:"row"` lands its width
-  // hugs, and a sibling entry's percent width against it is the cycle assertPercentResolvable
-  // exists to name. Same swap on a row↔column flip: the axis each raw mode governs moves with the
-  // direction.
-  const establishesDirection = parentIsAuto && parentDelta.mode != null && parentDelta.mode !== layoutModeOf(parent).word;
-  // A fill is a MARK on the parent, honored by the grandparent's flow — so a grandparent whose own
-  // delta re-aims that flow (any direction change: applyContainer clears every child's flow marks,
-  // and "none" leaves them parked and inert) stops honoring it, and the parent falls back to its
-  // raw axis mode. Read from the batch, not the canvas, or the carve-out below saves a parent the
-  // batch is about to un-fill.
-  const grandparent = parent ? parent.parent : null;
-  const grandparentDelta = grandparent && deltas ? deltas[grandparent.id] : undefined;
-  const fillSurvives =
-    !grandparentDelta || grandparentDelta.mode == null || grandparentDelta.mode === layoutModeOf(grandparent).word;
-  const unnamedAxisHugs = function (isWidth: boolean): boolean {
-    if (!parentIsAuto) return false; // hug is meaningless off auto-layout
-    // The live effective reading holds unless the batch invalidates what produced it — either the
-    // parent's own direction moved (so each raw mode governs a different axis now) or its fill
-    // stopped being honored. Then read the raw modes, exactly as applyOwnSizing will.
-    if (!establishesDirection && fillSurvives) return isWidth ? live.hugW : live.hugH;
-    // Fill is realized from ABOVE, so where it survives it still isn't a hug (the same case
-    // parentHugFacts reads effective sizing for).
-    if (fillSurvives && convertSizing(parent[isWidth ? "layoutSizingHorizontal" : "layoutSizingVertical"]) === "fill") return false;
-    return behaviorForMode(nextMode).rawHugs(parent, isWidth ? "horizontal" : "vertical");
-  };
+  const realigned = crossFillRealignedByGrandparent(parent, deltas);
+  if (!parentDelta && !realigned) return live;
+  const mode = parentDelta ? effectiveLayoutMode(parentDelta, parent) : live.mode;
+  const parentIsAuto = mode.kind !== "free";
+  const sizing = parentDelta?.sizing || {};
+  const hugs = (axis: Axis, liveHug: boolean) => sizing[axis] !== undefined ? sizing[axis] === "hug" : realigned?.axis === axis ? realigned.hugs : liveHug;
   return {
     isPage: live.isPage, // a props-only delta never reparents
-    mode: effectiveLayoutMode(parentDelta, parent),
-    hugW: sizing.horizontal !== undefined ? parentIsAuto && sizing.horizontal === "hug" : unnamedAxisHugs(true),
-    hugH: sizing.vertical !== undefined ? parentIsAuto && sizing.vertical === "hug" : unnamedAxisHugs(false),
+    mode,
+    hugW: parentIsAuto && hugs("horizontal", live.hugW),
+    hugH: parentIsAuto && hugs("vertical", live.hugH),
   };
+}
+
+// A grandparent's alignItems in the same batch re-states every in-flow child's cross fill:
+// "stretch" fills it, any other word clears the STRETCH, and the parent then hugs that axis if its
+// own flow restores a hug there (restoreCrossHug, or a counter hug the stretch left standing).
+function crossFillRealignedByGrandparent(parent: any, deltas: BatchLayoutDeltas | undefined): { axis: Axis; hugs: boolean } | undefined {
+  const grandparent = parent?.parent;
+  const alignItems = grandparent && deltas ? deltas[grandparent.id]?.alignItems : undefined;
+  if (!alignItems || parent.layoutPositioning === "ABSOLUTE") return undefined;
+  const grandparentMode = effectiveLayoutMode(deltas![grandparent.id], grandparent);
+  if (grandparentMode.kind !== "flow") return undefined;
+  const axis = grandparentMode.cross;
+  if (alignItems === "stretch") return { axis, hugs: false };
+  if (convertSizing(parent[AXES[axis].sizing]) !== "fill") return undefined;
+  const own = layoutModeOf(parent);
+  return { axis, hugs: own.kind === "flow" && (own.main === axis || behaviorForMode(own).rawHugs(parent, axis)) };
 }
 
 // The live-facts gate every mutating verb consults before its entry seal — one question ("can
@@ -853,13 +965,22 @@ const NO_CARRIED_AXES: ReadonlySet<Axis> = new Set();
 // the call's write point and finalizer hold it to that px). Between layouts (row, column, grid) it
 // is re-aimed instead. A fill this call writes over another sizing is read fresh wherever it lands.
 function rederiveCarriedFill(node: any, wl: WriteLayout, overrides: WriteLayout | undefined, carried: ReadonlySet<Axis>, landing: ChildLayout["kind"]): void {
-  if (fillReading(landing) === fillReading(placementKind(layoutModeOf(node.parent), node.layoutPositioning === "ABSOLUTE"))) return;
-  for (const [axis, dim] of [["horizontal", "width"], ["vertical", "height"]] as const) {
-    if (wl.sizing?.[axis] !== "fill" || (overrides?.sizing?.[axis] !== undefined && !carried.has(axis))) continue;
-    wl.sizing[axis] = "fixed";
+  const filled = AXIS_NAMES.filter(axis => wl.sizing?.[axis] === "fill" && (overrides?.sizing?.[axis] === undefined || carried.has(axis)));
+  const from = placementKind(layoutModeOf(node.parent), node.layoutPositioning === "ABSOLUTE");
+  for (const axis of fillAxesLostToPlacement(node, filled, from, landing)) {
+    const dim = AXES[axis].dimension;
+    wl.sizing![axis] = "fixed";
     wl.dimensions = { ...wl.dimensions, [dim]: node[dim] };
-    concedeRealization(node, { kind: "carried-fill", axis: dim, realized: node[dim] });
   }
+}
+
+// THE answer to what a node's fill means once its placement changes, for a move and a flip alike:
+// kept where both placements read fill as a layout share, otherwise lost at the px it has now —
+// conceded here, so the call's write point and finalizer hold it to that px. Returns the lost axes.
+function fillAxesLostToPlacement(node: any, filled: readonly Axis[], from: ChildLayout["kind"], to: ChildLayout["kind"]): readonly Axis[] {
+  if (fillReading(from) === fillReading(to)) return [];
+  for (const axis of filled) concedeRealization(node, { kind: "carried-fill", axis: AXES[axis].dimension, realized: node[AXES[axis].dimension] });
+  return filled;
 }
 
 /**
@@ -1045,6 +1166,9 @@ export function attachBuiltChild(
   growImplicitGridRows(parent, cl);
   place(child);
   layoutBehavior(parent).place(parent, child, context);
+  // The bounds applyBuiltOwnSizing held back while the child sat on the page, written before the
+  // fill so the fill resolves against them. Under a free-form parent Figma still refuses them, rightly.
+  if (layout.sizing.bounds && !isAutoLayout(child)) applyOwnBounds(child, layout, ctx.tokens);
   queueSiblingOrder(ctx.span, parent, child, cl.zIndex);
   if (cl.percentSize || cl.percentPos) {
     ctx.span.percents.push({ node: child, layout, parent });
@@ -1096,7 +1220,7 @@ function buildFrame(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout, enc
   const words = layout.child.layout;
   applyContainer(f, layout, ctx.tokens);
   if (!wn.fills) f.fills = []; // omitted fill -> transparent, not a surprise white box
-  applyPaint(f, wn, ctx);
+  applyPaint(f, wn, ctx, builtNodeFailure(wn));
 
   const flow = childFlowFactsFromPlan(layout.sizing, words);
   const width = layout.sizing.horizontal;
@@ -1121,7 +1245,7 @@ function buildFrame(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout, enc
 
   // A fresh auto-layout frame HUGS every axis it leaves unnamed (CSS fit-content): the sizing plan
   // carries that creation default (builtNodeSizingFacts), so an edit omitting an axis leaves it alone.
-  applyOwnSizing(f, layout, ctx.tokens);
+  applyBuiltOwnSizing(f, layout, ctx.tokens);
   // Settle every positioned child now that the frame has its final size (at append it was hug-sized).
   for (const s of settlements) { applyCoverSizing(f, s.child, s.layout); applyConstraints(s.child, s.layout.child.layout); }
   return f;
@@ -1139,22 +1263,22 @@ function buildInstance(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout):
   const inst = plan.component.createInstance();
   figma.currentPage.appendChild(inst); // enter the doc; reparented when appended to a parent frame
   if (Object.keys(plan.properties).length) inst.setProperties(plan.properties);
-  applyPaint(inst, wn, ctx);
+  applyPaint(inst, wn, ctx, builtNodeFailure(wn));
   if (wn.layout) {
     applyContainer(inst, layout, ctx.tokens);
-    applyOwnSizing(inst, layout, ctx.tokens);
+    applyBuiltOwnSizing(inst, layout, ctx.tokens);
   }
   if (wn.exposed !== undefined) ctx.exposures.push({ node: inst, value: wn.exposed });
   plan.applyOverrides(inst, ctx);
   return inst;
 }
 
-// Layer each rich-text run's style/fills over its slice of the already-set characters via Figma's per-range
+// Layer each rich-text run's style over its slice of the already-set characters via Figma's per-range
 // API. Offsets track the concatenation order the runs were joined in (buildText). A run only carries the
 // fields it overrides, so we touch only those ranges — the rest inherit the node's base style. A run's font
 // resolves STRICTLY (resolveFontStrict): an unloaded run font fails loud rather than silently rendering base.
-function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonly PaintSite[], ctx: RenderResources): void {
-  const runFills = new Map(sites.flatMap((site) => site.at === "runFills" ? [[site.run, site] as const] : []));
+// Run fills are paint: writeNodePaintStacks lays them once the box is final.
+function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, ctx: ApplyResources): void {
   // Read once: a literal run write clears a binding only where the node has one, so plain text
   // pays no extra writes. Runs never overlap, so a binding laid by an earlier run is never in the way.
   const bound = t.boundVariables || {};
@@ -1162,7 +1286,7 @@ function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonl
     if (bound[field]) t.setRangeBoundVariable(start, end, field, null);
   };
   let start = 0;
-  for (const [i, run] of runs.entries()) {
+  for (const run of runs) {
     const end = start + run.text.length;
     if (end > start) {
       const s = run.style;
@@ -1200,9 +1324,6 @@ function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonl
         range("paragraphIndent", s.paragraphIndent, () => t.setRangeParagraphIndent(start, end, s.paragraphIndent));
         if (typeof s.listSpacing === "number") t.setRangeListSpacing(start, end, s.listSpacing);
       }
-      // Present-but-empty is the compiled "none" — a real transparent write over the slice, not a skip.
-      const fills = runFills.get(i);
-      if (fills) t.setRangeFills(start, end, toFigmaPaintStack(fills, ctx));
       if (run.hyperlink) t.setRangeHyperlink(start, end, { type: "URL", value: run.hyperlink });
     }
     start = end;
@@ -1226,8 +1347,8 @@ function warnFontDivergences(t: any, where: string, divergences: ReturnType<type
 // not re-write fontName from a default triple; buildText writes the creation default itself when
 // the node names none). Order is load-bearing: font before characters (Figma refuses characters on
 // an unloaded font; the caller preloaded exactly this triple), characters before runs (the setRange
-// offsets address slices of them). Node-level fills are applyPaint's — the caller must run it
-// BEFORE this so range fills land over, not under, the base fill.
+// offsets address slices of them). Fills, the base's and the runs', are paint and land later
+// (writeNodePaintStacks).
 export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources): void {
   const ts = wn.textStyle || {};
   const textStyle = ts.style ? (styleFor(ts.style, ctx.tokens) as TextStyle) : undefined;
@@ -1261,7 +1382,7 @@ export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources): voi
   // A whole-node link is a range write like a run's — over every character. Guarded on non-empty
   // characters because Figma refuses a zero-width range, and an empty text has nothing to link.
   if (ts.hyperlink && t.characters.length) t.setRangeHyperlink(0, t.characters.length, { type: "URL", value: ts.hyperlink });
-  if (wn.runs) applyRuns(t, wn.runs, paintSitesOf(wn), ctx);
+  if (wn.runs) applyRuns(t, wn.runs, ctx);
   if (textStyle) queueStyleLink(ctx.span, t, "text", textStyle);
 }
 
@@ -1302,9 +1423,9 @@ function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
   // word, create writes the resolveFont fallback triple itself (loadFontsForTree preloaded it).
   if (!wn.textStyle?.style && !namesFontIdentity(wn.textStyle)) t.fontName = resolveFont(ctx.fonts, undefined, undefined, false);
   // An omitted fill keeps createText's seeded black — the text default, unlike a shape's transparent one.
-  applyPaint(t, wn, ctx);
+  applyPaint(t, wn, ctx, builtNodeFailure(wn));
   applyTextProps(t, { ...wn, text: wn.text == null ? "" : wn.text }, ctx);
-  applyOwnSizing(t, layout, ctx.tokens);
+  applyBuiltOwnSizing(t, layout, ctx.tokens);
   // TEXT guarantees a bounded width when maxLines is set (the handshake above gave it a
   // wrap), so the truncation always has real lines to bite.
   applyTextClamp(t, wn.maxLines);
@@ -1315,8 +1436,8 @@ function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
 function buildShape(node: any, wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any {
   figma.currentPage.appendChild(node);
   if (!wn.fills) node.fills = []; // omitted fill -> transparent
-  applyPaint(node, wn, ctx);
-  applyOwnSizing(node, layout, ctx.tokens);
+  applyPaint(node, wn, ctx, builtNodeFailure(wn));
+  applyBuiltOwnSizing(node, layout, ctx.tokens);
   return node;
 }
 
@@ -1324,8 +1445,8 @@ function buildLine(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
   const l = figma.createLine();
   figma.currentPage.appendChild(l);
   // An omitted stroke keeps createLine's seeded black; the weight's creation default is 1.
-  applyPaint(l, { ...wn, strokeWeight: wn.strokeWeight ?? 1 }, ctx);
-  applyOwnSizing(l, layout, ctx.tokens);
+  applyPaint(l, { ...wn, strokeWeight: wn.strokeWeight ?? 1 }, ctx, builtNodeFailure(wn));
+  applyBuiltOwnSizing(l, layout, ctx.tokens);
   return l;
 }
 
@@ -1354,7 +1475,7 @@ function buildSvg(wn: BuiltNode, markup: string, ctx: RenderCtx, layout: Authori
   // BEFORE applyOwnSizing: Figma applies a child's constraints during the parent's resize, so art that
   // gets SCALE only afterwards is art the authored width/height already stranded at its import size.
   themeImportedArt(frame, wn, ctx);
-  applyOwnSizing(frame, layout, ctx.tokens);
+  applyBuiltOwnSizing(frame, layout, ctx.tokens);
   if (wn.opacity !== undefined) writeBindable(frame, "opacity", wn.opacity, ctx.tokens);
   return frame;
 }
@@ -1369,11 +1490,16 @@ function buildSvg(wn: BuiltNode, markup: string, ctx: RenderCtx, layout: Authori
 // parent, so nested <g> frames need it too) and `edit(icon, { width: 48, height: 48 })` scales the drawing.
 // Paints: only the vectors, never the containers — painting a <g>'s frame would put a backdrop behind the
 // art instead of recolouring it. A present-but-empty array is the compiled "none", same as applyPaint.
+// Each vector's paint waits on the span and resolves against that vector's own final box.
 function themeImportedArt(frame: any, wn: BuiltNode, ctx: RenderCtx): void {
-  const paints = paintSitesOf(wn).flatMap((site) => site.at === "runFills" ? [] : [{ at: site.at, paints: toFigmaPaintStack(site, ctx) }]);
+  const sites = paintSitesOf(wn).filter((site) => site.at !== "runFills");
+  const fail = builtNodeFailure(wn);
+  const paintVector = (vector: any): void => {
+    for (const site of sites) vector[site.at] = toFigmaPaintStack(site, paintBoxOf(vector), ctx);
+  };
   const walk = (node: any): void => {
     if ("constraints" in node) node.constraints = { horizontal: "SCALE", vertical: "SCALE" };
-    if (node.type === "VECTOR") for (const { at, paints: stack } of paints) node[at] = stack;
+    if (node.type === "VECTOR" && sites.length) queuePaintWrite(ctx.span, node, paintVector, fail);
     if (node.children) for (const child of node.children) walk(child);
   };
   for (const child of frame.children ?? []) walk(child);
@@ -1404,10 +1530,10 @@ function buildPath(wn: BuiltNode, source: { paths: VectorPaths; scale?: number }
       'Figma could not parse the path data "' + source.paths.map(p => p.data).join(" ") + '" (' + describeFailure(e) + "). Fix the path data, or pass the shape as svg markup instead.",
     );
   }
-  applyPaint(v, wn, ctx);
-  applyOwnSizing(v, layout, ctx.tokens);
-  // AFTER the paths (which set the natural box) and after applyOwnSizing (whose min/max bounds should
-  // clamp the scaled size, and be reported when they do). resize, not rescale: strokeWidth/effects are
+  applyPaint(v, wn, ctx, builtNodeFailure(wn));
+  applyBuiltOwnSizing(v, layout, ctx.tokens);
+  // AFTER the paths (which set the natural box) and the own sizing. A path is never auto-layout, so
+  // its min/max land after attachment and clamp the scaled size then; the finish diagnostics report it. resize, not rescale: strokeWidth/effects are
   // authored in the same breath and mean the number the author wrote, not that number times `scale`.
   if (source.scale !== undefined) {
     resizeToPlannedSize(v, layout, { width: Math.max(v.width * source.scale, 0.01), height: Math.max(v.height * source.scale, 0.01) });
@@ -1427,6 +1553,11 @@ const BUILDERS: Record<WriteType, (wn: BuiltNode, ctx: RenderCtx, layout: Author
   VECTOR: (wn, ctx, layout) => buildVector(wn, ctx, layout),
   INSTANCE: (wn, ctx, layout) => buildInstance(wn, ctx, layout),
 };
+
+// A queued paint's throw names the built node it was queued for, as buildNode names one it meets.
+function builtNodeFailure(wn: BuiltNode): ((cause: unknown) => unknown) | undefined {
+  return wn.sourcePath ? (cause) => locateBuiltNodeFailure(cause, wn) : undefined;
+}
 
 // Build one node and its subtree. Percent size/position is NOT resolved here — the node is built at a
 // provisional size and attachBuiltChild records it on the span for the post-walk settleApplySpan pass (which

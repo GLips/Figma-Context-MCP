@@ -9,7 +9,7 @@ import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { edit } from "./edit.js";
 import { editMany } from "./edit-many.js";
 import { find } from "./read.js";
-import { render, replace } from "./structure.js";
+import { append, render, replace } from "./structure.js";
 import { component } from "./component.js";
 import { sceneNodeToSnapshot } from "./node-to-snapshot.js";
 import { simplify } from "@framelink/core";
@@ -58,6 +58,19 @@ test("four bounds survive creation, canonical/plugin reads, edits, and explicit 
     boundsOf((await simplify([await sceneNodeToSnapshot(node, async () => null)])).nodes[0]),
     Object.fromEntries(boundKeys.map((key) => [key, undefined])),
   );
+});
+
+// Figma takes a bound only on a node already inside an auto-layout parent, so a fresh child's bounds
+// must land after it does. fill + minWidth in a wrapping row is how an agent gets an N-up grid.
+test("a created child takes all four bounds inside an auto-layout parent, through render and append", async () => {
+  const bounds = { minWidth: 200, maxWidth: 300, minHeight: 40, maxHeight: 80 };
+  const card = { type: "FRAME", width: "fill", height: 60, ...bounds } as const;
+  const grid = await render({ type: "FRAME", width: 500, layout: { mode: "row", wrap: true }, children: [card, { type: "TEXT", text: "x", ...bounds }] });
+  for (const child of grid.children!) assert.deepEqual(boundsOf(await figma.getNodeByIdAsync(child.id)), bounds);
+  const appended = await append(grid, card);
+  const node = await figma.getNodeByIdAsync(appended.id);
+  assert.deepEqual(boundsOf(node), bounds);
+  assert.ok(node.width >= 200);
 });
 
 test("same-edit bounds clamp successfully and warnings report requested, bound and actual values", async () => {
@@ -306,12 +319,16 @@ test("a built or promoted component's sizing diagnostics follow the component, n
 // Outside an instance no refused resize has been seen live, so a miss warns rather than failing the
 // write. A bound excuses only the size it clamps to, never an ignored resize.
 test("a resize Figma ignores outside an instance warns instead of failing", async () => {
-  const built = await render({ type: "FRAME", width: 200, height: 60, maxHeight: 40 });
+  const built = await render({ type: "FRAME", width: 200, height: 60 });
   const node = await figma.getNodeByIdAsync(built.id);
+  // An inert bound, as a frame that left auto layout may keep; Figma refuses writing one here.
+  node._maxHeight = 40;
   diagnostics.discardFrom(0);
   node.resize = () => {};
   await edit(built, { height: 48 });
   assert.match(warnings().join("\n"), /flcm\.edit: asked for height 48; Figma made it 60/);
+  await edit(built, { maxHeight: "none" });
+  assert.equal(node.maxHeight, null);
 });
 
 // A built node is sized before its words are recorded; the clamp and the miss still excuse them.

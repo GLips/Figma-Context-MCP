@@ -379,9 +379,9 @@ function applyBuiltComponent({ tree, parent, place, resources, definitions, opti
   // same call; the other is an insert landing inside a component (structure.ts's applyInsert, which
   // has one already declaring them). See RenderCtx.bindings.
   const ctx = beginRenderWalk({ ...resources, span }, { bindings: true });
-  // The landing every tree-placing verb shares (render.landTree), overlap notice included. Only
+  // The landing every tree-placing verb shares (render.landTree), page-root rule included. Only
   // then is there a laid-out node to convert.
-  const root = landTree(parent, place, tree, ctx, SUBJECT, true);
+  const root = landTree(parent, place, tree, ctx, SUBJECT, SUBJECT);
   // The seal opens on the FRAME, before the conversion: createComponentFromNode is the likeliest
   // Figma refusal in this verb, and the frame is the identity the author authored and can act on
   // (the component it would have become doesn't exist to be named).

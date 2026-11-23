@@ -13,8 +13,18 @@
 //
 // Not a permission: `globalThis.figma` is still the real one. The bar is that accidental code stops,
 // as with fig-71's read-only runs.
+//
+// loadFontAsync is the one method it changes: a font name goes through flcm's per-run font cache
+// (fonts.ts), because a background window leaves some load pending forever, so every repeat load
+// in a raw loop is one more chance to stall the run.
 import { CANCELLED_BECAUSE, currentHost, isThenable, reportCall, untilCancelled } from "./host.js";
 import { FlcmError } from "./flcm-error.js";
+import { loadFontForRun } from "./fonts.js";
+
+function isFontName(value: unknown): value is FontName {
+  const font = value as Partial<FontName> | null;
+  return typeof font === "object" && font !== null && typeof font.family === "string" && typeof font.style === "string";
+}
 
 /** Refuse the agent's next figma.* access once the run may not continue. */
 function refuse(key: string | symbol): void {
@@ -47,12 +57,20 @@ export function agentFigma(): PluginAPI {
     wrapped.set(key, { original, call });
     return call;
   };
+  // The cache's one Figma call reports and cancels itself (scene-access.ts → awaitNative). Anything
+  // but a font name goes to Figma as written, so Figma words the refusal.
+  const loadFontAsync = (font: unknown): Promise<void> => {
+    refuse("loadFontAsync");
+    if (isFontName(font)) return loadFontForRun(font);
+    return callable("loadFontAsync", real.loadFontAsync)(font) as Promise<void>;
+  };
 
   // The target is a stand-in, not `real`: a proxy must return a non-configurable property's own
   // value, and Figma's methods may be, which would forbid handing back the reporting wrapper.
   return new Proxy(Object.create(null) as PluginAPI, {
     get(_, key) {
       refuse(key);
+      if (key === "loadFontAsync") return loadFontAsync;
       const value: unknown = Reflect.get(real, key, real);
       return typeof value === "function" ? callable(key, value) : value;
     },

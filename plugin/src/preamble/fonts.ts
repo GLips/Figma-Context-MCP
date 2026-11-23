@@ -46,7 +46,8 @@ function fontLabel(font: { family: string; style: string }): string {
 }
 
 // Each style's load this run, settled or in flight, so concurrent verbs share one call. A failed
-// load is forgotten, so a later verb may try it again.
+// load is forgotten, so a later verb may try it again. The agent's raw figma.loadFontAsync shares
+// it too (agent-figma.ts): a loop loading every node's font makes one Figma call per font.
 const fontLoads = new Map<string, Promise<void>>();
 
 // A run's caches belong to its run: its host and its document. Each run evals a fresh preamble, so
@@ -64,7 +65,7 @@ function useRunCaches(): void {
   availableFonts = null;
 }
 
-function loadFont(font: { family: string; style: string }): Promise<void> {
+export function loadFontForRun(font: { family: string; style: string }): Promise<void> {
   useRunCaches();
   const label = fontLabel(font);
   let load = fontLoads.get(label);
@@ -231,7 +232,7 @@ export async function loadFontsForTextEdits(edits: readonly EditFontNeed[], buil
   const live: FontName[] = [];
   for (const { node } of reflowing) live.push(...liveFontsOf(node as TextNode));
   // A pasted-back text keeps a font this machine lacks; the gate refuses only a write that needs it.
-  await Promise.all(live.map((font) => loadFont(font).catch(() => { unavailableFonts.add(fontLabel(font)); })));
+  await Promise.all(live.map((font) => loadFontForRun(font).catch(() => { unavailableFonts.add(fontLabel(font)); })));
   const authored = reflowing.filter(
     ({ patch }) => patch.textStyle?.style || namesFontIdentity(patch.textStyle) || (patch.runs || []).some((r) => namesFontIdentity(r.style)),
   );
@@ -310,19 +311,19 @@ export async function loadFontsForTree(tree: WriteNode, tokens?: ResolvedTokens)
   collectText(tree, needs, styles);
   for (const ref of styles) {
     const font = (styleFor(ref, tokens) as TextStyle).fontName;
-    await loadFont(font);
+    await loadFontForRun(font);
     resolved[styleKey(ref)] = font;
   }
   const loadNearest = async (want: { family?: string; weight?: number | string }, italic: boolean) => {
     const family = want.family && byFamily[want.family] ? want.family : fallbackFamily;
     const style = nearestStyle(byFamily[family] || ["Regular"], wantWeight(want.weight), italic);
     try {
-      await loadFont({ family, style });
+      await loadFontForRun({ family, style });
       return { family, style };
     } catch (e) {
       // The matched style label can still be rejected (label drift); fall back to Regular rather than
       // taking down the whole render over one node's font.
-      await loadFont({ family, style: "Regular" }).catch(() => {});
+      await loadFontForRun({ family, style: "Regular" }).catch(() => {});
       return { family, style: "Regular" };
     }
   };

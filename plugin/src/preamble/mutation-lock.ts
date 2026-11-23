@@ -38,7 +38,7 @@ import { beginAnnotationMutation, removeFailedAnnotationCategories } from "./ann
 import { CANCELLED_BECAUSE, hostRunCancellation, refuseIfRunFinished, reportCall } from "./host.js";
 import { openApplySpan, retargetSpanNode, type ApplySpan } from "./apply-span.js";
 import { settleApplySpan } from "./bridge.js";
-import { committedVerbCount, recordCommittedVerb } from "./verb-error.js";
+import { recordCommittedVerb } from "./verb-error.js";
 import { beginObligationLedger, retargetObligationNode } from "./obligation.js";
 import { finalizeMutatingCall, type VerifiedStyleLinks } from "./call-finalizer.js";
 import { ConcurrentEditError, FlcmError, appendToFailure, asFlcmError, describeFailure, type FlcmErrorNode } from "./flcm-error.js";
@@ -145,6 +145,7 @@ function refuseIfCancelled(): void {
  *
  *     entry seal → stamp → apply → settle span → finalize → style links → build → success commit   (one undo step)
  *     entry seal → stamp → any of those throws → commit + trigger (seal the partial writes, pop that step)
+ *     prepare returns SettledWithoutWriting → its result, after the cancellation checks (no seal, no step)
  *
  * gate and apply are SYNCHRONOUS BY TYPE, and so is the builder: none can suspend, so nothing can
  * interleave between a gate's read, the seal, and apply's writes. Anything a verb wants to await
@@ -161,7 +162,7 @@ function refuseIfCancelled(): void {
  *
  * The failure path's commit is LOAD-BEARING, not a bookkeeping nicety: figma.triggerUndo() reverts
  * the last COMMITTED step and swallows uncommitted trailing writes with it (hand-verified
- * 2026-08-07; scripts/probe-commit-undo.mjs is the standing runbook). Bare triggerUndo over the
+ * 2026-08-07; scripts/probes/commit-undo.ts is the standing runbook). Bare triggerUndo over the
  * failed verb's writes would eat the previous step too. The entry seal plus the stamp are what
  * bound the pop: whatever preceded the verb — earlier verbs, raw figma.* writes, a human's edit —
  * is already sealed into its own step, and the stamp guarantees THIS verb's step exists, so
@@ -233,17 +234,13 @@ async function linkVerifiedStyles(links: VerifiedStyleLinks): Promise<void> {
   }
 }
 
-// The one place a failed call says what of the run still stands; no throw site words it. Every
-// failure leaving the lock rolled back all of its call, except an unrolled concurrent edit.
+// The one place a failed call says what of itself still stands; no throw site words it. Every
+// failure leaving the lock rolled back all of its call, except an unrolled concurrent edit, whose
+// error already says its changes stayed. The rest of the run is the server's to word
+// (FAILED_RUN_KEPT_CHANGES): a verb can't see raw figma.* writes, nor siblings that land after it.
 function sayWhatWasKept(cause: unknown): FlcmError {
-  const keptOnCanvas = cause instanceof ConcurrentEditError && cause.keptOnCanvas;
-  // A call whose changes stayed was counted already, and it isn't "before" itself.
-  const before = committedVerbCount() - (keptOnCanvas ? 1 : 0);
-  const earlier = before === 0 ? "no call before it in this run changed the file"
-    : before === 1 ? "the 1 call before it that changed the file was kept"
-    : "the " + before + " calls before it that changed the file were kept";
-  if (keptOnCanvas) return appendToFailure(cause, earlier[0].toUpperCase() + earlier.slice(1) + ".");
-  return appendToFailure(cause, "Nothing from this call was kept" + (before === 0 ? ", and " : "; ") + earlier + ".");
+  if (cause instanceof ConcurrentEditError && cause.keptOnCanvas) return cause;
+  return appendToFailure(cause, "Nothing from this call was kept.");
 }
 
 const UNDO_STEP_STAMP_KEY = "flcm/undo-step";
@@ -253,9 +250,18 @@ function stampUndoStep(): string {
   return stamp;
 }
 
+/**
+ * What a prepare returns when the call's outcome already holds and nothing is to be written (remove
+ * of a node already gone). The verb keeps its place in the queue, but takes no seal, no undo step and
+ * none of the write-side checks, and doesn't count among the calls that changed the file.
+ */
+export class SettledWithoutWriting<T> {
+  constructor(readonly result: T) {}
+}
+
 export function enterMutatingVerb<P, G, T>(
   verb: string,
-  prepare: () => Promise<P>,
+  prepare: () => Promise<P | SettledWithoutWriting<T>>,
   gate: (prepared: P) => SyncOnly<G>,
   apply: (gated: G, span: ApplySpan) => SyncOnly<VerbResultBuilder<T>>,
 ): Promise<T> {
@@ -277,6 +283,10 @@ export function enterMutatingVerb<P, G, T>(
       // during them is the same kind of fact, read at the same place.
       refuseIfRunFinished();
       refuseIfCancelled();
+      if (prepared instanceof SettledWithoutWriting) {
+        registerResult(prepared.result);
+        return prepared.result;
+      }
       refuseIfDevMode();
       invalidateSceneAccess();
       beginObligationLedger();
@@ -319,7 +329,7 @@ export function enterMutatingVerb<P, G, T>(
         // didn't, an edit made in Figma while the verb awaited its style links joined its undo step,
         // and Figma then undid none of it.
         if (figma.root.getPluginData(UNDO_STEP_STAMP_KEY) === stamp) {
-          // Its changes stay on the canvas, so it counts among the calls that changed the file.
+          // Its changes stay on the canvas, so it counts toward the run's documentChanged (run-executor.ts).
           recordCommittedVerb();
           throw new ConcurrentEditError({ unrolled: err });
         }

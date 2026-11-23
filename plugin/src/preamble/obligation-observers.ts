@@ -18,10 +18,11 @@ import { normalizePathData } from "./path.js";
 import { AXES, layoutModeOf, type Axis } from "./layout-mode.js";
 import { readKey } from "./identity.js";
 import { fontHonoursWords } from "./fonts.js";
+import { toFigmaPaint, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import type { ApplySpan, StyleSlot } from "./apply-span.js";
 import {
   concessionsOnNode, describeObligationTarget, resolveObligationTarget,
-  type BindableObligationRequest, type Obligation, type ObligationKind, type ObligationRequests, type PaintStackRequest,
+  type BindableObligationRequest, type Obligation, type ObligationKind, type ObligationRequests, type ObligedPaint,
   type RealizationConcession, type TextFieldRequest, type TextMetricValue, type TextRange,
 } from "./obligation.js";
 
@@ -116,8 +117,27 @@ function canonicalPaints(paints: readonly ScenePaint[] | symbol | undefined, has
     });
 }
 
+/** Native paints, and which of them can name their image hash. */
+interface AskedPaints { paints: readonly ScenePaint[]; hashKnown: readonly boolean[] }
+
+// The authored stack as Figma would store it on a node of `box`, through the conversion the write
+// used. A url image's hash is minted by the write that fetches it, so the request can't name it.
+function askedPaints(paints: readonly ObligedPaint[], box: PaintBox): AskedPaints {
+  const asked = paints.map((paint): { paint: ScenePaint; hashKnown: boolean } => {
+    if (paint.kind === "image") {
+      const hash = "hash" in paint ? paint.hash : null;
+      const tile = "hash" in paint && paint.scalingFactor != null ? { scalingFactor: paint.scalingFactor } : {};
+      return { paint: { type: "IMAGE", scaleMode: paint.scaleMode, imageHash: hash, ...tile, ...imagePaintAdjustments(paint) } as ScenePaint, hashKnown: hash !== null };
+    }
+    const native = toFigmaPaint(paint, box) as unknown as Record<string, unknown>;
+    if (paint.kind === "solid" && paint.variableId) native.boundVariables = { color: { type: "VARIABLE_ALIAS", id: paint.variableId } };
+    return { paint: native as unknown as ScenePaint, hashKnown: true };
+  });
+  return { paints: asked.map((a) => a.paint), hashKnown: asked.map((a) => a.hashKnown) };
+}
+
 /** Whether `live` (Figma's bottom-first storage) holds the requested stack, at read precision. */
-function paintsMatch(live: readonly ScenePaint[] | symbol | undefined, request: Pick<PaintStackRequest, "paints" | "hashKnown">, hasChildren: boolean): boolean {
+function paintsMatch(live: readonly ScenePaint[] | symbol | undefined, request: AskedPaints, hasChildren: boolean): boolean {
   if (typeof live === "symbol") return false;
   const asked = canonicalPaints(request.paints, hasChildren);
   const held = canonicalPaints(live, hasChildren);
@@ -192,8 +212,8 @@ function metricMatches(held: any, value: TextMetricValue | { variableId: string 
   return value.unit === "AUTO" || pixelRound(held.value) === pixelRound(value.value);
 }
 
-/** Whether one segment carries one requested field; `onText` decides the paint spelling. */
-function segmentCarries(style: any, request: TextFieldRequest, onText: boolean): boolean {
+/** Whether one segment carries one requested field; `onText` decides the paint spelling, `box` places it. */
+function segmentCarries(style: any, request: TextFieldRequest, onText: boolean, box: PaintBox): boolean {
   const bound = (field: string): string | null => style.boundVariables?.[field]?.id ?? null;
   switch (request.field) {
     case "fontName": {
@@ -215,7 +235,7 @@ function segmentCarries(style: any, request: TextFieldRequest, onText: boolean):
     case "textDecoration": case "textCase":
       return (style[request.field] ?? DEFAULT_SEGMENT[request.field]) === request.value;
     case "fills":
-      return paintsMatch(style.fills, request, onText);
+      return paintsMatch(style.fills, askedPaints(request.paints, box), onText);
     case "hyperlink":
       return style.hyperlink?.type === "URL" && style.hyperlink.value === request.url;
   }
@@ -239,10 +259,11 @@ function describeSegmentField(style: any, request: TextFieldRequest): string {
   }
 }
 
-function describeTextFieldRequest(request: TextFieldRequest): string {
+// A run's fill is described against the box of the text it sits on, so it takes that box.
+function describeTextFieldRequest(request: TextFieldRequest, box: PaintBox): string {
   switch (request.field) {
     case "fontName": return JSON.stringify(request.font.family + " " + request.font.style);
-    case "fills": return "the fill " + describePaints(request.paints, false);
+    case "fills": return "the fill " + describePaints(askedPaints(request.paints, box).paints, false);
     case "hyperlink": return JSON.stringify(request.url);
     case "textDecoration": case "textCase": return JSON.stringify(request.value);
     default: {
@@ -259,15 +280,38 @@ function readBaseTextField(node: any, request: TextFieldRequest, except: readonl
   const segments = segmentsOf(node);
   const onText = node.type === "TEXT";
   const styles = segments.length ? baseSegments(segments, except).map((s) => s.style) : [nodeAsSegment(node)];
-  const miss = styles.find((style) => !segmentCarries(style, request, onText));
+  const miss = styles.find((style) => !segmentCarries(style, request, onText, paintBoxOf(node)));
   return miss ? { holds: false, ended: describeSegmentField(miss, request) } : { holds: true, ended: "" };
 }
+
+// A font or metric request names no paint, so its description needs no box to place one in.
+const NO_PAINT_BOX: PaintBox = { width: 0, height: 0 };
 
 function baseTextObserver<K extends "fontIdentity" | "textMetric">(): ObligationObserver<K, TextFieldReading> {
   return {
     read: (node, request) => readBaseTextField(node, request as TextFieldRequest, request.except),
     realizes: (reading) => reading.holds,
-    describeRequest: (request) => describeTextFieldRequest(request as TextFieldRequest),
+    describeRequest: (request) => describeTextFieldRequest(request as TextFieldRequest, NO_PAINT_BOX),
+    describeReading: (reading) => reading.ended,
+  };
+}
+
+// Every field of every run holds on each segment the run covers.
+function textRunsObserver<K extends "textRuns" | "textRunFills">(noun: string): ObligationObserver<K, TextFieldReading> {
+  return {
+    read: (node: any, request) => {
+      const segments = segmentsOf(node);
+      const box = paintBoxOf(node);
+      for (const run of request.runs) {
+        for (const field of run.fields) {
+          const miss = segments.find((segment) => overlaps(segment, [run.start, run.end]) && !segmentCarries(segment.style, field, true, box));
+          if (miss) return { holds: false, ended: "characters " + run.start + "–" + run.end + " " + describeSegmentField(miss.style, field) + " where asked " + describeTextFieldRequest(field, box) };
+        }
+      }
+      return { holds: true, ended: "" };
+    },
+    realizes: (reading) => reading.holds,
+    describeRequest: (request) => request.runs.length + " " + noun + (request.runs.length === 1 ? "" : "s"),
     describeReading: (reading) => reading.ended,
   };
 }
@@ -361,6 +405,7 @@ interface ObligationReadings {
   annotations: string;
   characters: string;
   textRuns: TextFieldReading;
+  textRunFills: TextFieldReading;
   fontIdentity: TextFieldReading;
   textMetric: TextFieldReading;
   textAlign: string | undefined;
@@ -446,10 +491,10 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
       // A literal stack is an unstyled slot: the same paints under a style are still the style's.
       if (typeof styleId === "string" && styleId !== "") return { holds: false, ended: "the style " + JSON.stringify(styleId) };
       if (node.type === "TEXT" && request.slot === "fills") {
-        return readBaseTextField(node, { field: "fills", paints: request.paints, hashKnown: request.hashKnown }, request.except);
+        return readBaseTextField(node, { field: "fills", paints: request.paints }, request.except);
       }
       const live = node[request.slot];
-      return paintsMatch(live, request, hasChildren) ? { holds: true, ended: "" } : { holds: false, ended: describePaints(live, hasChildren) };
+      return paintsMatch(live, askedPaints(request.paints, paintBoxOf(node)), hasChildren) ? { holds: true, ended: "" } : { holds: false, ended: describePaints(live, hasChildren) };
     },
     realizes: (reading) => reading.holds,
     describeRequest: (request) => request.spelled,
@@ -512,21 +557,8 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
     describeReading: (reading) => reading,
   },
   characters: equalityObserver((node) => node.characters),
-  textRuns: {
-    read: (node: any, request) => {
-      const segments = segmentsOf(node);
-      for (const run of request.runs) {
-        for (const field of run.fields) {
-          const miss = segments.find((segment) => overlaps(segment, [run.start, run.end]) && !segmentCarries(segment.style, field, true));
-          if (miss) return { holds: false, ended: "characters " + run.start + "–" + run.end + " " + describeSegmentField(miss.style, field) + " where asked " + describeTextFieldRequest(field) };
-        }
-      }
-      return { holds: true, ended: "" };
-    },
-    realizes: (reading) => reading.holds,
-    describeRequest: (request) => request.runs.length + " styled run" + (request.runs.length === 1 ? "" : "s"),
-    describeReading: (reading) => reading.ended,
-  },
+  textRuns: textRunsObserver<"textRuns">("styled run"),
+  textRunFills: textRunsObserver<"textRunFills">("run fill"),
   fontIdentity: baseTextObserver<"fontIdentity">(),
   textMetric: baseTextObserver<"textMetric">(),
   textAlign: {

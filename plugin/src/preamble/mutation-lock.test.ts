@@ -427,17 +427,16 @@ test("a resource load rejecting with `undefined` still fails prepare — never a
   assert.equal(figma.currentPage.children.length, 0);
 });
 
-test("a failing verb names the call and what was kept, and its stack points only at the caller", async () => {
+test("a failing verb names the call and says only what of itself was kept, and its stack points only at the caller", async () => {
   const flcm = await import("./runtime.js");
+  // An earlier call changed the file; the failing call's error makes no claim about it.
   await flcm.render({ type: "RECTANGLE", width: 10, height: 10 });
   const out = await flcm.render({ type: "RECTANGLE", width: 10, height: 10 });
-  // Two at least, so the count is plural however many earlier tests committed.
-  const kept = committedVerbCount();
   await assert.rejects(flcm.edit(out, { opacity: "bad" } as never), (err: unknown) => {
     assert(err instanceof FlcmError);
     assert.equal(err.call, "flcm.edit");
     assert.match(err.message, /^flcm\.edit: /);
-    assert(err.message.endsWith("Nothing from this call was kept; the " + kept + " calls before it that changed the file were kept."));
+    assert(err.message.endsWith("Nothing from this call was kept."));
     // flcm's own frames are cut; what's left is the line that called the verb.
     assert.match(err.stack ?? "", /mutation-lock\.test\.ts/);
     assert.doesNotMatch(err.stack ?? "", /preamble\/(?!mutation-lock\.test)[\w-]+\.ts/);

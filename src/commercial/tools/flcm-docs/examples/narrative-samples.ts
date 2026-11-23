@@ -53,6 +53,14 @@ export async function mentalModelSamples(flcm: Flcm, session: { root: string; sc
   return [call1, call2];
 }
 
+export async function renderBesideSample(flcm: Flcm, card: string): Promise<AuthoredTree> {
+  // sample:start renderBeside
+  const box = await flcm.measure(card);
+  return flcm.render({ type: "FRAME", name: "Card, dark", width: box.width, height: box.height,
+    left: box.x + box.width + 80, top: box.y });
+  // sample:end
+}
+
 export function richTextSamples() {
   // sample:start markdownText
   const message: NodeSpec = { type: "TEXT", text: "Ship it **today** — see the [runbook](https://ex.co/run) first." };
@@ -83,6 +91,16 @@ export function layoutSamples() {
   ] };
   // sample:end
   return [track, card];
+}
+
+export async function narrowingSamples(flcm: Flcm, row: AuthoredTree) {
+  // sample:start wrapGrid
+  // three cards across a 600 row become two per line in 340: each fills, but no narrower than 148
+  await flcm.editMany([
+    { id: row.id!, width: 340, layout: { wrap: true, gap: 12 } },
+    ...row.children!.map((card) => ({ id: card.id!, width: "fill" as const, minWidth: 148 })),
+  ]);
+  // sample:end
 }
 
 export async function vectorSamples(flcm: Flcm) {
@@ -173,10 +191,16 @@ export async function pageSamples(flcm: Flcm) {
   // sample:end
 }
 
-export async function editSamples(flcm: Flcm) {
+export async function editSamples(flcm: Flcm, names: string[]) {
   // sample:start editMany
   const cards = await flcm.find({ type: "FRAME", name: /^Card$/ });
   await flcm.editMany(cards.map((card) => ({ id: card.id, fill: "#F6F7F9", borderRadius: 12 })));
+  // sample:end
+
+  // sample:start editManySublayers
+  const rows = await flcm.find({ type: "INSTANCE", name: "Row" });
+  const labels = await Promise.all(rows.map((row) => flcm.findOne({ type: "TEXT", name: "Label", within: row })));
+  await flcm.editMany(labels.map((label, i) => ({ id: label.id, text: names[i] }))); // I<row>;<path> ids
   // sample:end
 }
 

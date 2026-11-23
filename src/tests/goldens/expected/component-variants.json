@@ -74,26 +74,28 @@
               "componentId": "11:5"
             },
             "11:10": {
-              "height": 40,
-              "children": [
-                {
-                  "id": "11:20",
-                  "name": "Filled Line",
-                  "type": "TEXT",
-                  "text": "Hello world",
-                  "textStyle": "style_9f723b14",
-                  "fill": "fill_314185fc"
-                },
-                {
-                  "id": "11:21",
-                  "name": "Filled Line 2",
-                  "type": "TEXT",
-                  "text": "Second line",
-                  "textStyle": "style_9f723b14",
-                  "fill": "fill_314185fc"
-                }
-              ]
+              "height": 40
             }
+          },
+          "slots": {
+            "Content": [
+              {
+                "id": "11:20",
+                "name": "Filled Line",
+                "type": "TEXT",
+                "text": "Hello world",
+                "textStyle": "style_9f723b14",
+                "fill": "fill_314185fc"
+              },
+              {
+                "id": "11:21",
+                "name": "Filled Line 2",
+                "type": "TEXT",
+                "text": "Second line",
+                "textStyle": "style_9f723b14",
+                "fill": "fill_314185fc"
+              }
+            ]
           }
         }
       ]

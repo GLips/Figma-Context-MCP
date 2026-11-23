@@ -6,15 +6,19 @@
 // so we test them directly: each out-of-subset metric must THROW naming the value, never silently coerce.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { length, lineHeight, letterSpacing, parseCssEffects, parseFill } from "./css.js";
+import { boxShorthand, cornerRadii, length, lineHeight, letterSpacing, parseCssEffects, parseFill } from "./css.js";
+import { parseGridTracks } from "./grid-tracks.js";
 
 test("length: number and strict Npx pass; out-of-subset units and junk throw", () => {
   assert.equal(length(24), 24);
   assert.equal(length("24px"), 24);
   assert.equal(length("-4px"), -4);
   assert.equal(length("0.5px"), 0.5);
-  // The parseFloat leniency this fix removes: each of these used to silently coerce to a wrong number.
-  for (const bad of ["8em", "50%", "12foo", "24", "px", ""]) {
+  // CSS's one unitless length.
+  assert.equal(length("0"), 0);
+  assert.equal(length("-0.0"), 0);
+  // parseFloat's leniency would read each of these as a wrong number; only zero is unitless.
+  for (const bad of ["8em", "50%", "12foo", "24", "0em", "px", ""]) {
     assert.throws(() => length(bad), /expected a number or "Npx"/, `length(${JSON.stringify(bad)}) should throw`);
   }
 });
@@ -55,6 +59,22 @@ test("parseCssEffects: a bare 0 is a length, any other unitless number is not", 
   assert.deepEqual(bare, unit);
   // A unitless NON-zero is not a CSS length — it falls through to the color and fails there.
   assert.throws(() => parseCssEffects({ boxShadow: "0 2 6 rgba(0,0,0,0.18)" }), /box-shadow/);
+});
+
+test("a unitless 0 reads as 0px in a shorthand, and any other unitless number still fails", () => {
+  assert.deepEqual(boxShorthand("0 48px", "padding"), { top: 0, right: 48, bottom: 0, left: 48 });
+  assert.deepEqual(cornerRadii("8px 8px 0 0", "borderRadius"), { topLeft: 8, topRight: 8, bottomRight: 0, bottomLeft: 0 });
+  assert.throws(() => boxShorthand("12 48px", "padding"), /a bare number other than 0 needs px/);
+});
+
+test("blur, grid tracks and gradient stops take a unitless 0 like every other length", () => {
+  assert.deepEqual(parseCssEffects({ filter: "blur(0)" }), parseCssEffects({ filter: "blur(0px)" }));
+  assert.throws(() => parseCssEffects({ filter: "blur(-1px)" }), /only blur\(Npx\)/);
+  assert.deepEqual(parseCssEffects({ filter: "blur(.5PX)" }), parseCssEffects({ filter: "blur(0.5px)" }));
+  assert.deepEqual(parseGridTracks("0 1fr", "gridTemplateColumns"), [{ type: "FIXED", value: 0 }, { type: "FLEX", value: 1 }]);
+  assert.throws(() => parseGridTracks("0fr", "gridTemplateColumns"), /unsupported grid track/);
+  assert.deepEqual(parseFill("linear-gradient(90deg, #f00 0, #00f)", "fill"), parseFill("linear-gradient(90deg, #f00 0%, #00f)", "fill"));
+  assert.deepEqual(parseFill("linear-gradient(0, #f00, #00f)", "fill"), parseFill("linear-gradient(0deg, #f00, #00f)", "fill"));
 });
 
 test("radial-gradient: the heads a read emits parse; anything the head can't carry throws", () => {

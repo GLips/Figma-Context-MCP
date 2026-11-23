@@ -46,9 +46,19 @@ function radialTransform(cxPct: number, cyPct: number): Transform {
   return [[0.5, 0, 0.5 * (1 - cxPct / 100)], [0, 0.5, 0.5 * (1 - cyPct / 100)]];
 }
 
+/** The box a paint lands on: its node's settled width and height (a text range's, its text node's). */
+export interface PaintBox { readonly width: number; readonly height: number }
+
+/** A paint's landing box, read off the live node it lands on. Read it only once the node's geometry has settled. */
+export function paintBoxOf(node: { width: number; height: number }): PaintBox {
+  return { width: node.width, height: node.height };
+}
+
 // WritePaint -> the plugin's Paint. The bridge routes every fill/stroke through here; it is the single
 // typed->plugin boundary for paint, so the one unavoidable plugin-typings cast lives here, not at call sites.
-export function toFigmaPaint(paint: WritePaint): Paint {
+// Every caller hands it the box the paint lands on, so a gradient's geometry can be resolved against
+// that box. Today's transforms are already fractions of the box, so they pass through unchanged.
+export function toFigmaPaint(paint: WritePaint, _box: PaintBox): Paint {
   const blend = paint.blendMode ? { blendMode: paint.blendMode } : {};
   if (paint.kind === "solid") {
     return { type: "SOLID", color: paint.color, opacity: paint.opacity, ...blend };
