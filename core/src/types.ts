@@ -185,6 +185,11 @@ export interface SimplifiedNode extends NodeGeometry {
   name?: string;
   type?: string; // e.g. FRAME, TEXT, INSTANCE, RECTANGLE, etc. Absent on template refs (type lives in the template body).
   /**
+   * A FRAME directly on a page or in a section: a screen drawn at a fixed size, which its width and
+   * height state. Read-only context; never `false`, absent on every other node.
+   */
+  artboard?: true;
+  /**
    * Reference into `SimplifiedDesign.templates`. When set, the node's body lives
    * in the shared template and only id/name/children/template are kept here.
    */

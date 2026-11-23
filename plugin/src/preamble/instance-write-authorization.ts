@@ -175,7 +175,7 @@ function classifyOrRefuse(subject: string | undefined, who: FlcmErrorNode, node:
 
 const AXIS_PARTS = { horizontal: "width", vertical: "height" } as const;
 
-/** `layout` minus its realize-only fields. An axis takes its sizing, px, percent and designed size with it. */
+/** `layout` minus its realize-only fields. An axis takes its sizing, px and percent with it. */
 function withoutRealizeOnlyLayout(layout: WriteLayout, realizeOnly: RealizeOnlyFields): WriteLayout {
   const out: WriteLayout = { ...layout };
   for (const key of Object.keys(out) as (keyof WriteLayout)[]) if (realizeOnly.has(`layout:${key}`)) delete out[key];
@@ -183,9 +183,9 @@ function withoutRealizeOnlyLayout(layout: WriteLayout, realizeOnly: RealizeOnlyF
     if (!realizeOnly.has(`axis:${axis}`)) continue;
     const dim = AXIS_PARTS[axis];
     if (out.sizing) out.sizing = withoutPart(out.sizing, axis);
-    for (const bag of ["dimensions", "percentSize", "designedSize"] as const) if (out[bag]) (out as any)[bag] = withoutPart(out[bag]!, dim);
+    for (const bag of ["dimensions", "percentSize"] as const) if (out[bag]) (out as any)[bag] = withoutPart(out[bag]!, dim);
   }
-  for (const bag of ["sizing", "dimensions", "percentSize", "designedSize"] as const) if (out[bag] && !Object.keys(out[bag]!).length) delete out[bag];
+  for (const bag of ["sizing", "dimensions", "percentSize"] as const) if (out[bag] && !Object.keys(out[bag]!).length) delete out[bag];
   return out;
 }
 

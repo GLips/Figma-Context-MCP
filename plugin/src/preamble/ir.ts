@@ -356,10 +356,6 @@ export interface WriteLayout {
   // Absent unless the author wrote a percent.
   percentSize?: { width?: number; height?: number };
   percentPos?: { x?: number; y?: number };
-  // The px a read root's `"fill"` axis measured where it was read (its `designedWidth`/`designedHeight`).
-  // Inert under a frame, where fill still means fill; a page has no size to fill, so a root landing on
-  // one takes this as a fixed size instead (foldDesignedSizeForPage). Present only beside a fill axis.
-  designedSize?: { width?: number; height?: number };
   // Explicit Figma-constraint override for a positioned child — how it responds when the parent resizes.
   // Overrides the constraint the bridge auto-derives from the child's size/position intent (fill→STRETCH,
   // "N%"→SCALE, percent position→CENTER, else pinned to the near edge). Absent unless the author wrote
@@ -581,7 +577,7 @@ export interface Handle extends Identity {
   // MEASURED px, always. render() just laid the tree out, so the settled number is ground truth and the
   // whole reason to look: a 35%-wide bar's real width, a hugged frame's real height. Always a number so the
   // obvious reach — `bar.width + 8` — is always right; the sizing RULE behind it lives in `intent`, where it
-  // can't be mistaken for a measurement (the same split the read side makes with width vs designedWidth).
+  // can't be mistaken for a measurement.
   width: number;
   height: number;
   // The sizing rule on an axis the LAYOUT owns, so an agent can tell a measurement it may reuse from one it
@@ -590,9 +586,8 @@ export interface Handle extends Identity {
   // there the measurement IS the intent, and a second field would only cost context.
   //
   // The words are the read side's own (core SimplifiedDimension), taken from the same mapper `find` uses
-  // (core convertSizing), so `render`'s intent and `find`'s width/height can't disagree. Numbers and
-  // "contextual" are excluded: a number is what `width` above already carries, and "contextual" describes a
-  // root the read path SEVERED from its parent — a rendered root is a real page child, never that.
+  // (core convertSizing), so `render`'s intent and `find`'s width/height can't disagree. Numbers are
+  // excluded: a number is what `width` above already carries.
   intent?: { width?: Extract<SimplifiedDimension, "fill" | "hug">; height?: Extract<SimplifiedDimension, "fill" | "hug"> };
   position?: "absolute";
   left?: number;
@@ -603,7 +598,7 @@ export interface Handle extends Identity {
 // layout world-model, so an agent gets the lay of the land (containers, sizing intent, out-of-flow
 // positioning) without paying for a full `get`. It is a SPARSE PROJECTION of the same canonical read shape
 // `get` emits (Invariant 1) — every field's name and leaf format is the core's own: width/height are the
-// vocabulary's SimplifiedDimension (a px number ONLY on an authored-fixed axis; "fill"/"hug"/"contextual"
+// vocabulary's SimplifiedDimension (a px number ONLY on an authored-fixed axis; "fill"/"hug"
 // carry intent, never a misleading computed px), layout carries just the container mode, and
 // position/left/top mirror NodeGeometry, emitted only when the node is out of its parent's auto-layout flow.
 // Same geometry spelling as the write-side Handle, on the same emission rules. Where they part is the SHAPE
@@ -622,6 +617,7 @@ export interface SlimHandle extends Identity {
   annotations?: SimplifiedNode["annotations"];
   /** Unresolved comment threads pointing at this node; read them with get_figma_comments. */
   comments?: number;
+  artboard?: SimplifiedNode["artboard"];
   width?: SimplifiedNode["width"];
   height?: SimplifiedNode["height"];
   layout?: { mode: SimplifiedLayout["mode"] };

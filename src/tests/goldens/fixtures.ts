@@ -65,7 +65,7 @@ function fileResponse(
 
 // ---------------------------------------------------------------------------
 // 1. Plain frame — solid-fill flattening, strokes, corner radius, opacity,
-//    drop shadow, root contextual sizing, nested text + invisible child.
+//    drop shadow, root fixed sizing, nested text + invisible child.
 // ---------------------------------------------------------------------------
 const plainFrame = fileResponse("Plain Frame", [
   node({

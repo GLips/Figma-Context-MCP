@@ -531,7 +531,6 @@ function overrideSite(plan: EditPlan, context: InstanceContextFacts) {
   return {
     instance: { ownWritesLockedBy: context.ownWritesLockedBy, isInstanceRoot: false },
     parentMode: layoutModeOf(parent && "layoutMode" in parent ? (parent as { layoutMode?: string }) : undefined),
-    onPage: false,
   };
 }
 

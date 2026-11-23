@@ -173,7 +173,6 @@ export const INSTANCE_WRITE_LAYOUT_VERDICTS: { readonly [K in keyof Required<Wri
   aspectRatio: rule("instance.aspect-lock"),
   percentSize: { kind: "by-sizing-plan" },
   percentPos: rule("instance.transform"),
-  designedSize: { kind: "not-a-write", decidedBy: "percent and page-root resolution (layout-legality.ts)" },
   constraints: rule("instance.constraints"),
   position: rule("instance.positioning"),
   left: rule("instance.transform"),

@@ -45,7 +45,7 @@ import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, typ
 import { queueStyleLink, settlePivot, type ApplySpan } from "./apply-span.js";
 import { own } from "./validate.js";
 import {
-  assertLayoutRealizableForType, assertGridSizing, assertPercentResolvable, assertSizingResolvesAgainstParentFrame, foldDesignedSizeForPage, ParentFlowFacts,
+  assertLayoutRealizableForType, assertGridSizing, assertPercentResolvable, assertSizingResolvesAgainstParentFrame, ParentFlowFacts,
   assertTextFillHeightInFlow, assertLineSizingInFlow, assertLineFillUnrotated,
 } from "./layout-legality.js";
 import { toFigmaPaint, imagePaintAdjustments } from "./paint.js";
@@ -939,12 +939,6 @@ export function carriedFillAxes(node: any, delta: { width?: unknown; height?: un
   if (delta.width === "fill" && worn?.horizontal === "fill") carried.add("horizontal");
   if (delta.height === "fill" && worn?.vertical === "fill") carried.add("vertical");
   return carried;
-}
-
-// A compiled root bound for `destination`: on a page, a read root's fill axes take their designed px
-// (foldDesignedSizeForPage). Runs before assertBuiltRootLandsUnderParent, which then judges the folded words.
-export function foldBuiltRootForDestination(destination: any, wn: BuiltNode): void {
-  if (destination.type === "PAGE" && wn.layout) wn.layout = foldDesignedSizeForPage(wn.layout);
 }
 
 // A structural verb placing a compiled node: only its ROOT meets the destination — the interior children

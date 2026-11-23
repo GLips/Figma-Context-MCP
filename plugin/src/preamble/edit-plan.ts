@@ -539,7 +539,7 @@ const CONTAINER_LAYOUT: readonly (keyof WriteLayout)[] = ["mode", "wrap", "gap",
 const PLACEMENT_LAYOUT: readonly (keyof WriteLayout)[] = ["position", "left", "top", "gridColumn", "gridRow", "justifySelf", "alignSelf"];
 const AXIS_FIELDS: readonly PatchFieldKey[] = ["axis:horizontal", "axis:vertical"];
 const AXIS_PARTS = { horizontal: "width", vertical: "height" } as const;
-const SIZE_BAGS = ["dimensions", "percentSize", "designedSize"] as const;
+const SIZE_BAGS = ["dimensions", "percentSize"] as const;
 
 /**
  * `layout` without its container words: what a placed node re-applies where it lands. Its own

@@ -298,26 +298,9 @@ export function compileNodeLayout(props: Omit<SizeProps, "layout"> & { layout?: 
     if (bounds) layout.bounds = bounds;
     compileAspectRatio(props.aspectRatio, layout, at + ".aspectRatio");
   }
-  applyDesignedSize(props as { designedWidth?: unknown; designedHeight?: unknown }, layout, at);
   applyPlacement(layout, props, at);
   applyConstraintsProp(layout, props, at);
   return Object.keys(layout).length ? layout : undefined;
-}
-
-// A read root's designedWidth/designedHeight, kept by acceptAuthoringProps only beside a "fill" axis.
-function applyDesignedSize(props: { designedWidth?: unknown; designedHeight?: unknown }, layout: WriteLayout, at: string): void {
-  const designed: { width?: number; height?: number } = {};
-  const axis = (val: unknown, key: "horizontal" | "vertical", dim: "width" | "height", word: string) => {
-    if (val == null || layout.sizing?.[key] !== "fill") return;
-    try {
-      designed[dim] = length(val as string | number);
-    } catch {
-      throw new FlcmError("authoring", 'must be a number or "Npx" — got ' + JSON.stringify(val) + ".", { path: at + "." + word });
-    }
-  };
-  axis(props.designedWidth, "horizontal", "width", "designedWidth");
-  axis(props.designedHeight, "vertical", "height", "designedHeight");
-  if (designed.width != null || designed.height != null) layout.designedSize = designed;
 }
 
 // A LINE sizes on one word, `width` — its length. A number, or "fill" to take the length from a

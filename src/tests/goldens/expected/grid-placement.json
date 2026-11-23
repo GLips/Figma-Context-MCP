@@ -5,10 +5,8 @@
       "id": "12:1",
       "name": "Grid",
       "type": "FRAME",
-      "width": "contextual",
-      "height": "contextual",
-      "designedWidth": "260px",
-      "designedHeight": "130px",
+      "width": 260,
+      "height": 130,
       "layout": {
         "mode": "grid",
         "gridTemplateColumns": "80px 80px 80px",

@@ -35,7 +35,7 @@ import { assertNodeStillOnCanvas, LoadedPages, createLoadedPages, loadPageForWri
 import { enterMutatingVerb, compensatedMutationFailure, SettledWithoutWriting, type VerbResultBuilder } from "./mutation-lock.js";
 import {
   mintHandle, beginRenderWalk, RenderResources,
-  assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, foldBuiltRootForDestination, attachLiveNode, resettleMovedNode,
+  assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, attachLiveNode, resettleMovedNode,
 } from "./bridge.js";
 import { landTree } from "./land-tree.js";
 import { loadTreeResources, gateTreeResources, loadEditResources, gateEditResources } from "./verb-resources.js";
@@ -269,7 +269,6 @@ function placeVerb(verb: string, anchor: PlacementAnchor, spec: NodeSpec, placem
     assertInstanceChildListUntouched(dest.parent, "destination");
     if (tree.liveId === undefined) {
       assertBuiltInsertNotIntoSet(dest.parent);
-      foldBuiltRootForDestination(dest.parent, tree);
       assertBuiltRootLandsUnderParent(dest.parent, tree, subject);
     }
     const resources = gateTreeResources(tree, loaded, subject, { destination: dest.parent });
@@ -397,7 +396,7 @@ export function clone(target: Target, propsOrParent?: EditDelta | Target, parent
       const placed = preflightInstanceWrites("flcm.clone", emptyEditPlan(node), resolved, context);
       const local = edit && preflightEditPlan({ ...edit, patch: { ...edit.patch, layout: undefined } }, loaded, "flcm.clone", context);
       // Derived here, against the destination the copy will sit in; recorded once the copy exists.
-      const site = { instance: context, parentMode: layoutModeOf(dest.parent), onPage: dest.parent.type === "PAGE" };
+      const site = { instance: context, parentMode: layoutModeOf(dest.parent) };
       const owed = edit ? deriveEditPlanObligations(edit, loaded, site) : [];
       // The original stands in for the copy: until the apply makes it, they are the same layer.
       gateCallObligations({
@@ -533,7 +532,6 @@ export function replace(target: Target, spec: NodeSpec): Promise<AuthoredTree> {
     if (tree.liveId === undefined) {
       assertBuiltInsertNotIntoSet(dest.parent);
       Object.assign(tree, replacementTree(node, tree));
-      foldBuiltRootForDestination(dest.parent, tree);
       assertBuiltRootLandsUnderParent(dest.parent, tree, "flcm.replace");
     }
     const resources = gateTreeResources(tree, loaded, "flcm.replace", { destination: dest.parent });

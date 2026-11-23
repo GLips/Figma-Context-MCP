@@ -5,6 +5,8 @@
       "id": "7:1",
       "name": "Heading A",
       "type": "TEXT",
+      "width": 100,
+      "height": 24,
       "text": "Alpha",
       "textStyle": {
         "style": {
@@ -23,6 +25,8 @@
       "id": "7:2",
       "name": "Heading B",
       "type": "TEXT",
+      "width": 100,
+      "height": 24,
       "text": "Beta",
       "textStyle": {
         "style": {
@@ -41,6 +45,8 @@
       "id": "7:3",
       "name": "Swatch",
       "type": "RECTANGLE",
+      "width": 40,
+      "height": 40,
       "fill": {
         "style": {
           "id": "k3",

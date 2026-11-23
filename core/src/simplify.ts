@@ -42,9 +42,9 @@ export interface SimplifyOptions {
 }
 
 /**
- * Where a targeted read's roots sit, read for layout context only and never emitted, so a nested
- * node keeps the fill/hug/fixed sizing and parent-relative position it has when read through its
- * parent. A page or section parent is ignored on purpose: canvas-level sizing stays `"contextual"`.
+ * Where a targeted read's roots sit, never emitted, so a nested node keeps the fill/hug/fixed sizing
+ * and parent-relative position it has when read through its parent. A page or section parent gives
+ * no layout context; it only marks a FRAME root as an artboard.
  */
 export interface PlacementContext {
   /** Without `children`: the parent's child list is `siblings`, stated on its own. */
@@ -117,6 +117,11 @@ interface SimplifyContext {
   /** Component provenance sink — the components pass reads it after the walk (see ComponentNotes). */
   components: ComponentNotes;
   parent?: NodeSnapshot;
+  /**
+   * The node's real parent is a page or section. Kept apart from `parent`: a canvas-level parent
+   * marks an artboard but gives no layout context (a root on one has no `parent` at all).
+   */
+  canvasLevelParent?: boolean;
   /** `parent`'s grid facts, computed once for all its children rather than per child. */
   parentGrid?: GridFacts;
   read: ReadContext;
@@ -159,12 +164,15 @@ async function walkNodes(
   };
 
   const processedNodes: SimplifiedNode[] = [];
+  const canvasLevelParent = !!placement && CANVAS_LEVEL_PARENT_TYPES.has(placement.parent.type);
   for (const node of nodes) {
-    const parent = placement && rootParent(node, placement);
+    const parent = placement && !canvasLevelParent ? rootParent(node, placement) : undefined;
     processedNodes.push(
       await extractNode(
         node,
-        parent ? { ...context, parent, parentGrid: gridFacts(parent) } : context,
+        parent
+          ? { ...context, parent, parentGrid: gridFacts(parent) }
+          : { ...context, canvasLevelParent },
         options,
       ),
     );
@@ -173,19 +181,16 @@ async function walkNodes(
   return processedNodes;
 }
 
-// Where a read's root sits on the canvas itself. These parents give no sizing context: a design
-// frame's FIXED size there is an artifact of being top-level (see buildNodeGeometry).
-const CANVAS_LEVEL_PARENT_TYPES = new Set(["DOCUMENT", "CANVAS", "PAGE", "SECTION"]);
+// A page (REST's CANVAS, the plugin's PAGE) or a section: a FRAME directly inside one is an
+// artboard, a screen drawn at a fixed size. A targeted read's root here takes no layout parent:
+// a section has a bounding box, and reading against it would give the root `left`/`top`.
+const CANVAS_LEVEL_PARENT_TYPES = new Set(["CANVAS", "PAGE", "SECTION"]);
 
 /**
  * The placement parent as the root's own parent, with the root standing in for its entry among the
  * siblings: grid placement finds a child by identity (`parent.children.indexOf`).
  */
-function rootParent(
-  root: NodeSnapshot,
-  { parent, siblings }: PlacementContext,
-): NodeSnapshot | undefined {
-  if (CANVAS_LEVEL_PARENT_TYPES.has(parent.type)) return undefined;
+function rootParent(root: NodeSnapshot, { parent, siblings }: PlacementContext): NodeSnapshot {
   const children = siblings?.map((child) => (child.id === root.id ? root : child)) ?? [root];
   return { ...parent, children };
 }
@@ -206,6 +211,7 @@ async function extractNode(
     name: node.name,
     type: node.type,
   };
+  if (node.type === "FRAME" && context.canvasLevelParent) result.artboard = true;
 
   context.read.snapshots.set(result, node);
   extractLayout(node, result, context);
@@ -232,7 +238,12 @@ async function extractNode(
     else result.vectorPaths = node.vectorPaths;
   }
   if (node.children) {
-    const childContext = { ...context, parent: node, parentGrid: gridFacts(node) };
+    const childContext = {
+      ...context,
+      parent: node,
+      parentGrid: gridFacts(node),
+      canvasLevelParent: CANVAS_LEVEL_PARENT_TYPES.has(node.type),
+    };
     result.children = [];
     for (const child of node.children)
       result.children.push(await extractNode(child, childContext, options));

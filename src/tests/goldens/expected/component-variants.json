@@ -5,10 +5,8 @@
       "id": "11:1",
       "name": "Components Board",
       "type": "FRAME",
-      "width": "contextual",
-      "height": "contextual",
-      "designedWidth": "600px",
-      "designedHeight": "400px",
+      "width": 600,
+      "height": 400,
       "children": [
         {
           "id": "11:2",

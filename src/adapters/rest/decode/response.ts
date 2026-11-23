@@ -1,6 +1,7 @@
 import type {
   GetFileNodesResponse,
   GetFileResponse,
+  CanvasNode,
   Node as FigmaDocumentNode,
   Style,
 } from "@figma/rest-api-spec";
@@ -66,7 +67,7 @@ export function parseRestResponse(
  * Decode a targeted node with its ancestors, from the frame on the canvas down, so the node's own
  * box is solved in its parent's real space rather than assumed unrotated at the page origin. Each
  * ancestor in an ids-filtered response lists only the child on the path, so this costs the chain's
- * own bodies, not their siblings. A node on the canvas, or a page, has no parent to give context.
+ * own bodies, not their siblings. A page has no parent to give context.
  */
 function decodeInContext(
   document: FigmaDocumentNode,
@@ -77,7 +78,16 @@ function decodeInContext(
   // [document, page, frame on the canvas, …, target]
   const path = restTargetPath(document, nodeId);
   const target = path[path.length - 1];
-  if (path.length < 4) return { snapshots: [restNodeToSnapshot(target, styles, tables)] };
+  if (path.length < 3) return { snapshots: [restNodeToSnapshot(target, styles, tables)] };
+  // On the page itself, the page is all the context there is: it marks a frame as an artboard.
+  // Its child list is dropped so the target isn't decoded twice.
+  if (path.length === 3) {
+    const page: CanvasNode = { ...(path[1] as CanvasNode), children: [] };
+    return {
+      snapshots: [restNodeToSnapshot(target, styles, tables)],
+      placement: { parent: restNodeToSnapshot(page, styles, tables) },
+    };
+  }
 
   let parent = restNodeToSnapshot(path[2], styles, tables);
   for (const ancestor of path.slice(3, -1)) {

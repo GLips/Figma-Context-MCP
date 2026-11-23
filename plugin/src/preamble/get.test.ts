@@ -201,7 +201,7 @@ test("get returns hidden targets with their visibility", async () => {
 });
 
 // A-7: a nested node must read the same whether targeted or reached through its parent.
-test("get on a nested node keeps the sizing and position it has as a child; a page-level root stays contextual", async () => {
+test("get on a nested node keeps the sizing and position it has as a child; a page-level frame is an artboard", async () => {
   createFigmaMock();
   const grid = { mode: "grid", gridTemplateColumns: "60px 60px", gridTemplateRows: "40px 40px" } as const;
   await render({
@@ -233,8 +233,9 @@ test("get on a nested node keeps the sizing and position it has as a child; a pa
   const scrim = (await get("scrim")).node;
   assert.deepEqual([scrim.width, scrim.left, scrim.top], [402, 0, 120]);
   assert.deepEqual((await get("cell")).node.layout, { gridColumn: "1", gridRow: "1" });
-  assert.deepEqual([screen.width, screen.designedWidth], ["contextual", "402px"]);
+  assert.deepEqual([screen.width, screen.height, screen.artboard], [402, 800, true]);
   assert.equal(screen.left, undefined);
+  assert.equal(throughParent((await get("row")).node.id).artboard, undefined);
 });
 
 // Figma throws raw values ("in get_fills: …") that carry no kind and no call; the verb boundary

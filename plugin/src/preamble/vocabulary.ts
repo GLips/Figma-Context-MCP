@@ -339,20 +339,18 @@ export function bindableFieldsOf(type: string): readonly BindableField[] {
 // once, in the prelude every props-taking entry runs — authoring-input.ts).
 //   author   — an authoring word; the entry's closed set judges it.
 //   identity — the entry's own: `id` is live identity, `type` must match, `children` is placement.
-//   context  — a read root's designed size: dropped, except as a page fallback beside a "fill" axis.
 //   record   — describes the read, never a change; dropped wherever it appears.
 //   refuse   — read-only state with no authored form, refused by name with its reason.
 // Keyed by the read shape exhaustively, and typed so a word some row authors MUST be "author" and no
 // other word may be: a read word that gains a write form changes its row here, at compile time.
-export type ReadWordDisposition = "author" | "identity" | "context" | "record" | { refuse: string };
+export type ReadWordDisposition = "author" | "identity" | "record" | { refuse: string };
 type DispositionsFor<K extends string> = { [W in K]: W extends NodeWord ? "author" : Exclude<ReadWordDisposition, "author"> };
 
 export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   id: "identity",
   type: "identity",
   children: "identity",
-  designedWidth: "context",
-  designedHeight: "context",
+  artboard: "record",
   warnings: "record",
   readOnlySource: "record",
   elided: "record",

@@ -198,6 +198,7 @@ function projectSlim(node: SceneNode, simplified: SimplifiedNode, categories: Re
   const annotations = decodeAnnotations("annotations" in node ? node.annotations : undefined, categories);
   if (annotations) slim.annotations = annotations;
   if (simplified.comments) slim.comments = simplified.comments;
+  if (simplified.artboard) slim.artboard = true;
   if (simplified.width !== undefined) slim.width = simplified.width;
   if (simplified.height !== undefined) slim.height = simplified.height;
   if (simplified.minWidth !== undefined) slim.minWidth = simplified.minWidth;

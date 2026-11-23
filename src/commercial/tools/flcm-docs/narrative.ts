@@ -66,11 +66,11 @@ find's predicate, its optional second argument, can be async (find awaits each v
 Pass \`node\` straight to a placement verb to move it; to copy, \`clone\` (see the mental model). The parts that don't simply round-trip:
 
 - A read-only field with no authored equivalent fails by name. Compressed style references and dash patterns are refused.
-- A nested node reads as it does among its parent's children. A root on the page or in a section reads \`"contextual"\` instead of its fixed size, and carries its real pixel size as \`designedWidth\`/\`designedHeight\` on any axis sized by its context or by \`"fill"\`. A verb uses that size for a context-sized axis, and for a \`"fill"\` axis placed on a page; under a frame, \`"fill"\` still fills.
+- A nested node reads as it does among its parent's children. A frame directly on a page or in a section reads its pixel size and \`artboard: true\`.
 - On a node with an \`id\`, in a tree or in an \`edit\`/\`editMany\` delta, a word the canvas already holds when flcm reaches it isn't written, whether it came from this call's read or an earlier call's output. So a component moves by its own read with its bindings intact, and a value copied from an instance sublayer's read pins no override. Every word is checked after the call, and the call rolls back if any didn't land as asked. A pasted \`"fill"\` the node already wears moves with it like any fill it wears: a destination that reads fill differently keeps its pixel size. A \`"fill"\` you write over a fixed axis fills; to make a node that already fills cover a free-form destination, write \`"100%"\`. On text with styled runs, a \`textStyle\` word a run varies restates only beside the read's own \`text\` runs; without them it sets the whole node, flattening the runs.
 - VECTOR reads keep \`d\` or \`vectorPaths\` and author directly. An IMAGE-SVG node is a wire projection: fetch a fresh \`flcm.get\` to author its geometry.
 - An instance's inherited child tree — every id belonging to that instance, even after copying or a JSON round trip — is an echo. Edit its sublayers through \`overrides\`, and place slot content through \`overrides[path].children\`; foreign or id-less inherited children are refused as restructuring. To copy an instance, \`clone\` it; to create a new one from an edited read, remove the root id and keep echo ids from a single source instance. SLOT content can carry ordinary live ids, but its edits still go through \`overrides\`.
-- \`warnings\` and \`readOnlySource\` are read metadata that a spec ignores; \`elided\` markers are covered below.
+- \`warnings\`, \`readOnlySource\` and \`artboard\` are read metadata that a spec ignores; \`elided\` markers are covered below.
 
 ### What reaches you
 

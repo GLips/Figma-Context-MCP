@@ -64,15 +64,11 @@ export interface SceneTokenIds {
  *     reads every reference as its token's id, a bare name looked up in the scene's
  *     tables — unique by construction, since only an unshared name is emitted bare.
  *
- *  4. ROOT CONTEXTUAL SIZING (`core/transformers/layout.ts`). NOT a producer
- *     difference: the rule is core's and both producers emit it. A node is "root"
- *     when it has no parent in the input array; Figma reports a top-level node's
- *     size as FIXED, and the core rewrites that axis to `contextual` (with the
- *     designed size alongside) so a reader doesn't hard-code a width the designer
- *     never pinned. Which node is root is a function of what each producer is
- *     handed as top-level, so this agrees BY CONSTRUCTION when both are fed the
- *     same root subtree — which the harness guarantees. Pinned so a future
- *     producer that reads a different selection root is a known cause, not a
+ *  4. ARTBOARDS (`core/simplify.ts`). NOT a producer difference: the core flags a
+ *     FRAME whose parent is a page or section `artboard: true`, from the parent each
+ *     producer hands it (the tree parent, or a targeted root's placement). Both are
+ *     fed the same subtree and placement, so this agrees BY CONSTRUCTION. Pinned so a
+ *     future producer that withholds a root's page parent is a known cause, not a
  *     mystery.
  *
  *  5. SVG COLLAPSE (`collapseSvgContainers`, `core/simplify.ts`) and
@@ -99,7 +95,7 @@ export interface SceneTokenIds {
  *     Either way a node whose own corner REST couldn't place takes its children's
  *     `left`/`top` down with it — those are measured against that corner. We drop
  *     exactly those fields on exactly those nodes, plus everything else fed from the
- *     solved size (`designedWidth`/`designedHeight`, `aspectRatio`) — and only where
+ *     solved size (`aspectRatio`) — and only where
  *     they are MEASUREMENTS: the sizing words that share the `width`/`height` slot are
  *     read off the sizing flags, not solved, so a divergence there is real. Everything
  *     else about a rotated node, `rotation` above all, still has to match. The
@@ -250,19 +246,16 @@ function viewNode(
   // about these nodes (`rotation` above all) still has to match.
   //
   // Only MEASUREMENTS drop. `width`/`height` also carry the sizing words
-  // ("fill"/"hug"/"contextual"), which are read off the sizing flags and owe nothing
-  // to the inversion — forgiving those would let a real sizing-intent divergence hide
-  // inside the band. `designedWidth`/`designedHeight` (the root's measurement in string
-  // clothing) and `aspectRatio` (that same measurement's two axes divided) are fed from
-  // the solved size, so they go with the numbers.
+  // ("fill"/"hug"), which are read off the sizing flags and owe nothing to the
+  // inversion — forgiving those would let a real sizing-intent divergence hide inside
+  // the band. `aspectRatio` (the measurement's two axes divided) is fed from the solved
+  // size, so it goes with the numbers.
   const pageRotation = space.pageRotation + (typeof out.rotation === "number" ? out.rotation : 0);
   const degenerate = inDegenerateBand(pageRotation);
   const cornerUnplaceable = degenerate || isHalfTurn(pageRotation);
   if (degenerate) {
     if (typeof out.width === "number") delete out.width;
     if (typeof out.height === "number") delete out.height;
-    delete out.designedWidth;
-    delete out.designedHeight;
     delete out.aspectRatio;
   }
   if (cornerUnplaceable || space.parentCornerUnplaceable) {

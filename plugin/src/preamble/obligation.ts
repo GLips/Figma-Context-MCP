@@ -144,7 +144,7 @@ export type PatchField =
 
 /**
  * A PatchField as one string, the unit a write point decides: "prop:fills", "layout:gap",
- * "axis:horizontal" (an axis's sizing with its px, percent and designed size), or "word:exposed".
+ * "axis:horizontal" (an axis's sizing with its px and percent), or "word:exposed".
  */
 export type PatchFieldKey = `prop:${keyof WriteProps}` | `layout:${keyof WriteLayout}` | `axis:${Axis}` | `word:${ComponentWordField}`;
 
