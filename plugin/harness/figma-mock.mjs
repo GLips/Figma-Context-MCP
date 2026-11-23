@@ -1560,8 +1560,8 @@ export function seedVariables({ collection: name = "Tokens", modes = ["Default"]
   return byName;
 }
 
-// A new variable's value in each mode, until a live probe says what Figma gives it.
-const NEW_VARIABLE_VALUE = { COLOR: { r: 0, g: 0, b: 0, a: 1 }, FLOAT: 0, STRING: "", BOOLEAN: false };
+// What Figma gives a new variable in each mode, and every variable in a mode added later (live, 2026-11-23).
+const NEW_VARIABLE_VALUE = { COLOR: { r: 1, g: 1, b: 1, a: 1 }, FLOAT: 0, STRING: "String value", BOOLEAN: false };
 
 // The collection and variable objects seeds and the plugin's own create calls share, with the
 // methods defineDesignTokens writes through. `modeLimit` mimics a plan's mode cap, as live words it.
@@ -1578,7 +1578,7 @@ function makeCollection(name, modeNames, remote = false) {
       collection.modes.push(added);
       for (const variableId of collection.variableIds) {
         const variable = tokenStore.variables.get(variableId);
-        variable.valuesByMode[added.modeId] = variable.valuesByMode[collection.defaultModeId];
+        variable.valuesByMode[added.modeId] = NEW_VARIABLE_VALUE[variable.resolvedType];
       }
       return added.modeId;
     },
