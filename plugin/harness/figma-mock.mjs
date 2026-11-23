@@ -765,7 +765,9 @@ class Node {
 
   // --- read-path surface (what sceneNodeToSnapshot consumes) ---
 
+  // A live PageNode has no absoluteBoundingBox (plugin typings): a page gives its children no box to place against.
   get absoluteBoundingBox() {
+    if (this.type === "PAGE") return undefined;
     let x = this.x, y = this.y;
     for (let p = this.parent; p && p.type !== "PAGE"; p = p.parent) { x += p.x; y += p.y; }
     return { x, y, width: this.width, height: this.height };

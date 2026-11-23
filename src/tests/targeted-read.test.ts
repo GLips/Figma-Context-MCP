@@ -84,7 +84,7 @@ describe("targeted REST reads", () => {
     expect([screen.width, screen.artboard, screen.left]).toEqual([402, true, undefined]);
     expect(throughParent.artboard).toBeUndefined();
     const inSection = await read(file, "5:2");
-    expect([inSection.width, inSection.artboard, inSection.left]).toEqual([402, true, undefined]);
+    expect([inSection.width, inSection.artboard, inSection.left]).toEqual([402, true, 40]);
   });
 
   it("place a grid child against siblings the ancestor chain leaves out", async () => {

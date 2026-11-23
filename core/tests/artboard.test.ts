@@ -34,14 +34,16 @@ test("a frame targeted on a page reads its pixel size, flagged as an artboard", 
   expect(nodes[0].left).toBeUndefined();
 });
 
-test("a section gives a targeted frame the flag but no position to read against", async () => {
-  const section = node("2:0", "SECTION", {
-    absoluteBoundingBox: { x: 0, y: 0, width: 900, height: 900 },
+test("a section places a targeted frame as a tree read does, and flags it an artboard", async () => {
+  const box = { absoluteBoundingBox: { x: 0, y: 0, width: 900, height: 900 } };
+  const targeted = await simplify([node("2:1", "FRAME")], {
+    placements: new Map([["2:1", { parent: node("2:0", "SECTION", box) }]]),
   });
-  const { nodes } = await simplify([node("2:1", "FRAME")], {
-    placements: new Map([["2:1", { parent: section }]]),
-  });
-  expect([nodes[0].width, nodes[0].artboard, nodes[0].left]).toEqual([402, true, undefined]);
+  const tree = await simplify([
+    node("2:0", "SECTION", { ...box, children: [node("2:1", "FRAME")] }),
+  ]);
+  expect(targeted.nodes[0]).toMatchObject({ width: 402, artboard: true, left: 40, top: 40 });
+  expect(project(targeted).nodes[0]).toEqual(project(tree).nodes[0].children![0]);
 });
 
 test("only frames whose own parent is a page or section are artboards", async () => {

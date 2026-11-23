@@ -44,8 +44,8 @@ export interface SimplifyOptions {
 
 /**
  * Where a targeted read's roots sit, never emitted, so a nested node keeps the fill/hug/fixed sizing
- * and parent-relative position it has when read through its parent. A page or section parent gives
- * no layout context; it only marks a FRAME root as an artboard.
+ * and parent-relative position it has when read through its parent. A page or section parent also
+ * marks a FRAME root as an artboard.
  */
 export interface PlacementContext {
   /** Without `children`: the parent's child list is `siblings`, stated on its own. */
@@ -119,8 +119,8 @@ interface SimplifyContext {
   components: ComponentNotes;
   parent?: NodeSnapshot;
   /**
-   * The node's real parent is a page or section. Kept apart from `parent`: a canvas-level parent
-   * marks an artboard but gives no layout context (a root on one has no `parent` at all).
+   * The node's real parent is a page or section, which marks an artboard. It decides nothing about
+   * layout: a section places its children like any parent with a box, and a page has no box.
    */
   canvasLevelParent?: boolean;
   /** `parent`'s grid facts, computed once for all its children rather than per child. */
@@ -167,14 +167,18 @@ async function walkNodes(
   const processedNodes: SimplifiedNode[] = [];
   for (const node of nodes) {
     const placement = placements?.get(node.id);
-    const canvasLevelParent = !!placement && CANVAS_LEVEL_PARENT_TYPES.has(placement.parent.type);
-    const parent = placement && !canvasLevelParent ? rootParent(node, placement) : undefined;
+    const parent = placement && rootParent(node, placement);
     processedNodes.push(
       await extractNode(
         node,
         parent
-          ? { ...context, parent, parentGrid: gridFacts(parent) }
-          : { ...context, canvasLevelParent },
+          ? {
+              ...context,
+              parent,
+              parentGrid: gridFacts(parent),
+              canvasLevelParent: CANVAS_LEVEL_PARENT_TYPES.has(parent.type),
+            }
+          : context,
         options,
       ),
     );
@@ -184,8 +188,8 @@ async function walkNodes(
 }
 
 // A page (REST's CANVAS, the plugin's PAGE) or a section: a FRAME directly inside one is an
-// artboard, a screen drawn at a fixed size. A targeted read's root here takes no layout parent:
-// a section has a bounding box, and reading against it would give the root `left`/`top`.
+// artboard, a screen drawn at a fixed size. A targeted root reads under one exactly as it does
+// inside a tree read of that page or section, so `get`, find and the tree agree on its position.
 const CANVAS_LEVEL_PARENT_TYPES = new Set(["CANVAS", "PAGE", "SECTION"]);
 
 /**
