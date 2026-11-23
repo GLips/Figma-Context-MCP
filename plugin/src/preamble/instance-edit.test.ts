@@ -21,6 +21,7 @@ import { render } from "./structure.js";
 import { edit } from "./edit.js";
 import { editMany } from "./edit-many.js";
 import { detach } from "./structure.js";
+import { warnings } from "./warnings.js";
 
 let figma = createFigmaMock();
 
@@ -507,4 +508,58 @@ test("editMany refuses an entry aimed INSIDE an instance another entry re-points
     g: 0,
     b: 0,
   }); // the sibling never landed
+});
+
+// A "Card" variant set whose Size=Large, State=Default variant holds a Title text and an Image,
+// with two "Dot" layers so a repeated name has to be told apart by its path.
+async function cardInstance() {
+  const variants = await Promise.all(["Size=Small, State=Default", "Size=Large, State=Default"].map(async (name, i) => {
+    const built = await render({
+      type: "FRAME", key: "card" + i, layout: { mode: "column" },
+      children: [
+        { type: "TEXT", text: "Title", name: "Title" },
+        { type: "RECTANGLE", name: "Image", width: 40, height: 40 },
+        { type: "FRAME", name: "Left", children: [{ type: "RECTANGLE", name: "Dot", width: 4, height: 4 }] },
+        { type: "FRAME", name: "Right", children: [{ type: "RECTANGLE", name: "Dot", width: 4, height: 4 }] },
+      ],
+    });
+    const comp = figma.createComponentFromNode(await figma.getNodeByIdAsync(specNode(built, "card" + i).id));
+    comp.name = name;
+    return comp;
+  }));
+  const set = figma.combineAsVariants(variants, figma.currentPage);
+  set.name = "Card";
+  const stamped = await render({ type: "INSTANCE", componentId: variants[1].id });
+  return await figma.getNodeByIdAsync(stamped.id);
+}
+
+test("detach notes on the new frame the component it left and the overrides it baked in", async () => {
+  const inst = await cardInstance();
+  const [title, image] = inst.children;
+  const dot = inst.children[3].children[0];
+  // The mock doesn't track overrides; live Figma lists each overridden sublayer with its fields.
+  inst._overrides = [
+    { id: title.id, overriddenFields: ["characters"] },
+    { id: image.id, overriddenFields: ["fills"] },
+    { id: dot.id, overriddenFields: ["visible"] },
+  ];
+  warnings.discardFrom(0);
+  const handle = await detach(inst.id);
+  const note =
+    'flcm.detach: this frame no longer follows component set "Card" (Size=Large, State=Default); later changes to the component won\'t reach it. ' +
+    'Overrides now baked in as plain values: "Title" (characters), "Image" (fills), "Right / Dot" (visible).';
+  assert.deepEqual(handle.warnings, [{ id: handle.id, message: note }]);
+  assert.deepEqual(warnings.summary(), ["[warn] " + handle.id + " " + note]);
+});
+
+test("detach still detaches an instance whose component can't be read, and says so", async () => {
+  const { inst } = await chipComponent();
+  inst.getMainComponentAsync = async () => null; // a library component this file can't reach
+  // An override id the scene view doesn't list (a slot child it aliases) still can't stop the detach.
+  inst._overrides = [{ id: "I999:1;2:3", overriddenFields: ["fills"] }];
+  warnings.discardFrom(0);
+  const handle = await detach(inst.id);
+  assert.equal(handle.type, "FRAME");
+  assert.match(handle.warnings[0].message, /no longer follows its component \(flcm could not read which one/);
+  assert.match(handle.warnings[0].message, /baked in as plain values: a layer flcm could not name \(fills\)\./);
 });

@@ -3,7 +3,8 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { registerRead } from "./egress.js";
-import type { WarningRecord } from "./warnings.js";
+import { warnings, type WarningRecord } from "./warnings.js";
+import { describeDetachedInstance } from "./detach-note.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { compileTree, treeNodes, placedTreeOf } from "./compile-tree.js";
 import type { NodeSpec, AuthoredTree } from "./schema.js";
@@ -29,9 +30,9 @@ import type { NodeSpec, AuthoredTree } from "./schema.js";
 // enterMutatingVerb expression, so its queue slot is reserved before it can yield.
 
 import { WriteNode, Target, Handle, RemoveResult } from "./ir.js";
-import { resolveTarget, isTargetShaped } from "./target.js";
+import { resolveTarget, lookUpTarget, isTargetShaped } from "./target.js";
 import { assertNodeStillOnCanvas, LoadedPages, createLoadedPages, loadPageForWrite, assertPageLoaded } from "./freshness.js";
-import { enterMutatingVerb, compensatedMutationFailure, type VerbResultBuilder } from "./mutation-lock.js";
+import { enterMutatingVerb, compensatedMutationFailure, SettledWithoutWriting, type VerbResultBuilder } from "./mutation-lock.js";
 import {
   mintHandle, beginRenderWalk, RenderResources,
   assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, foldBuiltRootForDestination, attachLiveNode, resettleMovedNode,
@@ -301,12 +302,18 @@ export function insertAfter(sibling: Target, spec: NodeSpec): Promise<AuthoredTr
 /**
  * flcm.remove(target) — delete a node and its subtree. Returns the id it deleted (so the agent can
  * scrub any handle it still holds) plus the vacated parent's fresh geometry, since a hug parent
- * reflows the moment a child leaves.
+ * reflows the moment a child leaves. An id or handle whose node is already gone is the outcome the
+ * caller asked for, so it settles as `{ absentId }` with nothing written instead of throwing: agents
+ * cleaning up by id would otherwise wrap every remove in a catch that also hides real refusals.
+ * The other verbs keep throwing on a gone node on purpose; each needs the node to do its work.
  */
 export function remove(target: Target): Promise<RemoveResult> {
   return enterMutatingVerb(
     "remove",
-    () => resolveTarget(target),
+    async () => {
+      const found = await lookUpTarget(target);
+      return "absentId" in found ? new SettledWithoutWriting<RemoveResult>({ absentId: found.absentId }) : found.node;
+    },
     (node: any) => {
       assertNodeStillOnCanvas(node, "flcm.remove");
       assertInstanceChildListUntouched(node, "subject");
@@ -559,15 +566,20 @@ const DETACH_SUBJECT = "flcm.detach";
  * flcm.detach(target) — break an instance's link to its component. The subtree becomes ordinary
  * layers under a FRAME with a NEW id (every sublayer id changes with it), returned as that frame's
  * handle with fresh geometry. One-way: nothing re-attaches it, so the old ids and any flcm/key
- * addressing them are worth re-reading after.
+ * addressing them are worth re-reading after. The frame carries a warning naming the component it
+ * left and the overridden layers now baked in as plain values, so the transcript keeps the step.
  */
 // A single expression on purpose: the queue slot is reserved before detach() can possibly yield,
 // which is the lock's invocation-order guarantee (see enterMutatingVerb) — don't add work above it.
 export function detach(target: Target): Promise<Handle> {
   return enterMutatingVerb(
     "detach",
-    () => resolveTarget(target),
-    (node: any) => {
+    async () => {
+      const node: any = await resolveTarget(target);
+      // Only this read is async; the note itself is built in the gate from the instance as it is then.
+      return { node, main: node.type === "INSTANCE" ? await node.getMainComponentAsync() : null };
+    },
+    ({ node, main }) => {
       assertNodeStillOnCanvas(node, DETACH_SUBJECT);
       if (node.type !== "INSTANCE") {
         throw new FlcmError(
@@ -594,12 +606,13 @@ export function detach(target: Target): Promise<Handle> {
           { node: layerOf(node) },
         );
       }
-      return node;
+      return { node, note: describeDetachedInstance(node, main) };
     },
-    (node) => {
+    ({ node, note }) => {
       const fail = beginMutatingApply(node);
       try {
         const frame = node.detachInstance();
+        warnings.add({ id: frame.id, message: note });
         return () => mintHandle(frame);
       } catch (cause) {
         throw fail(cause);

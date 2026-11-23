@@ -215,13 +215,13 @@ All are settled scope per REMAINING §2.
 
 **Confidence:** high · **Size:** S · **Sources:** mobile §4, mobile §7, mobile §12, T12, T21, T35, REMAINING §2
 
-### A-27. Whole-script partial-write boundary: decision pending 🟡
+### A-27. Whole-script partial-write boundary: decided 🟡
 
-**Status:** partly. The per-call rollback message says earlier calls "committed and stand" (`verb-error.ts:55`). T14's recommendation, to accept partial writes and add no whole-script transactions, awaits your acceptance. "Re-read before retrying" isn't in the execution guidance.
-
-**Fix (note):** Accept the recommendation, and add the one execution-guidance sentence if it's missing.
+**Verdict:** decided 2026-11-22. T14's recommendation is accepted: partial writes are the contract, and no whole-script transactions. The quick-start already says "Not a transaction… inspect before retrying". A failed run that changed the file (raw `figma.*` writes included) now ends its error with "those changes stay… re-read what it touched before you retry"; a verb's own error no longer counts earlier calls, which missed raw writes.
 
 **Confidence:** high · **Size:** XS (decision) · **Sources:** slots §3, CS §13, T14, REMAINING §3
+
+**Tickets:** fig-171 (shipped)
 
 ### A-28. Bare unitless `0` refused in the padding shorthand 🟡
 
@@ -262,7 +262,7 @@ All are settled scope per REMAINING §2.
 
 ### A-32. `lineHeight` isn't a top-level alias while `fontSize` is 🟡
 
-**Status:** open (`input-aliases.ts:61`).
+**Status:** resolved (fig-175). Neither is top-level now: the `fontSize` alias is gone, so every type word lives only in `textStyle`, where a read puts it. A top-level `fontSize` gets the same refusal as `lineHeight`: `"fontSize" goes in textStyle: { textStyle: { fontSize: … } }.` Aliasing all ~17 type words was rejected because it gives each one two homes that a read never produces. The rule now sits at `INPUT_ALIASES`: an alias exists only for a foreign vocabulary (Figma plugin API, CSS), never to give a flcm word a second home.
 
 **Fix (note):** Alias it, or make neither of them top-level.
 

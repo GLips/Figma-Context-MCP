@@ -283,6 +283,20 @@ class Node {
     this._layoutWrap = value;
   }
 
+  // Leaving auto-layout keeps the size a hugging frame and its filled children show: nothing is
+  // left to measure a hug or a fill against, and Figma doesn't snap to a stale stored size. Not
+  // verified live yet; scripts/probes/layout-flip.ts (rowGrowToNone, rowHugToNone) asks.
+  get layoutMode() { return this._layoutMode; }
+  set layoutMode(value) {
+    if (this._isAuto && value === "NONE") {
+      for (const dim of ["w", "h"]) {
+        const fixed = dim === "w" ? "_fixedW" : "_fixedH";
+        if (this._ownAxisHugs(dim)) this[fixed] = this._sizeOf(dim);
+        for (const child of this.children || []) if (child._layoutSizing(dim) === "FILL") child[fixed] = child._sizeOf(dim);
+      }
+    }
+    this._layoutMode = value;
+  }
   get _isAuto() { return ["HORIZONTAL", "VERTICAL", "GRID"].includes(this.layoutMode); }
 
   // Documented grid contracts: anchors are read-only, append uses the first free cell,

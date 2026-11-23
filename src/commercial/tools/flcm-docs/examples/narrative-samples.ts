@@ -173,10 +173,16 @@ export async function pageSamples(flcm: Flcm) {
   // sample:end
 }
 
-export async function editSamples(flcm: Flcm) {
+export async function editSamples(flcm: Flcm, names: string[]) {
   // sample:start editMany
   const cards = await flcm.find({ type: "FRAME", name: /^Card$/ });
   await flcm.editMany(cards.map((card) => ({ id: card.id, fill: "#F6F7F9", borderRadius: 12 })));
+  // sample:end
+
+  // sample:start editManySublayers
+  const rows = await flcm.find({ type: "INSTANCE", name: "Row" });
+  const labels = await Promise.all(rows.map((row) => flcm.findOne({ type: "TEXT", name: "Label", within: row })));
+  await flcm.editMany(labels.map((label, i) => ({ id: label.id, text: names[i] }))); // I<row>;<path> ids
   // sample:end
 }
 

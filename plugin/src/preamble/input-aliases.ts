@@ -72,9 +72,10 @@ function templateAlias([sizing, tracks]: readonly unknown[], canonical: unknown,
 
 // A rule owns the complete input tuple for one canonical word. Layout aliases accept native
 // fields at node level or inside layout; gathering both scopes before rewriting preserves pairs.
+// An alias exists only for a foreign vocabulary agents already know (Figma plugin API, CSS), never
+// to give a flcm word a second home: a word in the wrong bag is pointed at its home by the gate.
 export const INPUT_ALIASES = {
   clipsContent: { keys: ["clipsContent"], path: ["clip"], types: ["FRAME", "INSTANCE", "COMPONENT", "COMPONENT_SET", "SLOT"] },
-  fontSize: { keys: ["fontSize"], path: ["textStyle", "fontSize"], types: ["TEXT"] },
   gridColumn: { keys: ["gridColumnAnchorIndex", "gridColumnSpan"], path: ["layout", "gridColumn"], group: "child", combine: placementAlias },
   gridRow: { keys: ["gridRowAnchorIndex", "gridRowSpan"], path: ["layout", "gridRow"], group: "child", combine: placementAlias },
   justifySelf: { keys: ["gridChildHorizontalAlign"], path: ["layout", "justifySelf"], group: "child", combine: alignmentAlias },

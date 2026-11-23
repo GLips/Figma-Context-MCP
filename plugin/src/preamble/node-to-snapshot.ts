@@ -322,7 +322,7 @@ export interface SceneNodeLike {
  * An instance's main component: a node the adapter reads like any other (an off-tree definition is
  * decoded from it), plus the enclosing variant set's provenance off its parent.
  */
-interface MainComponentLike extends SceneNodeLike {
+export interface MainComponentLike extends SceneNodeLike {
   readonly parent?: {
     readonly id: string;
     readonly type: string;
@@ -1047,7 +1047,7 @@ async function mainComponentOf(node: SceneNodeLike): Promise<MainComponentLike |
 }
 
 /** The live main component as plan-neutral provenance — the plugin's answer to REST's tables. */
-function mainComponentRef(main: MainComponentLike | null): NodeSnapshot["mainComponent"] {
+export function mainComponentRef(main: MainComponentLike | null): NodeSnapshot["mainComponent"] {
   if (!main) return undefined;
   const ref: NonNullable<NodeSnapshot["mainComponent"]> = { name: main.name ?? main.id };
   if (main.key) ref.key = main.key;
@@ -1072,7 +1072,7 @@ function isScalarPropertyValue(value: unknown): value is boolean | string {
  * container, which is already the SLOT node in this instance's subtree — the REST adapter drops them
  * the same way.
  */
-function decodeComponentProps(node: SceneNodeLike): NodeSnapshot["componentProperties"] {
+export function decodeComponentProps(node: SceneNodeLike): NodeSnapshot["componentProperties"] {
   if (node.type !== "INSTANCE" || !node.componentProperties) return undefined;
   const out: Record<string, { type: string; value: boolean | string }> = {};
   for (const [key, { type, value }] of Object.entries(node.componentProperties)) {

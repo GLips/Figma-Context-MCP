@@ -189,43 +189,22 @@ test("cross-entry layout legality is judged against the batch's own end state, n
     );
     assert.equal(a.width, 40); // nothing applied
   }
-  // (d) the same cycle, spelled without the word "hug": turning auto-layout ON is itself a hug on
-  // every axis the delta leaves unnamed (Figma's own AUTO default for the axis modes), so the live
-  // reading — "a free-form frame hugs nothing" — is the wrong answer for the canvas being created.
-  {
+  // (d) a free-form frame turned into a row or column keeps its fixed size on every axis the delta
+  // leaves unnamed (fig-183), so a sibling entry's percent resolves against that size, in BOTH
+  // directions: the projection must not read a raw axis mode Figma leaves behind as a hug.
+  for (const [mode, dim] of [["row", "width"], ["column", "height"]] as const) {
     figma = createFigmaMock();
     const { card, a } = await renderCard();
-    await assert.rejects(
-      editMany([
-        { id: card.id, layout: { mode: "row" } },
-        { id: a.id, width: "50%" },
-      ]),
-      /is a cycle/,
-    );
-    assert.equal(a.width, 40);
-    // Naming the axis is the fix, and must still be accepted.
     await editMany([
-      { id: card.id, layout: { mode: "row" }, width: 400 },
-      { id: a.id, width: "50%" },
+      { id: card.id, layout: { mode } },
+      { id: a.id, [dim]: "50%" },
     ]);
-    assert.equal(a.width, 200);
+    assert.deepEqual([card.width, card.height], [300, 200]);
+    assert.equal(a[dim], dim === "width" ? 150 : 100);
   }
-  // (e) BOTH directions of (d) — the projection reads which axis each raw sizing mode governs, and
-  // that mapping moves with the direction, so `column` must reject exactly as `row` does.
-  {
-    figma = createFigmaMock();
-    const { card, a } = await renderCard();
-    await assert.rejects(
-      editMany([
-        { id: card.id, layout: { mode: "column" } },
-        { id: a.id, height: "50%" },
-      ]),
-      /is a cycle/,
-    );
-  }
-  // (f) two levels: a parent saved from the hug only by the fill its GRANDparent gives it, in a
-  // batch that re-aims the grandparent's flow. The direction write clears every child's flow mark,
-  // so the parent's fill does not survive it — and the child's percent is a cycle after all.
+  // (e) two levels: a parent filled by its GRANDparent, in a batch that re-aims the grandparent's
+  // flow. The flip carries the parent's fill onto the new axes, so it never falls back to a hug and
+  // the child's percent is no cycle.
   {
     figma = createFigmaMock();
     const out = await render({
@@ -245,22 +224,27 @@ test("cross-entry layout legality is judged against the batch's own end state, n
         },
       ],
     });
-    const kid = await figma.getNodeByIdAsync(specNode(out, "kid").id);
+    const [panel, kid] = await Promise.all(["panel", "kid"].map((k) => figma.getNodeByIdAsync(specNode(out, k).id)));
     const [outerId, panelId, kidId] = ["outer", "panel", "kid"].map((k) => specNode(out, k).id);
-    // The fill DOES survive a flip of the panel alone — that must stay accepted.
     await editMany([
+      { id: outerId, layout: { mode: "column" } },
       { id: panelId, layout: { mode: "column" } },
       { id: kidId, width: "50%" },
     ]);
+    assert.deepEqual([panel.layoutSizingHorizontal, panel.layoutSizingVertical], ["FILL", "FILL"]);
     assert.equal(kid.width, 250);
+    // A non-stretch alignItems in the grandparent's delta clears that cross fill, and the panel
+    // (whose own row runs along it) falls back to hugging: now the percent IS a cycle.
+    await editMany([{ id: outerId, layout: { mode: "row" } }, { id: panelId, layout: { mode: "row" } }]);
     await assert.rejects(
       editMany([
-        { id: outerId, layout: { mode: "column" } },
-        { id: panelId, layout: { mode: "column" } },
+        { id: outerId, layout: { mode: "column", alignItems: "center" } },
         { id: kidId, width: "50%" },
       ]),
       /is a cycle/,
     );
+    await editMany([{ id: outerId, layout: { mode: "column", alignItems: "center" } }]);
+    assert.equal(panel.layoutSizingHorizontal, "HUG"); // what the projection predicted
   }
 });
 

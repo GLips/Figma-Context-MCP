@@ -6,25 +6,25 @@
 
 The earlier “17 open or deferred” total incorrectly mixed unmade decisions with already approved follow-up work. It is superseded by this classification. Every original entry appears once below; its original number is retained.
 
-**What still needs discussion:** five entries have recommendations not yet accepted: **14, 20, 22, 30, 33**. They form three review topics in the [remaining recommendations](AGENT-DX-REMAINING-RECOMMENDATIONS.md). Three other entries need investigation before a solution is ready; two designs were explicitly deferred. The remaining 28 entries have settled dispositions.
+**What still needs discussion:** four entries have recommendations not yet accepted: **20, 22, 30, 33**. They form three review topics in the [remaining recommendations](AGENT-DX-REMAINING-RECOMMENDATIONS.md). Three other entries need investigation before a solution is ready; two designs were explicitly deferred. The remaining 28 entries have settled dispositions.
 
 | Decision / work status                                         | Entries                                              | Count |
 | -------------------------------------------------------------- | ---------------------------------------------------- | ----: |
-| Resolved or accepted                                           | 4, 5, 6, 7, 10, 11, 28, 37, 38                       |     9 |
+| Resolved or accepted                                           | 4, 5, 6, 7, 10, 11, 14, 28, 37, 38                   |    10 |
 | Decision settled; implementation batch completing verification | 24, 26, 29, 32                                       |     4 |
 | Decision settled; delivery or follow-up remains                | 8, 9, 12, 15, 16, 17, 18, 19, 21, 23, 27, 34, 35, 36 |    14 |
-| Recommendation needs review                                    | 14, 20, 22, 30, 33                                   |     5 |
+| Recommendation needs review                                    | 20, 22, 30, 33                                       |     4 |
 | Investigation before a solution can be proposed                | 1, 2, 3, 13                                          |     4 |
 | Explicitly deferred design                                     | 25, 31                                               |     2 |
 | Total                                                          |                                                      |    38 |
 
 “Settled” means no repeat approval is needed for the recorded scope. It does not mean implemented, tested, committed, or merged. In particular, the screenshot direction is approved for an experiment, not an unconditional slice implementation. Delivery status and historical evidence remain attached to each entry. Source changes remain uncommitted; test coverage differs by item.
 
-The ten resolved entries comprise six implemented/tested resolutions and four accepted existing behaviors. The four-entry verification group retains its batch completion gate even where individual live checks have passed. The fourteen-entry delivery group includes both undispatched features and already implemented work with residual checks; it must not be described as fourteen unimplemented fixes.
+The eleven resolved entries comprise six implemented/tested resolutions, four accepted existing behaviors, and one accepted boundary with its reporting shipped (14). The four-entry verification group retains its batch completion gate even where individual live checks have passed. The fourteen-entry delivery group includes both undispatched features and already implemented work with residual checks; it must not be described as fourteen unimplemented fixes.
 
 [Open design questions](AGENT-DX-OPEN-QUESTIONS.md) records explicit deferrals and investigation questions. First-pass evidence is historical; the current disposition takes precedence.
 
-## Resolved or accepted — 10
+## Resolved or accepted — 11
 
 ### 2. Slot instance sublayers: unreadable handles and unresolved IDs
 
@@ -85,6 +85,12 @@ The ten resolved entries comprise six implemented/tested resolutions and four ac
 **Current disposition:** Approval lifecycle fixes implemented and tested; approval survived plugin reopen in live verification. Rejection/revocation/storage-failure cases have automated coverage; the original spontaneous-drop history was not reproduced.
 
 **First-pass evidence and sources:** Approval drops: retry cost, rotating codes and unattended-run interruption. [mobile §5](AGENT-DX-NOTES-mobile.md#5-connection-and-approval-failure-modes--what-i-actually-saw). **Partial**: close/reopen intentionally clears plugin approval; same cwd/port retained its disk token but required Allow. Bounded approval waits expired without execution. Original spontaneous mid-run drop remains untested. Evidence: /tmp/figma-connection-review/review.md.
+
+### 14. Multi-operation scripts: earlier writes survive later errors or timeouts
+
+**Current disposition:** Decided 2026-11-22 (fig-171): partial writes are the contract, with no whole-script transactions. A failed run that changed the file ends its error by saying those changes stay and to re-read before retrying, raw `figma.*` writes included; a verb's own error speaks only of its call.
+
+**First-pass evidence and sources:** Multi-operation scripts: earlier writes survive later errors or timeouts. [slots §3](AGENT-DX-NOTES-slots.md#3-a-failed-call-can-leave-the-document-half-mutated--p1), [notes §1](AGENT-DX-NOTES.md#1-the-font-loading-cliff-the-thing-that-actually-broke), [notes §4](AGENT-DX-NOTES.md#4-return-shape-inconsistency-across-the-creating-verbs), [notes §10](AGENT-DX-NOTES.md#10-missing-a-replace-verb), [notes §26.2a](AGENT-DX-NOTES.md#262a-footgun-moving-a-node-out-of-a-slot-destroys-it). **Reproduced script boundary**: an earlier successful edit survives a later rejected edit; cancelled sizing attempts retain partial work but establish no complete outcome. Evidence: triage-first-pass 08; partial sizing attempts.
 
 ## Decision settled; implementation batch completing verification — 4
 
@@ -198,13 +204,7 @@ The ten resolved entries comprise six implemented/tested resolutions and four ac
 
 **First-pass evidence and sources:** Unpositioned renders repeatedly overlap existing page content. [slots working section](AGENT-DX-NOTES-slots.md#whats-working-specifically). **Reproduced with warning**: default-origin renders overlap staging board and log explicit placement warnings. Evidence: triage-first-pass placement warnings.
 
-## Recommendation needs review — 5
-
-### 14. Multi-operation scripts: earlier writes survive later errors or timeouts
-
-**Current disposition:** The unsafe-retry and outcome-reporting changes are approved and implemented. A recommendation to accept the broader whole-script partial-write boundary has not been explicitly accepted; review only that residual recommendation.
-
-**First-pass evidence and sources:** Multi-operation scripts: earlier writes survive later errors or timeouts. [slots §3](AGENT-DX-NOTES-slots.md#3-a-failed-call-can-leave-the-document-half-mutated--p1), [notes §1](AGENT-DX-NOTES.md#1-the-font-loading-cliff-the-thing-that-actually-broke), [notes §4](AGENT-DX-NOTES.md#4-return-shape-inconsistency-across-the-creating-verbs), [notes §10](AGENT-DX-NOTES.md#10-missing-a-replace-verb), [notes §26.2a](AGENT-DX-NOTES.md#262a-footgun-moving-a-node-out-of-a-slot-destroys-it). **Reproduced script boundary**: an earlier successful edit survives a later rejected edit; cancelled sizing attempts retain partial work but establish no complete outcome. Evidence: triage-first-pass 08; partial sizing attempts.
+## Recommendation needs review — 4
 
 ### 20. Instance content visibility: wrong tile selection, cloned labels and stale names
 

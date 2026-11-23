@@ -646,7 +646,8 @@ export interface GetResult { node: ReadNode; components?: Record<string, Simplif
 
 // `remove` can't hand back a handle for a node that no longer exists, so it names the id it
 // deleted — enough for the agent to scrub any handle it was still holding.
-export interface RemoveResult { removedId: string; from?: Handle }
+// absentId: the id or handle named no live node, so nothing was removed (the node was already gone).
+export type RemoveResult = { removedId: string; from?: Handle } | { absentId: string };
 
 // A page, named the two ways anything addresses one. NOT a Handle: a page is not a SceneNode, has no
 // geometry, and can't be a `target` — every verb acts on the CURRENT page, which is what the page

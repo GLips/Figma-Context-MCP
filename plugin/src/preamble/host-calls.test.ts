@@ -49,9 +49,13 @@ test("a Figma call that never returns is abandoned when the run is cancelled, na
   globals.__flcmHost = host;
   try {
     const stuck = awaitNative("figma.loadFontAsync", () => new Promise<never>(() => {}));
+    globals.figma = { loadFontAsync: () => new Promise<never>(() => {}) };
+    const stuckRaw = agentFigma().loadFontAsync({ family: "Inter", style: "Regular" });
     cancel("server");
-    await assert.rejects(stuck, /^FlcmError: figma\.loadFontAsync was still pending when the server cancelled this run, so the run stops here\.$/);
-  } finally { delete globals.__flcmHost; }
+    for (const call of [stuck, stuckRaw]) {
+      await assert.rejects(call, /^FlcmError: figma\.loadFontAsync was still pending when the server cancelled this run, so the run stops here\.$/);
+    }
+  } finally { delete globals.__flcmHost; delete globals.figma; }
 });
 
 test("settled Figma calls leave no cancel listener behind", async () => {
@@ -65,5 +69,33 @@ test("settled Figma calls leave no cancel listener behind", async () => {
       await awaitNative("figma.listAvailableFontsAsync", async () => []);
     }
     assert.equal(listeners.size, 0);
+  } finally { delete globals.__flcmHost; delete globals.figma; }
+});
+
+test("the agent's raw font loads make one Figma call per font, reported, with Figma's own outcome", async () => {
+  const events: string[] = [];
+  globals.__flcmHost = cancellableHost(events).host;
+  const calls: string[] = [];
+  const failure = new Error("font not available");
+  let failNext = true;
+  globals.figma = {
+    loadFontAsync: async (font: FontName) => {
+      calls.push(`${font.family} ${font.style}`);
+      if (font.family === "Missing" && failNext) { failNext = false; throw failure; }
+    },
+  };
+  try {
+    const agent = agentFigma();
+    const fonts = [{ family: "Inter", style: "Regular" }, { family: "Inter", style: "Bold" }, { family: "Roboto", style: "Regular" }];
+    // The incident's loop: each node's font, one at a time, then the same again all at once.
+    for (let node = 0; node < 30; node++) assert.equal(await agent.loadFontAsync({ ...fonts[node % 3] }), undefined);
+    await Promise.all(fonts.flatMap(font => [agent.loadFontAsync(font), agent.loadFontAsync({ ...font })]));
+    assert.deepEqual(calls, ["Inter Regular", "Inter Bold", "Roboto Regular"]);
+    assert.deepEqual(events.filter(e => e.startsWith("start:")), Array(3).fill("start:figma.loadFontAsync"));
+
+    // A failed load rejects with Figma's error and is tried again next time.
+    await assert.rejects(agent.loadFontAsync({ family: "Missing", style: "Regular" }), e => e === failure);
+    await agent.loadFontAsync({ family: "Missing", style: "Regular" });
+    assert.deepEqual(calls.slice(3), ["Missing Regular", "Missing Regular"]);
   } finally { delete globals.__flcmHost; delete globals.figma; }
 });

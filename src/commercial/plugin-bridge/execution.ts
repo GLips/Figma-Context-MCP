@@ -24,8 +24,17 @@ import { uploadHandlesNamedIn } from "./image-intake.js";
 import { writeRefusalText, type WriteRefusal } from "../entitlement/write-authorization.js";
 
 // A script executes exactly once — images arrive mid-run (PluginBridge.serveChannelRequest) — and
-// its reply is the whole story. `documentChanged` is the server's to meter, never the agent's to
-// read, so it never reaches the tool result.
+// its reply is the whole story. `documentChanged` is the server's to meter, never a field the agent
+// reads: it reaches the agent only as the sentence a failed run ends with (FAILED_RUN_KEPT_CHANGES).
+
+/**
+ * What a failed run that changed the file left there. The one place a run's leftovers are worded:
+ * a verb's own error speaks only of its call, since it can't see raw `figma.*` writes or siblings
+ * that land after it. Said only when the plugin saw a change: no change seen is no proof of none.
+ */
+export const FAILED_RUN_KEPT_CHANGES =
+  "This run changed the file, and those changes stay. Re-read what it touched before you retry: " +
+  "running the whole script again repeats them.";
 
 /**
  * Where a call runs: the document it was bound to, the link that is in it, the session the call
@@ -140,8 +149,12 @@ export async function executePluginCode(
         throw error;
       });
     if (reply.type === "EXECUTE_CODE_RESULT") {
-      const { documentChanged, console, errors } = reply;
+      const { documentChanged, console } = reply;
       charge.replied(documentChanged);
+      const errors =
+        reply.errors !== null && documentChanged
+          ? `${reply.errors}\n${FAILED_RUN_KEPT_CHANGES}`
+          : reply.errors;
       // `result` stays absent when the run returned nothing: undefined isn't JSON.
       return {
         kind: "executed",

@@ -386,6 +386,20 @@ test("remove deletes the subtree and reports the id plus the reflowed parent", a
   assert.equal(gone.from.width, 40);
 });
 
+test("removing an id or handle whose node is already gone reports it absent and writes nothing", async () => {
+  const out = await render({ type: "FRAME", key: "card", width: 40, height: 40 });
+  const id = specNode(out, "card").id;
+  assert.equal((await remove(id)).removedId, id);
+  const before = [...figma.undoLog];
+  // A cleanup loop over ids, some already deleted, needs no try/catch.
+  assert.deepEqual(await remove(id), { absentId: id });
+  assert.deepEqual(await remove({ id }), { absentId: id });
+  assert.deepEqual(figma.undoLog, before); // no seal, no undo step
+  // A key is a scoped search, not identity: a miss is likelier a typo, so it still throws.
+  await assert.rejects(remove("card"), /no node found for target "card"/);
+  await assert.rejects(remove({ id: "card" }), /isn't a node id/);
+});
+
 test("clone duplicates an INSTANCE-bearing subtree and strips every flcm/key from the copy", async () => {
   // A component instance is the case a REBUILD can't reproduce — the reason clone exists.
   const src = await render({

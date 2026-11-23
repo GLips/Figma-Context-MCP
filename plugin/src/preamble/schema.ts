@@ -370,10 +370,9 @@ const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
 
 // text is content; fill is paint. boldWeight controls markdown emphasis, not base text style.
 const TEXT_FIELDS = fieldsFor(WORD_GROUPS.text)({
-  ["fontSize" satisfies keyof typeof INPUT_ALIASES]: inputAlias(z.number()),
   text: prop(
     z.custom<string | TextRunInput[]>(),
-    "A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content.",
+    "A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content. flcm loads every font it writes.",
     "string | run[]",
   ),
   textStyle: prop(
@@ -592,7 +591,6 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   layout: FRAME_FIELDS.layout,
   text: TEXT_FIELDS.text,
   textStyle: TEXT_FIELDS.textStyle,
-  fontSize: TEXT_FIELDS.fontSize,
   boldWeight: TEXT_FIELDS.boldWeight,
   // The INSTANCE words. Reused from the compiler's group (not restated), because editing an
   // instance is the same vocabulary `get` reports on it and `INSTANCE` creates it with —
@@ -864,7 +862,7 @@ interface VerbDoc {
   args: string;
   category: VerbCategory;
   // The ≤2KB quick-start spelling, when the full signature doesn't fit its budget — written in the
-  // same `flcm.`-prefixed form as `signature`, since the renderer strips the prefix from both.
+  // same `await flcm.` form as `signature`, since the renderer strips both words from either.
   // `null` means "folded into the PREVIOUS entry's combined spelling": verbs that differ only in
   // where they place (append/prepend, insertBefore/insertAfter) print as one line. The verb TABLE
   // is unaffected — it always renders the full `signature`.
@@ -878,7 +876,7 @@ export const VERBS: VerbDoc[] = [
   {"category": "structure", "signature": "await flcm.insertBefore(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately before the sibling."},
   {"category": "structure", "signature": "await flcm.insertAfter(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately after the sibling."},
   {"category": "structure", "signature": "await flcm.replace(target, spec)", "builds": "the spec copied with ids on every node", "args": "Place in the target position, then remove the target. New roots inherit omitted placement and size; explicit props win."},
-  {"category": "structure", "signature": "await flcm.remove(target)", "builds": "{ removedId, from? }", "args": "Delete the node and subtree. from is the former parent handle, absent for pages."},
+  {"category": "structure", "signature": "await flcm.remove(target)", "builds": "{ removedId, from? } or { absentId }", "args": "Delete the node and subtree. from is the former parent handle, absent for pages. An id or handle naming no live node changes nothing and returns { absentId }, so `for (const id of ids) await flcm.remove(id)` needs no try/catch. A key that matches nothing still throws."},
   {"category": "structure", "signature": "await flcm.clone(target, props?, parent?)", "builds": "the copy's handle", "args": "Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent."},
   {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page. The returned root id is the component id. options declares name, description and propertyDefinitions."},
   {"category": "component", "signature": "await flcm.variants(entries, options)", "builds": "a COMPONENT_SET handle", "args": "Each entry is { component: target, variant: { axis: value } }. options names the set."},

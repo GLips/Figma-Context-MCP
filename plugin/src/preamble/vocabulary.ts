@@ -43,7 +43,7 @@ export const WORD_GROUPS = {
   layout: [...CONTAINER_LAYOUT, ...CHILD_LAYOUT],
   childLayout: CHILD_LAYOUT,
   containerLayout: CONTAINER_LAYOUT,
-  text: ["text", "textStyle", "fill", "boldWeight", "fontSize"],
+  text: ["text", "textStyle", "fill", "boldWeight"],
   textStyle: [
     "style", "fontFamily", "fontWeight", "fontSize", "fontStyle", "lineHeight", "letterSpacing", "textDecoration",
     "textTransform", "fontVariant", "textAlign", "textAlignVertical", "paragraphSpacing", "paragraphIndent", "listSpacing",
