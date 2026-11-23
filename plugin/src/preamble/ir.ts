@@ -499,7 +499,8 @@ export type ComponentPropertyDefinitions = Record<string, ComponentPropertyDefin
 // shapes in one: a name the component doesn't have yet ADDS (create's own rules — bound by another
 // entry of the same editMany), a name it has RENAMES (`name`), and `null` DELETES. `name` is the one
 // word here with no read spelling: a read reports a property's name as the key, so renaming needs a
-// word of its own. `type` and `variantOptions` may restate what a read reports, as a no-op.
+// word of its own. `type` may restate what a read reports, as a no-op. On a set's axis,
+// `variantOptions` renames values, matched by name (component-edit.ts planVariantValueRenames).
 export interface ComponentPropertyDefinitionEdit {
   type?: "boolean" | "text" | "instance_swap" | "slot" | "variant";
   variantOptions?: string[];

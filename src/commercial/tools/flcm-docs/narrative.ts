@@ -462,7 +462,7 @@ ${sample("propertyDefinitionEdits")}
 - **A new \`slot\` can't be declared here**: insert a bound frame instead (below).
 - **Renaming** re-suffixes the property and re-points every bound layer. **Deleting** frees the layers it drove.
 - **A type can't change** (Figma has no such call): delete and re-declare.
-- **A variant axis is not a definition.** A set's axes ARE its members' names, so rename the member components; a \`propertyDefinitions\` edit aimed at a variant is refused pointing at the set.
+- **A variant axis is not a definition.** A set's axes ARE its members' names. Rename an axis's values on the set with \`variantOptions\` (\`{ Tone: { variantOptions: ["Light", "Dark"] } }\`): values match by name, so a reordered list renames nothing, and only the values the list drops are renamed, in order, to the ones it adds. Two values can't swap names in one call. A \`propertyDefinitions\` edit aimed at a variant is refused pointing at the set.
 
 ### Binding a layer — \`componentPropertyReferences\` under edit
 

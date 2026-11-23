@@ -6,6 +6,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { addVariants } from "./component.js";
+import { edit } from "./edit.js";
 import { get } from "./read.js";
 
 let figma: any;
@@ -107,4 +108,19 @@ test("a read of a set names the layers a raw clone left unbound", async () => {
   for (const layer of ["Title", "Badge", "Image", "Icon"]) assert.match(warning.message, new RegExp('"' + layer + '" is unbound from property "' + layer + '"'));
   assert.match(warning.message, new RegExp("in 1 variant\\(s\\) of .* while 2 bind it.*: " + raw.children[0].id));
   assert.match(warning.message, /flcm\.edit\(id, \{ componentPropertyReferences: \{ text: "Title" \} \}\)/);
+});
+
+test("variantOptions renames a set axis's values by name, so a reorder renames nothing", async () => {
+  const { set, members } = cardSet();
+  const placed = members[1].createInstance();
+  await edit(set.id, { propertyDefinitions: { State: { variantOptions: ["Hover", "Default"] } } } as any);
+  assert.deepEqual(set.children.map((n: any) => n.name), ["State=Default", "State=Hover"]);
+
+  await edit(set.id, { propertyDefinitions: { State: { variantOptions: ["Rest", "Hover"] } } } as any);
+  assert.deepEqual(set.children.map((n: any) => n.name), ["State=Rest", "State=Hover"]);
+  assert.equal(placed.mainComponent, members[1], "an instance stays on its variant");
+
+  await assert.rejects(edit(set.id, { propertyDefinitions: { State: { variantOptions: ["Rest", "Pressed", "Focus"] } } } as any),
+    { kind: "authoring", message: /drops "Hover" and adds "Pressed", "Focus"/ });
+  assert.deepEqual(set.children.map((n: any) => n.name), ["State=Rest", "State=Hover"]);
 });
