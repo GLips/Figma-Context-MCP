@@ -60,6 +60,7 @@
     "probe:queued-writes": "tsx scripts/probes/queued-writes.ts",
     "probe:vector": "tsx scripts/probes/vector.ts",
     "probe:layout-flip": "tsx scripts/probes/layout-flip.ts",
+    "probe:narrow-frame": "tsx scripts/probes/narrow-frame.ts",
     "bench:live": "tsx scripts/probes/bench-live.ts",
     "docs:gen": "tsx scripts/gen-flcm-doc.ts",
     "docs:check": "tsx scripts/gen-flcm-doc.ts check",
