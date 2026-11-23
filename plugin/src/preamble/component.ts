@@ -765,7 +765,8 @@ function planVariantNames(set: any, prepared: PreparedVariantsAdd): { renames: M
 const FALLBACK_VARIANT_SPACING = 20;
 function arrangeAddedVariants(set: any, before: readonly any[], copies: readonly any[]): void {
   if (set.layoutMode && set.layoutMode !== "NONE") return;
-  const inset = Math.min(...before.map((member) => member.x)) || FALLBACK_VARIANT_SPACING;
+  const leftmost = Math.min(...before.map((member) => member.x));
+  const inset = leftmost > 0 ? leftmost : FALLBACK_VARIANT_SPACING;
   let rowTop = Math.max(...before.map((member) => member.y + member.height)) + inset;
   let x = inset;
   let rowHeight = 0;
