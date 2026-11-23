@@ -69,6 +69,11 @@ export interface ReadRoots {
   at?: EgressPath;
   /** False when only the components are delivered, the tree walked for what it notes. */
   delivered?: boolean;
+  /**
+   * False when the components are not delivered. They are still built, since instances in the tree
+   * are reduced against them, but `finished` never sees them, so nothing counts them as shown.
+   */
+  components?: boolean;
 }
 
 /** The wire shape of a whole read. A depth limit is not a projection cut: simplify stopped there. */
@@ -82,7 +87,11 @@ export function* projectReadNodeSteps(
   egress: ReadEgress = {},
   at?: EgressPath,
 ): PausableSteps<SimplifiedNode> {
-  const result = yield* projectReadSteps(readContext(node), { nodes: [node], at }, egress);
+  const result = yield* projectReadSteps(
+    readContext(node),
+    { nodes: [node], at, components: false },
+    egress,
+  );
   if (result.nodes[0]) return result.nodes[0];
   const marker: SimplifiedNode = { id: node.id, visible: false, elided: result.elided![0].elided };
   egress.finished?.(marker);
@@ -126,6 +135,13 @@ export function* projectReadSteps(
   const lengths = egress.lengths ?? new WeakMap<object, number>();
   // Outputs the agent's own values became: printed whole, never marked or named.
   const foreign = new WeakSet<object>();
+  // Children the agent put in a read node's list, kept out of component extraction (which reduces
+  // and diffs read nodes only) and put back after it: each at its index, or the whole list.
+  const heldBack = new Map<SimplifiedNode, { whole: unknown[] } | { at: [number, unknown][] }>();
+  const holdBackWhole = (out: SimplifiedNode, list: unknown[]) => {
+    for (const item of list) if (isObjectItem(item)) foreign.add(item as object);
+    heldBack.set(out, { whole: list });
+  };
   const notes = createComponentNotes();
   const cuts = new Map<string, Elision>();
   const cut = (node: SimplifiedNode, field: "d" | "vectorPaths" | "children", value: unknown) =>
@@ -201,7 +217,8 @@ export function* projectReadSteps(
     if (context.notes.instanceEdits.has(full.id))
       notes.instanceEdits.set(full.id, context.notes.instanceEdits.get(full.id)!);
     if (context.notes.unverifiedDefinitions.has(full.id)) notes.unverifiedDefinitions.add(full.id);
-    if (Array.isArray(children) && children.length) {
+    // A child that isn't an object (null, a hole) makes the list the agent's, copied whole.
+    if (Array.isArray(children) && children.length && children.every(isObjectItem)) {
       const order = (intact && computeGridChildOrder(snapshot, placed)) || undefined;
       const childrenAt = at && { up: at, key: "children" };
       const projected = yield* walk(
@@ -209,16 +226,33 @@ export function* projectReadSteps(
         (i) => childrenAt && { up: childrenAt, key: order ? order[i] : i },
         childrenInsideDefinition(full, insideDefinition),
       );
-      if (projected.length) {
-        const kept = intact ? collapseSvgContainers(snapshot, placed!, out, projected) : projected;
-        if (kept.length) out.children = kept;
+      const kept =
+        intact && projected.length
+          ? collapseSvgContainers(snapshot, placed!, out, projected)
+          : projected;
+      const added = kept.flatMap((item, i): [number, unknown][] =>
+        foreign.has(item) ? [[i, item]] : [],
+      );
+      // An instance or component the agent added to isn't reduced against its component: as held.
+      if (
+        added.length &&
+        (out.type === "INSTANCE" || out.type === "COMPONENT" || out.type === "COMPONENT_SET")
+      )
+        holdBackWhole(out, kept);
+      else {
+        const own = added.length ? kept.filter((item) => !foreign.has(item)) : kept;
+        if (own.length) out.children = own;
+        if (added.length) heldBack.set(out, { at: added });
       }
-      if ((out.children?.length ?? 0) !== children.length) cut(full, "children", children);
-    } else if (children !== undefined && !Array.isArray(children)) {
-      out.children = (yield* copy(children, at && { up: at, key: "children" })) as SimplifiedNode[];
+      if (kept.length !== children.length) cut(full, "children", children);
+      if (!kept.length && out.type !== "IMAGE-SVG") notes.emptiedContainers.add(out.id);
+    } else if (Array.isArray(children) && !children.length) {
+      if (out.type !== "IMAGE-SVG") notes.emptiedContainers.add(out.id);
+    } else if (children !== undefined) {
+      const list = yield* copy(children, at && { up: at, key: "children" });
+      if (Array.isArray(list)) holdBackWhole(out, list);
+      else out.children = list as SimplifiedNode[];
     }
-    if (Array.isArray(children) && !out.children && out.type !== "IMAGE-SVG")
-      notes.emptiedContainers.add(out.id);
     return out;
   }
 
@@ -251,6 +285,13 @@ export function* projectReadSteps(
   const nodes = yield* walk(roots.nodes, (i) => (i === 0 ? roots.at : undefined), false);
   const definitions = yield* walk(context.definitions, () => undefined, false);
   const components = extractComponents(nodes, notes, definitions);
+  for (const [out, held] of heldBack) {
+    if ("whole" in held) out.children = held.whole as SimplifiedNode[];
+    else {
+      const children = (out.children ??= []) as unknown[];
+      for (const [index, item] of held.at) children.splice(index, 0, item);
+    }
+  }
   const result: SimplifyResult = { nodes, styles: {}, templates: {}, components };
   // Size markers attach after diffing so they cannot change component deltas. A depth marker is
   // already on the node while diffing (diffNode reads it); DIFF_SKIP_KEYS keeps it out of deltas,
@@ -258,7 +299,7 @@ export function* projectReadSteps(
   // keeps its names, so dropping an instance's first would read as an override.
   const mark = (list: SimplifiedNode[], donorId: string | undefined, tree: boolean) => {
     for (const node of list) {
-      if (foreign.has(node)) continue;
+      if (!isObjectItem(node) || foreign.has(node)) continue;
       // A donated body is keyed in the definition's id space; its cuts were recorded on the donor.
       const fullId = donorId ? liveSublayerId(donorId, componentPath(node.id)) : node.id;
       // A depth cut rides in on the node from simplify; the projection's own size cuts join it.
@@ -281,10 +322,13 @@ export function* projectReadSteps(
       elided: { node: jsonLength(root, lengths) },
     }));
   if (roots.delivered !== false) mark(result.nodes, undefined, true);
-  for (const entry of Object.values(components))
-    if (entry.children) mark(entry.children, entry.childrenFrom, false);
+  if (roots.components !== false)
+    for (const entry of Object.values(components))
+      if (entry.children) mark(entry.children, entry.childrenFrom, false);
   return result;
 }
+
+const isObjectItem = (item: unknown): boolean => !!item && typeof item === "object";
 
 function refuseCycle(): never {
   throw new TypeError("Converting circular structure to JSON");
