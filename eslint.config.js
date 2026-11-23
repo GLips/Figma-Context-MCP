@@ -33,7 +33,7 @@ const CSS_VALUE_PARSE_MESSAGE =
 const CSS_VALUE_ASSERTION_MESSAGE =
   "Only a css-values codec makes a codec type. Parse the value instead of asserting it into one.";
 const CSS_VALUE_PRIVATE_IMPORT_MESSAGE =
-  "The CSS lexer and brands are private to core/src/css-values; use the codecs @framelink/core exports.";
+  "The CSS-value modules are private to core/src/css-values (their lexer and brand constructors above all); import its index, or the codecs @framelink/core exports.";
 const CSS_UNIT = "px|deg|grad|rad|turn|r?em|fr|%";
 const CSS_FUNCTION = "rgba?|hsla?|hwb|okl(ab|ch)|blur|drop-shadow|(linear|radial|conic)-gradient";
 const CSS_VALUE_PARSE_BANS = [
@@ -63,7 +63,11 @@ const CSS_VALUE_ASSERTION_BANS = [
 ];
 const CSS_VALUE_PRIVATE_IMPORTS = [
   // A regex, not a gitignore group: a group never matches a specifier that climbs with "../".
-  { regex: "(^|/)css-values/(brand|lexer)(\\.js)?$", message: CSS_VALUE_PRIVATE_IMPORT_MESSAGE },
+  // Every module but the index: each codec exports a typed brand constructor (makeCssColor, …).
+  {
+    regex: "(^|/)css-values/(?!index(\\.js)?$)[^/]+$",
+    message: CSS_VALUE_PRIVATE_IMPORT_MESSAGE,
+  },
 ];
 // Files that still read CSS by hand, each until the codec slice that replaces it. path.ts reads SVG
 // path data, not CSS, and stays.
