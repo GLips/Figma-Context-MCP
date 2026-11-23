@@ -90,7 +90,6 @@ export function createAgentSessions({
      * held no more than the session budget since its last run, so measuring is short.
      */
     async release(session: AgentSession, pace?: ThreadPacer): Promise<string | null> {
-      session.pins--;
       let notice: string | null = null;
       session.bytes = await measure(session, pace);
       if (session.bytes > sessionBudgetBytes && session.store?.last !== undefined) {
@@ -99,6 +98,8 @@ export function createAgentSessions({
         session.bytes = await measure(session, pace);
         notice = `session.last was dropped: this session held ${megabytes(held)} with it, over the ${megabytes(sessionBudgetBytes)} a session may keep.`;
       }
+      // Unpinned only now: while measuring paused, another release's budget pass could have evicted it unseen.
+      session.pins--;
       if (session.bytes > sessionBudgetBytes && session.pins === 0) {
         evict(session);
         return sessionClearedNotice(`it held ${megabytes(session.bytes)}, over the ${megabytes(sessionBudgetBytes)} a session may keep`);
