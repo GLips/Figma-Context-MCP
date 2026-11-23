@@ -346,6 +346,19 @@ const diamond = { type: "RECTANGLE", width: 400, height: 200, fill: { type: "GRA
   layout: { padding: { variable: "Spacing/16" }, gap: { variable: "Spacing/8" } },
   borderRadius: { variable: "Radius/M" },
 });`,
+  defineTokens: `await flcm.defineDesignTokens({
+  collections: [{ name: "Palette", modes: ["Light", "Dark"] }, { name: "Spacing" }],
+  variables: [
+    { reference: { variable: "surface/card" }, collection: "Palette", type: "COLOR",
+      values: { Light: "#FFFFFF", Dark: "#1C1C1E" }, codeSyntax: { WEB: "var(--surface-card)" } },
+    { reference: { variable: "surface/raised" }, collection: "Palette", type: "COLOR", values: { variable: "surface/card" } },
+    { reference: { variable: "space/m" }, collection: "Spacing", type: "FLOAT", values: 16, scopes: ["GAP"] },
+  ],
+  styles: [
+    { reference: { style: "Heading/Title" }, type: "TEXT", value: { fontFamily: "Inter", fontWeight: 600, fontSize: 34, lineHeight: "40px" } },
+    { reference: { style: "Elevation/1" }, type: "EFFECT", value: { boxShadow: "0 2px 8px rgba(0, 0, 0, 0.12)" } },
+  ],
+});`,
   libraryVariables: `const { libraries } = await flcm.designTokens();
 const { variables } = await flcm.designTokens({ library: libraries[0].name, type: "COLOR" });
 return variables.filter((v) => v.collection === "semantic colors");`,

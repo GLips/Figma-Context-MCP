@@ -51,7 +51,7 @@ Assigning into session copies plain objects and arrays, so mutate the stored val
 
 ### Fidelity and scope
 
-flcm refuses what it can't write as authored rather than guess. A value outside the CSS subset, a layout word the node can't realize, and a concept with no create path — creating a variable or style, prototype interactions — all throw an error naming the value and the fix, never a guess or a silent no-op. Errors name the verb and the path to the node, such as `spec.children[3].children[1]`.
+flcm refuses what it can't write as authored rather than guess. A value outside the CSS subset, a layout word the node can't realize, and a concept with no create path, such as prototype interactions, all throw an error naming the value and the fix, never a guess or a silent no-op. Errors name the verb and the path to the node, such as `spec.children[3].children[1]`.
 
 Some departures render without an error. A font family Figma doesn't have falls back, and a weight or italic the family lacks snaps to its nearest style; each comes back in the returned handle's `warnings`, as does a size the layout resolved differently from what you wrote. A character the font can't draw renders as nothing, with no warning at all (see unrenderable glyphs under the TEXT props). So a run without errors means the script was valid, not that the canvas looks right: check it with a screenshot (see "Check what you built" in the recipes).
 
@@ -679,7 +679,7 @@ await flcm.edit(card, {
 
 **Show a frame in another mode** with `variableModes: { Palette: "Dark" }` on a frame, component or instance: everything inside it resolves that collection's variables in that mode, and `null` hands the collection back to the parent's mode. A read prints `variableModes` only on the frame that sets it, each side a name, or an id where a name wouldn't find it again.
 
-**List what the file has** with `await flcm.designTokens()` before typing a color or a spacing by hand. It returns `{ variables, styles, used, libraries }`: the file's own tokens in full, and two counts. A variable entry is `{ reference, collection, library?, type, values, scopes?, remote? }`, with `values` keyed by mode name; an alias reads as the reference it points at. A style entry is `{ reference, type, value?, remote? }`, its `value` spelled as a read spells that slot (a shadow as `boxShadow`). The `reference` is the value to write: `fill: token.reference`, or `textStyle: token.reference` for a text style. Write the whole reference: where a bare name wouldn't find the token, it carries the id that does.
+**List what the file has** with `await flcm.designTokens()` before typing a color or a spacing by hand. It returns `{ collections, variables, styles, used, libraries }`: the file's own collections and tokens in full, and two counts. A collection entry is `{ name, modes }`. A variable entry is `{ reference, collection, library?, type, values, scopes?, codeSyntax?, description?, remote? }`, with `values` keyed by mode name; an alias reads as the reference it points at. A style entry is `{ reference, type, value?, description?, remote? }`, its `value` spelled as a read spells that slot (a shadow as `boxShadow`). The `reference` is the value to write: `fill: token.reference`, or `textStyle: token.reference` for a text style. Write the whole reference: where a bare name wouldn't find the token, it carries the id that does.
 
 `used` counts the library tokens something in the file is bound to: `{ collections: [{ name, library?, variables }], styles: [{ type, styles }] }`. `library` is named only for an enabled library; Figma doesn't say where any other library token came from. **Load them** with `await flcm.designTokens({ used: true, collection?, type? })`, which returns `{ variables, styles }` in the same entry shape; `type` is a variable type (COLOR, FLOAT, STRING, BOOLEAN) or a style type (PAINT, EFFECT, TEXT), and a `collection` narrows to its variables. Figma gives plugins no list of a library's styles, so a library style appears only once something in the file uses it.
 
@@ -691,9 +691,33 @@ const { variables } = await flcm.designTokens({ library: libraries[0].name, type
 return variables.filter((v) => v.collection === "semantic colors");
 ```
 
+**Define tokens** with `await flcm.defineDesignTokens({ collections?, variables?, styles?, remove? })`, which takes the entries `designTokens()` lists, so a listing from one file pastes into another and recreates its tokens. Each entry is found by name among this file's own tokens (a variable within its collection) and updated in the fields it gives, or created when there is none; running a definition again changes nothing. Library tokens are never edited: an entry marked `remote` is skipped.
+
+```js
+await flcm.defineDesignTokens({
+  collections: [{ name: "Palette", modes: ["Light", "Dark"] }, { name: "Spacing" }],
+  variables: [
+    { reference: { variable: "surface/card" }, collection: "Palette", type: "COLOR",
+      values: { Light: "#FFFFFF", Dark: "#1C1C1E" }, codeSyntax: { WEB: "var(--surface-card)" } },
+    { reference: { variable: "surface/raised" }, collection: "Palette", type: "COLOR", values: { variable: "surface/card" } },
+    { reference: { variable: "space/m" }, collection: "Spacing", type: "FLOAT", values: 16, scopes: ["GAP"] },
+  ],
+  styles: [
+    { reference: { style: "Heading/Title" }, type: "TEXT", value: { fontFamily: "Inter", fontWeight: 600, fontSize: 34, lineHeight: "40px" } },
+    { reference: { style: "Elevation/1" }, type: "EFFECT", value: { boxShadow: "0 2px 8px rgba(0, 0, 0, 0.12)" } },
+  ],
+});
+```
+
+- A collection's `modes` are the modes it must have; missing ones are added after the rest, and a new collection's first mode is the first listed. Creating a variable takes its `type` and a value for every mode; `values` is a `{ mode: value }` map, or one value for every mode. A color is a CSS color, a FLOAT a number, a STRING or BOOLEAN its literal, and any of them can be an alias `{ variable }`, which may name a variable the same call defines. `scopes` and `codeSyntax` replace the whole set.
+- A style's `value` is what the node word takes: `fill` for PAINT, `effects` for EFFECT, and the `textStyle` words a style holds for TEXT, its font resolved and snapped as on a node, with the same warnings. Creating one takes its `type` and `value`.
+- Change what exists with `rename` on any entry, `renameModes: { old: new }` and `removeModes` on a collection, and `remove: [reference, …]`, which also takes `{ collection: name }`. A name already renamed or removed counts as done. Figma can't change a variable's type or collection, reorder modes, or remove a collection's default mode, so each is refused.
+- Every refusal comes before the first write: an unknown field or alias, a bad color, a missing mode, a type mismatch, an alias cycle, or a scope the type can't take. If Figma refuses a write partway (a plan's mode limit), the call undoes its own earlier writes. Removals come last and can't be undone, so a failure among them names the ones already made.
+- The reply is `{ collections, variables, styles, removed }`: each token the call named as `designTokens()` now lists it, and what it removed.
+
 **In the reply**, returned entries print as token lines rather than JSON, wherever they sit in the result: `[COLLECTION] "Theme" modes=["Light","Dark"]`, then one line per variable, `[COLOR] "color/bg" #FFFFFF #000000`, its values in the header's mode order. A style prints as `[TEXT] "Heading/L" value={…}`. `"color/bg"` stands for `reference: { variable: "color/bg" }`, and `"Dark" collection=Theme #VariableID:1:2` for `{ variable: { name, collection, id } }`. Fields without a slot follow as `key=value`, and library entries sit under `[LIBRARY] "name"` (or `[REMOTE]`). A copy you build (`map`, spread), or an entry kept in `session` and returned by a later call, prints as JSON.
 
-Creating variables, collections, modes and styles, switching modes, and binding gradient stops, effect fields or grid gaps all still need raw `figma.*`.
+Binding gradient stops, effect fields or grid gaps still needs raw `figma.*`.
 
 ### Vector art (svg & path)
 
