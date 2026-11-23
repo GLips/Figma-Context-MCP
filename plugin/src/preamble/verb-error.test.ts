@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { beginMutatingApply } from "./verb-error.js";
 import { render } from "./runtime.js";
-import { FlcmError } from "./flcm-error.js";
+import { FlcmError, isFigmaRefusal, locateFailure, publicVerb } from "./flcm-error.js";
+import { CssValueError } from "@framelink/core";
 
 createFigmaMock();
 
@@ -90,4 +91,17 @@ test("a failed placement of slot content names its spec path once and gives no e
   assert.match(error.message, /^FRAME "Card" \(id "3:3"\) at flcm\.append\.spec: Figma refused a change to this layer/);
   assert.doesNotMatch(error.message, /edit the component/);
   assert.equal(error.message.split("flcm.append.spec").length, 2);
+});
+
+// A core codec knows the CSS text and where in it reading stopped; the site knows the spec path.
+test("CSS a core codec refused reaches the agent as its own authoring error, with the path and the offending character", () => {
+  const refused = new CssValueError("4px)", 3, "a value, not an unmatched )");
+  assert.equal(isFigmaRefusal(refused), false);
+  const verb = publicVerb("flcm.edit", () => { throw locateFailure(refused, { path: "flcm.edit.words.fill" }); });
+  assert.throws(verb, (error: FlcmError) => {
+    assert.equal(error.kind, "authoring");
+    assert.equal(error.path, "flcm.edit.words.fill");
+    assert.equal(error.message, 'flcm.edit: words.fill: cannot read "4px)" as CSS: expected a value, not an unmatched ) at character 4.');
+    return true;
+  });
 });

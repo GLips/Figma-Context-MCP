@@ -145,7 +145,7 @@ export function mergeResolvedTokens(...all: readonly ResolvedTokens[]): Resolved
 
 // Keys whose values are raw author input or live-tree bookkeeping, never compiled IR — a raw
 // `{ variable }` there is compiled (and walked) wherever it actually lands.
-const UNCOMPILED_KEYS = new Set(["source", "authoring", "overrides", "componentProperties", "component"]);
+const UNCOMPILED_KEYS = new Set(["source", "authoring", "overrides", "slots", "componentProperties", "component"]);
 
 /**
  * Every TokenRef in compiled IR — a structural walk rather than a list of paint and text sites, so a

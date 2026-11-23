@@ -266,9 +266,17 @@ export interface SimplifiedNode extends NodeGeometry {
    *   - `visible: false` — the definition has the node and the instance hides it
    * A sublayer whose child LIST differs (a filled slot, or content the designer resequenced)
    * carries its whole `children` array rather than a per-child diff, because that is new content
-   * or a new order rather than a field-by-field edit.
+   * or a new order rather than a field-by-field edit. A filled slot of the instance's OWN
+   * component is the exception: its content is under `slots` instead.
    */
   overrides?: Record<string, NodeDelta>;
+  /**
+   * INSTANCE only: the content of each slot of its own component that differs from the
+   * component's, keyed by the slot's property name (bare, no `#id`). A name is the same in every
+   * variant, where the slot's path is not. Slots of a NESTED instance stay under `overrides`, at
+   * the nested slot's path: their names are the nested component's, not this one's.
+   */
+  slots?: Record<string, SimplifiedNode[]>;
   // children
   children?: SimplifiedNode[];
 }

@@ -443,6 +443,9 @@ export interface WriteProps {
   component?: Target;
   componentProperties?: Record<string, ComponentPropertyInput>;
   overrides?: Record<string, OverrideDeltaInput>;
+  // Slot content by the slot's property name, compiled at construction; which path each name
+  // reaches is the resolved variant's fact, so the gate folds them into `overrides` (instance.ts).
+  slots?: Record<string, WriteChild[]>;
   // The BINDING half of the component words, kept raw for the same reason: which property a name
   // reaches is decided by the flcm.component call that declares them, not by the compiler. The
   // compiler judges the bag's SHAPE and which fields ITS node type can bind; the verb's prepare
@@ -532,6 +535,7 @@ export interface InstanceEditWords {
   componentId?: Target;
   componentProperties?: Record<string, ComponentPropertyInput>;
   overrides?: Record<string, OverrideDeltaInput>;
+  slots?: Record<string, WriteChild[]>;
 }
 
 /** A node this call builds: its compiled words. */

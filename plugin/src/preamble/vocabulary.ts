@@ -56,7 +56,7 @@ export const WORD_GROUPS = {
   line: [...PLACEMENT, "stroke", "strokeWidth", "width", "rotation"],
   path: ["vectorPaths", "d", "scale", "fill", "stroke", "strokeWidth", "strokeAlign", "effects", "rotation"],
   svg: ["svg", "fill", "stroke"],
-  instance: ["componentProperties", "overrides", "exposed"],
+  instance: ["componentProperties", "overrides", "slots", "exposed"],
   swap: ["componentId"],
   slotContent: ["children"],
   binding: ["componentPropertyReferences"],
@@ -214,7 +214,7 @@ export function hasContainerLayout(type: string): boolean {
  * its section table by this, so a section added, renamed or dropped on either side fails typecheck.
  */
 export type FlcmReferenceSection =
-  | "mental-model" | "layout" | "reads" | "verbs" | "props" | "annotations" | "values" | "edit" | "components" | "recipes";
+  | "mental-model" | "layout" | "reads" | "verbs" | "props" | "annotations" | "values" | "edit" | "components" | "instances" | "recipes";
 
 // Where the reference lists a type's words: a type flcm creates has its own table in props; one it
 // only edits is described against FRAME's in edit, beside the floor every row-less type gets.
@@ -364,7 +364,7 @@ export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   d: "author", vectorPaths: "author",
   text: "author", textStyle: "author", boldWeight: "author",
   fill: "author", stroke: "author", strokeWidth: "author", strokeAlign: "author", effects: "author", borderRadius: "author",
-  exposed: "author", componentId: "author", componentProperties: "author", componentPropertyReferences: "author", overrides: "author",
+  exposed: "author", componentId: "author", componentProperties: "author", componentPropertyReferences: "author", overrides: "author", slots: "author",
 };
 
 export const LAYOUT_WORD_DISPOSITIONS: { [W in keyof SimplifiedLayout]: W extends GroupWord<"layout"> ? "author" : { refuse: string } } = {

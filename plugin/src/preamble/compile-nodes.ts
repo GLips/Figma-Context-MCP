@@ -26,7 +26,7 @@ import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { normalizeEffects } from "./value-sugar.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
-import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag, compileOverrideBag } from "./compile-component-words.js";
+import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag, compileOverrideBag, compileSlotsBag } from "./compile-component-words.js";
 
 // The authoring surface (verb Props + gradient/effects sugar) is defined ONCE in schema.ts as zod schemas
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
@@ -551,6 +551,7 @@ function compileInstance(props: Accepted<InstanceProps>, at: string): BuiltNode 
   compileBindings(wn, props, "INSTANCE", at);
   if (props.componentProperties != null) wn.componentProperties = compileComponentPropertyBag(props.componentProperties, at);
   if (props.overrides != null) wn.overrides = compileOverrideBag(props.overrides, at);
+  if (props.slots != null) wn.slots = compileSlotsBag(props.slots, at);
   return wn;
 }
 

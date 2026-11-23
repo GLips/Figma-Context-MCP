@@ -98,6 +98,7 @@ function renderNode(
   }
   if (node.visible === false) parts.push("visible=false");
   if (node.overrides !== undefined) parts.push(`overrides=${JSON.stringify(node.overrides)}`);
+  if (node.slots !== undefined) parts.push(`slots=${JSON.stringify(node.slots)}`);
   if (node.textStyle !== undefined) parts.push(`textStyle=${renderStyleValue(node.textStyle)}`);
   if (node.boldWeight !== undefined) parts.push(`boldWeight=${node.boldWeight}`);
   if (node.text !== undefined) {

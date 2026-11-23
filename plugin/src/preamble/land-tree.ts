@@ -6,7 +6,7 @@
 // one (render and the insert verbs in structure.ts, flcm.component).
 
 import { attachBuiltChild, liveParentAttachFacts, settleApplySpan, type RenderCtx } from "./bridge.js";
-import { describeRootOverlap } from "./root-overlap.js";
+import { settlePageRootLanding } from "./page-root-landing.js";
 import { landPlacedLiveOperations } from "./edit-apply.js";
 import type { WriteNode } from "./ir.js";
 
@@ -17,21 +17,20 @@ import type { WriteNode } from "./ir.js";
  * verbs into their destination, flcm.component onto the page (or a live root where it stands, with a
  * `place` that leaves it there) — so a root lands the same way whichever verb placed it.
  *
- * `noteOverlap` is for a root the agent placed on the page without seeing it: the note goes through
- * the CONSOLE channel, which every installed plugin already returns. A new field on
- * EXECUTE_CODE_RESULT would be a protocol bump (every open plugin refused until reopened) for an advisory;
- * ADR-0010 buys exactly this — placement feedback ships with the server.
+ * `pageRootSubject` names the verb when a root landing on a page takes the page-root rule
+ * (page-root-landing.ts): it moves clear when the agent gave it no `left`/`top`, and is noted when
+ * its authored spot covers something. Undefined for replace, whose root takes its target's spot on
+ * purpose. A live root never takes the rule: it keeps the position the agent can already see.
  */
-export function landTree(parent: any, place: (node: any) => void, tree: WriteNode, ctx: RenderCtx, path: string, noteOverlap: boolean): any {
+export function landTree(parent: any, place: (node: any) => void, tree: WriteNode, ctx: RenderCtx, path: string, pageRootSubject: string | undefined): any {
   const root = attachBuiltChild(parent, tree, ctx, liveParentAttachFacts(parent, path), place);
   // The live nodes the walk placed land their geometry and children in the tree's schedule.
   landPlacedLiveOperations(ctx);
   settleApplySpan(ctx.span);
-  if (noteOverlap) {
-    // Printed now, from the settled geometry, so it can outlive a call the finalizer later rolls
-    // back: the console line is advisory, and the verb's rejection says nothing landed.
-    const overlap = describeRootOverlap(root);
-    if (overlap) console.log(overlap);
+  if (pageRootSubject !== undefined && tree.liveId === undefined) {
+    // From the settled geometry: the root's realized size decides what it covers.
+    const authored = tree.layout?.left !== undefined || tree.layout?.top !== undefined;
+    settlePageRootLanding(root, pageRootSubject, authored ? "authored" : "default");
   }
   return root;
 }

@@ -19,6 +19,7 @@ import { buildFlexGap, convertAlignItems, convertJustifyContent } from "./layout
 import { buildGridChildPositioning, gridFacts, type GridFacts } from "./layout/grid.js";
 import { bindNumber, bindParts } from "./bound-values.js";
 import { variableReference } from "../tokens.js";
+import { resolveNodeCssBox } from "../css-values/box.js";
 import type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";
 
 export type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";
@@ -144,10 +145,9 @@ function buildNodeGeometry(
   // non-auto-layout — see ./layout/common.ts for the per-axis vocabulary mapping.
   const axis = resolveChildAxis(n, parent, parentIsGrid);
   const stretch = getChildStretch(n, axis);
-  // The node's OWN size is what width/height mean (see NodeGeometry); the AABB is
-  // the fallback for a producer that couldn't determine it (see NodeSnapshot.ownSize),
-  // and the two are the same box on every unrotated node.
-  const size = n.ownSize ?? n.absoluteBoundingBox;
+  // The node's OWN size is what width/height mean (see NodeGeometry), by the same fallback
+  // rule as its CSS values.
+  const size = resolveNodeCssBox(n);
   // Outside auto-layout (a free-form parent, or the root) Figma reports FIXED on every axis, even a
   // TEXT axis that grows with its content. That axis is the text's default — what an unnamed
   // dimension authors — so it is omitted rather than pinned to today's measurement. A real

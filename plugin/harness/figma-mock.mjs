@@ -22,7 +22,7 @@ const __settling = new Set(); // frames mid-reflow, so a reflow reading its own 
 const clonePaints = (p) => (Array.isArray(p) ? JSON.parse(JSON.stringify(p)) : p);
 
 // The visual/layout props carried across clone (instance) and promote (createComponentFromNode).
-const COPY_FIELDS = ["gridRowSizes", "gridColumnSizes", "gridRowGap", "gridColumnGap", "gridAutoTracks", "gridItemsPositioning", "_gridRowAnchorIndex", "_gridColumnAnchorIndex", "_gridRowSpan", "_gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "_gridSizingW", "_gridSizingH", "_gridFillW", "_gridFillH", "isExposedInstance", "_layoutWrap", "counterAxisSpacing", "counterAxisAlignContent", "minWidth", "maxWidth", "minHeight", "maxHeight", "name", "layoutMode", "itemSpacing", "paddingTop", "paddingRight", "paddingBottom",
+const COPY_FIELDS = ["gridRowSizes", "gridColumnSizes", "gridRowGap", "gridColumnGap", "gridAutoTracks", "gridItemsPositioning", "_gridRowAnchorIndex", "_gridColumnAnchorIndex", "_gridRowSpan", "_gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "_gridSizingW", "_gridSizingH", "_gridFillW", "_gridFillH", "isExposedInstance", "_layoutWrap", "counterAxisSpacing", "counterAxisAlignContent", "_minWidth", "_maxWidth", "_minHeight", "_maxHeight", "name", "layoutMode", "itemSpacing", "paddingTop", "paddingRight", "paddingBottom",
   "paddingLeft", "primaryAxisAlignItems", "counterAxisAlignItems", "primaryAxisSizingMode",
   "counterAxisSizingMode", "_layoutGrow", "_layoutAlign", "layoutPositioning", "constraints", "_strokeWeights", "strokeAlign",
   "_corners", "opacity", "visible", "rotation", "characters", "fontSize", "textAutoResize",
@@ -216,7 +216,7 @@ class Node {
     this.paragraphIndent = 0;
     this.listSpacing = 0;
     // geometry (explicit, from resize). Shapes get an intrinsic default size like the live API.
-    this.minWidth = this.maxWidth = this.minHeight = this.maxHeight = null;
+    this._minWidth = this._maxWidth = this._minHeight = this._maxHeight = null;
     this._fixedW = null;
     this._fixedH = null;
     if (type === "RECTANGLE" || type === "ELLIPSE" || type === "POLYGON" || type === "STAR") { this._fixedW = 100; this._fixedH = 100; }
@@ -300,6 +300,21 @@ class Node {
     this._layoutMode = value;
   }
   get _isAuto() { return ["HORIZONTAL", "VERTICAL", "GRID"].includes(this.layoutMode); }
+  // Live Figma refuses a size bound on a node that is neither auto-layout nor inside an auto-layout
+  // parent, so a fresh child must land in its parent before its bounds are written [verified live,
+  // fig-170]. Clearing to null is let through: unverified live, and flcm only clears where it then writes.
+  get minWidth() { return this._minWidth; }
+  set minWidth(value) { this._writeSizeBound("minWidth", value); }
+  get maxWidth() { return this._maxWidth; }
+  set maxWidth(value) { this._writeSizeBound("maxWidth", value); }
+  get minHeight() { return this._minHeight; }
+  set minHeight(value) { this._writeSizeBound("minHeight", value); }
+  get maxHeight() { return this._maxHeight; }
+  set maxHeight(value) { this._writeSizeBound("maxHeight", value); }
+  _writeSizeBound(key, value) {
+    if (value != null && !this._boundsApply) throw new Error("in set_" + key + ": Can only set " + key + " on auto layout nodes and their children");
+    this["_" + key] = value;
+  }
 
   // Documented grid contracts: anchors are read-only, append uses the first free cell,
   // and explicit placement/spans reject occupied cells or tracks outside the grid.
@@ -517,9 +532,9 @@ class Node {
       __settling.delete(this);
     }
   }
+  get _boundsApply() { return this._isAuto || !!this.parent?._isAuto; }
   _bounded(value, axis) {
-    const auto = (node) => node && ["HORIZONTAL", "VERTICAL", "GRID"].includes(node.layoutMode);
-    return auto(this) || auto(this.parent) ? Math.max(this["min" + axis] ?? 0, Math.min(this["max" + axis] ?? Infinity, value)) : value;
+    return this._boundsApply ? Math.max(this["min" + axis] ?? 0, Math.min(this["max" + axis] ?? Infinity, value)) : value;
   }
   remove() {
     if (this.parent) assertChildListOpen(this, false, "remove");
@@ -638,7 +653,16 @@ class Node {
   // records each range so a scenario can assert the runs landed (font/size/fills over the right slice).
   // A range whose font isn't first loaded throws live — the preamble preloads every run font, so we don't
   // model that rejection here; resolveFontStrict is what guards the unloaded case in the std-lib.
-  _range(bucket, start, end, value) { (this[bucket] || (this[bucket] = [])).push({ start, end, value }); }
+  // An instance layer follows its definition's range styling where it still agrees, as it does a
+  // mirrored field (trackInstanceNode).
+  _range(bucket, start, end, value) {
+    const before = JSON.stringify(this[bucket] || []);
+    (this[bucket] || (this[bucket] = [])).push({ start, end, value });
+    for (const mirror of this._mirrors || []) {
+      if (mirror.removed || JSON.stringify(mirror[bucket] || []) !== before) continue;
+      (mirror[bucket] || (mirror[bucket] = [])).push({ start, end, value: JSON.parse(JSON.stringify(value)) });
+    }
+  }
 
   // A `characters` write collapses the node to its LEADING run's style — VERIFIED live
   // 2026-08-08, twice: a full replacement re-uniforms (one distinct style across every char, not
@@ -670,8 +694,10 @@ class Node {
       for (const r of this._rangeFonts) if (r.start <= 0 && 0 < r.end) lead = r.value; // last range covering char 0 wins, like getRangeAllFontNames
       this._fontName = lead;
     }
+    // The instance layers whose characters follow this write collapse with it.
+    const followers = (this._mirrors || []).filter((mirror) => !mirror.removed && mirror._characters === this._characters);
     this._characters = v;
-    for (const b of RANGE_BUCKETS) this[b] = [];
+    for (const node of [this, ...followers]) for (const b of RANGE_BUCKETS) node[b] = [];
     // Editing a bound definition layer's text IS editing its property's default (live), and so every
     // other layer bound to it. Text only: visible is a plain field here.
     const owner = definitionOwnerAround(this);
@@ -886,7 +912,8 @@ class Node {
     const key = this.id + "|" + dim;
     if (__measuring.has(key)) return 0.01;
     __measuring.add(key);
-    try { return this._measure(dim); } finally { __measuring.delete(key); }
+    // Bounded here, not only in the width/height getters, so a parent hugging this node sees the clamp.
+    try { return this._bounded(this._measure(dim), dim === "w" ? "Width" : "Height"); } finally { __measuring.delete(key); }
   }
 
   _measure(dim) {

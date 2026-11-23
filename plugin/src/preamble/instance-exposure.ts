@@ -5,6 +5,7 @@
 import type { WriteNode } from "./ir.js";
 import { editableComponentOwnerOf } from "./identity.js";
 import { FlcmError } from "./flcm-error.js";
+import { statedSlotContentLists } from "./compile-component-words.js";
 
 export interface ExposureWrite { node: InstanceNode; value: boolean }
 export interface ExposureContext { destination?: BaseNode; componentRoot?: boolean }
@@ -29,9 +30,7 @@ export function assertExposureTree(tree: WriteNode, context: ExposureContext = {
     }
     if (node.exposed !== undefined && !owner) throw new FlcmError("figma", "exposed needs an instance inside a component, and this one isn't — build it with flcm.component, insert it into an existing component, or drop exposed.", { path: (node.sourcePath ?? "INSTANCE") + ".exposed" });
     for (const child of node.children || []) if (child && typeof child === "object") visit(child, owner && node.type !== "INSTANCE");
-    for (const delta of Object.values(node.overrides || {})) {
-      if (Array.isArray(delta.children)) for (const child of delta.children) if (child && typeof child === "object") visit(child as WriteNode, false);
-    }
+    for (const content of statedSlotContentLists(node)) for (const child of content) if (child && typeof child === "object") visit(child as WriteNode, false);
   }
   visit(tree, context.componentRoot === true || (!!context.destination && !!editableComponentOwnerOf(context.destination, true)));
 }

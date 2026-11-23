@@ -39,7 +39,7 @@ test("read's own shorthand re-authors: the string a get hands back lands corner 
 
 test("CSS fill-in rules: 1, 2 and 3 values expand the way border-radius does", async () => {
   const corners = async (value: number | string) => {
-    figma = createFigmaMock(); // a fresh page per case, so the root-overlap warning stays quiet
+    figma = createFigmaMock(); // a fresh page per case, so no earlier root is in the way
     const node = await renderCard(value);
     return [node.topLeftRadius, node.topRightRadius, node.bottomRightRadius, node.bottomLeftRadius];
   };

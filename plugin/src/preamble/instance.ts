@@ -37,8 +37,9 @@ import { componentPath, definitionId, liveSublayerId } from "@framelink/core";
 // sublayer, which is the real target and carries the real font and wrap.
 //
 // A SLOT is filled from here too. Read words are write words: `get` republishes a filled slot's
-// content as `children` under the slot's path in `overrides`, and stating `children` at that path
-// — at create or under edit — is what fills one. The content nodes are built inside the instance's own
+// content under `slots` by the slot's name (or, for a nested instance's slot, as `children` at its
+// path in `overrides`), and stating it the same way — at create or under edit — is what fills one.
+// A name becomes a path here, against the variant the instance will show (overrideEntriesOf). The content nodes are built inside the instance's own
 // sealed span through the same attach-then-size entry every insert rides (bridge.attachBuiltChild),
 // so slot content lands exactly as appended content does; afterwards the structural verbs treat
 // it as the ordinary tree it is (structure.ts's gate knows a SLOT's child list is open).
@@ -68,7 +69,7 @@ import {
 import { realizeOnlyChecksOf } from "./obligation-derivation.js";
 import type { Obligation } from "./obligation.js";
 import { realizeAtWritePoint } from "./write-point.js";
-import { SLOT_CONTENT_WORD } from "./compile-component-words.js";
+import { SLOT_CONTENT_WORD, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
 import { own, unknownWordsMessage } from "./validate.js";
 import { bareName, matchPropertyNames } from "./component-properties.js";
 import type { EditDelta } from "./schema.js";
@@ -193,19 +194,9 @@ function collectInstanceNodes(wn: WriteChild, out: BuiltNode[]): void {
   if (!wn || typeof wn !== "object") return;
   if (wn.liveId === undefined && wn.type === "INSTANCE") out.push(wn);
   for (const child of wn.children || []) collectInstanceNodes(child, out);
-  for (const content of slotContentListsOf(wn)) for (const child of content) collectInstanceNodes(child, out);
-}
-
-// Every `children` array an INSTANCE node's overrides carry — the raw word, shape-checked at
-// construction (flcm.compileOverrideBag) and resolved to a slot here.
-function slotContentListsOf(wn: WriteNode): WriteChild[][] {
-  const out: WriteChild[][] = [];
-  if (wn.liveId !== undefined) return out; // a live instance's slot content is its edit delta's (planInstanceEdit)
-  for (const path of Object.keys(wn.overrides || {})) {
-    const content = own(wn.overrides![path], SLOT_CONTENT_WORD);
-    if (Array.isArray(content)) out.push(content as WriteChild[]);
-  }
-  return out;
+  // A live instance's slot content is its edit delta's (planInstanceEdit).
+  if (wn.liveId !== undefined) return;
+  for (const content of statedSlotContentLists(wn)) for (const child of content as WriteChild[]) collectInstanceNodes(child, out);
 }
 
 /**
@@ -235,7 +226,7 @@ function planInstanceNode(wn: BuiltNode, planning: InstancePlanning): { plan: In
   if (wn.layout) assertBounds(wn.layout.bounds, component, at);
   if (wn.layout) assertLayoutRealizableForType("INSTANCE", wn.layout, component.layoutMode, at, component.layoutWrap === "WRAP");
   assertInstanceRootLayoutMode(at, null, wn.layout?.mode, layoutModeOf(component));
-  const overrides = planDefinitionOverrides(component, wn.overrides || {}, at, planning.gate);
+  const overrides = planDefinitionOverrides(component, overrideEntriesOf(component, wn, at), planning.gate);
   // The instance is sized by its own words before its overrides land, so a realize-only measure can wait on them.
   if (planning.gate) gateCallObligations({ checks: overrideRealizeOnlyChecks(overrides, planning.gate, at), writes: geometryWritesOf(component, { layout: wn.layout }) }, at);
   return {
@@ -327,8 +318,7 @@ function resolveComponentProperties(
   const definitions = propertyDefinitionsOf(definitionOwnerOf(resolved.base));
   const properties: Record<string, string | boolean> = {};
   const variant: Record<string, string> = {};
-  // A slot named here is refused — but only once the variant is known, because the path the
-  // refusal hands over is per variant (each realizes the set's slot with its own frame).
+  // A slot named here is refused after the loop, so a wrong variant value is reported first.
   let slotNamed: { full: string; where: string } | undefined;
   for (const name of Object.keys(authored)) {
     const full = resolvePropertyName(name, definitions, pathUnder(at, "componentProperties"));
@@ -370,13 +360,9 @@ function resolveComponentProperties(
   }
   const component = Object.keys(variant).length ? selectVariant(resolved, variant, pathUnder(at, "componentProperties")) : resolved.base;
   if (slotNamed) {
-    // A slot has no value: its content is stated at the slot's PATH, and the path is the bound
-    // frame's in THIS variant — walked so the refusal hands over the exact key to write.
-    const hole = slotFrameBoundTo(component, slotNamed.full);
-    const path = hole ? JSON.stringify(componentPath(hole.id)) : '"<slotPath>"';
     throw new FlcmError("authoring",
-      JSON.stringify(slotNamed.full) + " is a slot, and a slot has no value. Drop it here and state the slot's content as `children` at its path instead: " +
-        "overrides: { " + path + ": { children: [ …nodes ] } } (FRAME/text/instance…; [] empties it).",
+      JSON.stringify(bareName(slotNamed.full)) + " is a slot, and a slot has no value. Drop it here and state the slot's content under `slots` instead: " +
+        "slots: { " + JSON.stringify(bareName(slotNamed.full)) + ": [ …nodes ] }.",
       { path: slotNamed.where },
     );
   }
@@ -425,14 +411,71 @@ function slotPathsSentence(definition: any): string {
 
 
 
+/**
+ * One sublayer's override as stated: its component-relative path, its delta, and where the agent
+ * wrote it — `where` for the delta's own words, `contentAt` for the slot content it carries.
+ */
+interface OverrideEntry { path: string; delta: OverrideDeltaInput; where: string; contentAt: string }
+
+/**
+ * An instance's `overrides` and named `slots` as one entry per path, against `component`, the
+ * variant the instance shows once the call lands. A slot name becomes the path of the frame bound
+ * to it in THAT variant, which is what lets one name fill the same slot in every variant. Content
+ * stated for one slot both ways is refused: it would be two answers for one list.
+ */
+function overrideEntriesOf(component: any, words: { overrides?: Record<string, OverrideDeltaInput>; slots?: Record<string, WriteChild[]> }, at: string | undefined): OverrideEntry[] {
+  const entries = new Map<string, OverrideEntry>();
+  for (const [path, delta] of Object.entries(words.overrides ?? {})) {
+    const where = pathUnder(at, "overrides[" + JSON.stringify(path) + "]");
+    entries.set(path, { path, delta, where, contentAt: where + "." + SLOT_CONTENT_WORD });
+  }
+  for (const [name, content] of Object.entries(words.slots ?? {})) {
+    const contentAt = slotContentPath(at, name);
+    const hole = slotFrameNamed(component, name, contentAt);
+    const path = componentPath(hole.id);
+    const stated = entries.get(path);
+    if (stated && own(stated.delta, SLOT_CONTENT_WORD) !== undefined) {
+      throw new FlcmError("authoring",
+        "slot " + JSON.stringify(name) + " is at path " + JSON.stringify(path) + ", and `overrides` states its content there too. State it once: under `slots`.",
+        { path: contentAt },
+      );
+    }
+    entries.set(path, { path, delta: { ...stated?.delta, [SLOT_CONTENT_WORD]: content }, where: stated?.where ?? contentAt, contentAt });
+  }
+  return [...entries.values()];
+}
+
+// The frame bound to the slot property `name` names in `component` (one variant), refused with the
+// component's slot names when there is no such slot.
+function slotFrameNamed(component: any, name: string, where: string): any {
+  const definitions = propertyDefinitionsOf(definitionOwnerOf(component));
+  const slots = Object.keys(definitions).filter((full) => definitions[full].type === "SLOT");
+  const matches = matchPropertyNames(name, Object.fromEntries(slots.map((full) => [full, definitions[full]])));
+  const site = { path: where, node: { type: component.type, name: component.name, id: component.id } };
+  if (matches.length > 1) {
+    throw new FlcmError("authoring", JSON.stringify(name) + " names " + matches.length + " slots on this component (" + matches.map((m) => JSON.stringify(m)).join(", ") + ") — use the full name with its #suffix.", site);
+  }
+  if (!matches.length) {
+    const names = slots.map((full) => JSON.stringify(bareName(full)));
+    throw new FlcmError("authoring",
+      "this component has no slot " + JSON.stringify(name) + " — " + (names.length ? "its slot" + (names.length > 1 ? "s are " : " is ") + names.join(", ") + "." : "it has no slots."),
+      site,
+    );
+  }
+  const hole = slotFrameBoundTo(component, matches[0]);
+  if (!hole) {
+    throw new FlcmError("figma", describeNodeIdentity(component) + " declares slot " + JSON.stringify(bareName(matches[0])) + " but no frame of this variant is bound to it. Bind one in the component first.", site);
+  }
+  return hole;
+}
+
 // The override plans against the component's DEFINITION sublayers — a create's route, and a
 // retargeting edit's. The sublayer a path names is found INSIDE the resolved component (a sync
 // walk of a subtree prepare already loaded), which is also what makes a path from a sibling
 // variant refuse: it names a real node this component doesn't hold.
-function planDefinitionOverrides(component: any, overrides: Record<string, OverrideDeltaInput>, at: string | undefined, gate: GateResources | undefined): OverridePlan[] {
+function planDefinitionOverrides(component: any, entries: readonly OverrideEntry[], gate: GateResources | undefined): OverridePlan[] {
   const plans: OverridePlan[] = [];
-  for (const path of Object.keys(overrides)) {
-    const where = pathUnder(at, "overrides[" + JSON.stringify(path) + "]");
+  for (const { path, delta, where, contentAt } of entries) {
     const id = definitionId(path);
     const definition: any = component.findOne((n: any) => n.id === id);
     if (!definition) {
@@ -443,7 +486,7 @@ function planDefinitionOverrides(component: any, overrides: Record<string, Overr
     }
     // The compile runs against the DEFINITION node: a fresh instance's sublayer is a copy of it
     // (same type, same font, same wrap), and the definition exists before the instance does.
-    plans.push(compileOverride(definition, component, overrides[path], path, where, gate, projectedInstanceContextOf(definition, component)));
+    plans.push(compileOverride(definition, component, delta, path, where, contentAt, gate, projectedInstanceContextOf(definition, component)));
   }
   return plans;
 }
@@ -457,7 +500,7 @@ function planDefinitionOverrides(component: any, overrides: Record<string, Overr
 // With `gate` — the gate's call — font coverage is judged too; without it — prepare's hint — it
 // is not. Either way nothing is minted: the apply authorizes the live sublayer it finds.
 function compileOverride(
-  sublayer: any, definition: any, delta: OverrideDeltaInput, path: string, where: string, gate: GateResources | undefined, context: InstanceContextFacts,
+  sublayer: any, definition: any, delta: OverrideDeltaInput, path: string, where: string, contentAt: string, gate: GateResources | undefined, context: InstanceContextFacts,
 ): OverridePlan {
   const { rest, slotContent } = splitSlotContent(sublayer, definition, delta, where);
   // An override that only fills (or only restated the read's `type`) has no words to write, and
@@ -472,7 +515,7 @@ function compileOverride(
   const deltas: BatchLayoutDeltas | undefined = plan.patch.layout ? { [sublayer.id]: plan.patch.layout } : undefined;
   // A live root is judged against the slot where it lands, like every live node it places (live-tree.ts).
   for (const content of slotContent) {
-    if (content.liveId === undefined) assertBuiltRootLandsUnderParent(sublayer, content, where + "." + SLOT_CONTENT_WORD, deltas);
+    if (content.liveId === undefined) assertBuiltRootLandsUnderParent(sublayer, content, contentAt, deltas);
     assertBuiltInteriorLegal(content);
   }
   return { path, delta: words, plan, slotContent, realizeOnly, context };
@@ -730,9 +773,7 @@ export async function resolveInstanceEditTargets(node: SceneNode, words: Instanc
   // definitions are the ones the values are judged against), else the current one.
   const owner = words.componentId != null ? componentNodeOrNull(words.componentId, targets) : current;
   await resolveSwapValueTargets(owner, words.componentProperties || {}, targets);
-  for (const path of Object.keys(words.overrides || {})) {
-    const content = own(words.overrides![path], SLOT_CONTENT_WORD);
-    if (!Array.isArray(content)) continue;
+  for (const content of statedSlotContentLists(words)) {
     for (const tree of content as WriteChild[]) if (tree && typeof tree === "object") await resolveInstanceTreeTargets(tree, targets);
   }
   return current;
@@ -767,9 +808,10 @@ export function planInstanceEdit(node: SceneNode, words: InstanceEditWords, curr
   // the current one are both no-ops, and the sublayer tree the override paths name is unchanged.
   const retargets = component !== current;
   const swapTo = words.componentId != null && retargets ? component : null;
+  const entries = overrideEntriesOf(component, words, at);
   const overrides = retargets
-    ? planDefinitionOverrides(component, words.overrides || {}, at, planning.gate)
-    : planLiveOverrides(instance, component, words.overrides || {}, at, planning.gate);
+    ? planDefinitionOverrides(component, entries, planning.gate)
+    : planLiveOverrides(instance, component, entries, planning.gate);
   return {
     swapTo,
     becomes: component,
@@ -824,11 +866,10 @@ export function instanceStillShows(instance: any, component: any): boolean {
 // carries the live font and the live wrap mode, which is what a text delta's font enrichment and a
 // clamp's bounded-width gate need to read.
 function planLiveOverrides(
-  instance: any, component: any, overrides: Record<string, OverrideDeltaInput>, at: string, gate: GateResources | undefined,
+  instance: any, component: any, entries: readonly OverrideEntry[], gate: GateResources | undefined,
 ): OverridePlan[] {
   const plans: OverridePlan[] = [];
-  for (const path of Object.keys(overrides)) {
-    const where = pathUnder(at, "overrides[" + JSON.stringify(path) + "]");
+  for (const { path, delta, where, contentAt } of entries) {
     const liveId = liveSublayerId(instance.id, path);
     const live: any = instance.findOne((n: any) => n.id === liveId);
     if (!live) {
@@ -837,7 +878,7 @@ function planLiveOverrides(
         { path: where, node: { type: instance.type, name: instance.name, id: instance.id } },
       );
     }
-    plans.push(compileOverride(live, component, overrides[path], path, where, gate, instanceContextOf(live)));
+    plans.push(compileOverride(live, component, delta, path, where, contentAt, gate, instanceContextOf(live)));
   }
   return plans;
 }
