@@ -45,8 +45,32 @@ test("hidden roots and depth cuts have addresses; full reads have neither limit"
   ]);
   const visible = await simplify([{ id: "root", name: "Root", type: "FRAME", children: [path] }]);
   expect(project(visible, { maxDepth: 0 }).nodes[0].elided).toEqual({
-    children: JSON.stringify(visible.nodes[0].children).length,
+    depth: { children: 1, descendants: 1 },
   });
+});
+
+test("a depth cut counts everything below, hidden layers too, through where the producer stopped", async () => {
+  const hidden = { id: "h", name: "Hidden", type: "RECTANGLE", visible: false };
+  const stopped: NodeSnapshot = {
+    id: "deep",
+    name: "Deep",
+    type: "FRAME",
+    depthCutCounts: { children: 3, descendants: 40 },
+  };
+  const full = await simplify([
+    {
+      id: "root",
+      name: "Root",
+      type: "FRAME",
+      children: [{ id: "card", name: "Card", type: "FRAME", children: [path, hidden, stopped] }],
+    },
+  ]);
+  const card = project(full, { maxDepth: 1 }).nodes[0].children![0];
+  expect(card.children).toBeUndefined();
+  expect(card.elided).toEqual({ depth: { children: 3, descendants: 43 } });
+  // Where the producer stopped, the node says so on its own, whatever the projection's depth.
+  const deep = projectReadNode(full.nodes[0].children![0].children![2], full);
+  expect(deep.elided).toEqual({ depth: { children: 3, descendants: 40 } });
 });
 
 test("disabled paint/effect stacks, exact geometry and named-style identities remain inspectable", async () => {
@@ -146,7 +170,7 @@ test("solid paint stacks flatten only in project", async () => {
 test("upstream depth omissions are marked with unknown size, not mistaken for empty containers", async () => {
   const full = await simplify([{ id: "page", name: "Page", type: "CANVAS" }]);
   const wire = project(full, { maxDepth: 1 });
-  expect(wire.nodes[0].elided).toEqual({ children: null });
+  expect(wire.nodes[0].elided).toEqual({ depth: { children: null, descendants: null } });
 });
 
 test("ordinary nodes, empty children and stripped names need no markers", async () => {

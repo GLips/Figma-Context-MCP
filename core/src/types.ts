@@ -1,4 +1,4 @@
-import type { NodeSnapshot, SnapshotAnnotation } from "./snapshot.js";
+import type { DepthCutCounts, NodeSnapshot, SnapshotAnnotation } from "./snapshot.js";
 import type { SimplifiedTextStyle, StyledTextStyle, TextRun } from "./transformers/text.js";
 import type { NodeGeometry, SimplifiedLayout } from "./transformers/layout.js";
 import type { SimplifiedFill } from "./transformers/style.js";
@@ -153,10 +153,20 @@ export interface SimplifiedDesign {
  */
 export type TemplateBody = Omit<SimplifiedNode, "id" | "name" | "children" | "template">;
 
-// Per-node geometry (width/height/position/rotation/…) sits at the node top
-// level per the canonical vocabulary's hybrid structure — inherited from
-// NodeGeometry so the extractor and the type can't drift.
-export type Elision = Record<string, number | null>;
+/**
+ * What a read left out of one node. Every entry but `depth` is the omitted field's size in JSON
+ * characters; `depth` counts nodes, so a size and a count never share a key.
+ */
+export interface Elision {
+  d?: number;
+  vectorPaths?: number;
+  /** Children dropped by SVG collapse or hidden filtering. */
+  children?: number;
+  /** A root the projection dropped whole (a hidden root). */
+  node?: number;
+  /** Children a depth limit cut, counted. */
+  depth?: DepthCutCounts;
+}
 
 /** A null id belongs to the run, including diagnostics about a parent/child relationship. */
 export type WarningRecord = { id: string | null; message: string } & (
@@ -164,6 +174,9 @@ export type WarningRecord = { id: string | null; message: string } & (
   | { prop?: never; authored?: never; realized?: never }
 );
 
+// Per-node geometry (width/height/position/rotation/…) sits at the node top
+// level per the canonical vocabulary's hybrid structure — inherited from
+// NodeGeometry so the extractor and the type can't drift.
 export interface SimplifiedNode extends NodeGeometry {
   warnings?: WarningRecord[];
   /** Producer data before CSS conversion, excluding recursive children. Read-only metadata. */
