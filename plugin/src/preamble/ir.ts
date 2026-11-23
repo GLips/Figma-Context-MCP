@@ -394,9 +394,6 @@ export type WriteVectorSource = PathVectorSource | { kind: "svg"; markup: string
 /** The path arm, which an edit of a live path also carries: with no `scale` there, the vector keeps its box. */
 export type PathVectorSource = { kind: "path"; paths: Readonly<NonNullable<SimplifiedNode["vectorPaths"]>>; scale?: number };
 
-// A WriteNode's props without the `type` discriminant — the shape edit's partial delta compiles to
-// (a delta nudges an existing node, so it never carries a createable type), and what the prop
-// appliers/walkers consume (they read fields, never dispatch on type).
 /**
  * One export preset in Figma's own shape. Only a raster carries a constraint; the platform options
  * (contentsOnly, useAbsoluteBounds, colorProfile, svg*) are never written, so Figma's defaults hold.
@@ -407,6 +404,9 @@ export interface WriteExportSetting {
   suffix: string;
 }
 
+// A WriteNode's props without the `type` discriminant — the shape edit's partial delta compiles to
+// (a delta nudges an existing node, so it never carries a createable type), and what the prop
+// appliers/walkers consume (they read fields, never dispatch on type).
 export interface WriteProps {
   annotations?: WriteAnnotation[];
   variableModes?: VariableModeRef[];
