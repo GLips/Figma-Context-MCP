@@ -497,7 +497,8 @@ async function sceneSubtreeToSnapshot(
   const type = node.type;
   const fields = readSceneFields(node, type, parentSpace.childLayout);
   const text = type === "TEXT" ? decodeSceneText(node, fields) : undefined;
-  const main = await mainComponentOf(node, type);
+  // Only an instance waits on Figma here: an await costs every node a turn of the job queue.
+  const main = type === "INSTANCE" ? await mainComponentOf(node) : null;
   if (main && mainComponents && !mainComponents.has(main.id)) {
     mainComponents.set(main.id, main);
   }
@@ -517,6 +518,8 @@ async function sceneSubtreeToSnapshot(
   const children = await Promise.all(readable);
 
   const { width, height, strokeWeight, cornerRadius, layoutMode } = fields;
+  const styleIds = styleSlotIds(fields);
+  const styles = styleIds.length ? await decodeStyleSlots(styleIds, resolveToken) : undefined;
   const snapshot: NodeSnapshot = {
     annotations: decodeAnnotations(fields.annotations, annotationCategories),
     id: node.id,
@@ -613,7 +616,7 @@ async function sceneSubtreeToSnapshot(
 
     // Tokens: style slots named through the injected resolver; variable names are filled in below,
     // once every binding on this node (node fields, paints, text runs) has been decoded.
-    styles: await decodeStyleSlots(fields, resolveToken),
+    styles,
     boundVariables: decodeNodeVariables(fields.boundVariables),
 
     // A container that HAS a child list keeps it even when it is empty — `[]` and `undefined` mean
@@ -623,7 +626,8 @@ async function sceneSubtreeToSnapshot(
     // same distinction; collapsing `[]` to `undefined` here would split the two producers.
     children: hasChildList ? children : undefined,
   };
-  await nameVariables(snapshot, resolveToken);
+  const variables = variableRefsOf(snapshot);
+  if (variables.length) await nameVariables(variables, resolveToken);
   return snapshot;
 }
 
@@ -1057,8 +1061,8 @@ function decodeOverflow(
 // Component metadata
 // ---------------------------------------------------------------------------
 
-async function mainComponentOf(node: SceneNodeLike, type: string): Promise<MainComponentLike | null> {
-  if (type !== "INSTANCE" || !node.getMainComponentAsync) return null;
+async function mainComponentOf(node: SceneNodeLike): Promise<MainComponentLike | null> {
+  if (!node.getMainComponentAsync) return null;
   return await node.getMainComponentAsync();
 }
 
@@ -1136,21 +1140,29 @@ const STYLE_SLOTS = [
   ["grid", "gridStyleId"],
 ] as const satisfies ReadonlyArray<readonly [SnapshotStyleSlot, keyof SceneFields]>;
 
+/** The node's styled slots with their style ids, in slot order. */
+function styleSlotIds(node: SceneFields): [SnapshotStyleSlot, string][] {
+  const ids: [SnapshotStyleSlot, string][] = [];
+  for (const [slot, prop] of STYLE_SLOTS) {
+    const styleId = node[prop];
+    if (typeof styleId === "string" && styleId) ids.push([slot, styleId]);
+  }
+  return ids;
+}
+
 async function decodeStyleSlots(
-  node: SceneFields,
+  ids: [SnapshotStyleSlot, string][],
   resolveToken: SceneTokenResolver,
 ): Promise<NodeSnapshot["styles"]> {
   const resolved: NonNullable<NodeSnapshot["styles"]> = {};
-  for (const [slot, prop] of STYLE_SLOTS) {
-    const styleId = node[prop];
-    if (typeof styleId !== "string" || !styleId) continue;
+  for (const [slot, styleId] of ids) {
     const style = await resolveToken("style", styleId);
     // A style's KEY is its id in the read: REST knows a style only by key (its node-local styleId
     // is a REST-only number), and the write side resolves a key as well as a plugin `S:` id.
     const id = style?.key || styleId;
     resolved[slot] = style?.name ? namedRef(id, style) : { id };
   }
-  return Object.keys(resolved).length ? resolved : undefined;
+  return resolved;
 }
 
 function namedRef(id: string, token: { name: string; nameSuffices?: boolean }): SnapshotTokenRef {
@@ -1214,18 +1226,18 @@ function decodeNodeVariables(bound: SceneNodeVariables | undefined): SnapshotNod
 }
 
 /**
- * Name every variable ref this node's own snapshot carries — node fields, paints, the text base and
- * each run. Runs after the decode because paints and segments decode synchronously; the refs are the
- * ones this node just built, so filling in `name` mutates nothing anyone else holds.
+ * Every variable ref this node's own snapshot carries — node fields, paints, the text base and each
+ * run. Gathered after the decode because paints and segments decode synchronously; the refs are the
+ * ones this node just built, so naming them mutates nothing anyone else holds.
  */
-async function nameVariables(snapshot: NodeSnapshot, resolveToken: SceneTokenResolver): Promise<void> {
+function variableRefsOf(snapshot: NodeSnapshot): SnapshotTokenRef[] {
   const paintRefs = (paints: SnapshotPaint[] | undefined) =>
     (paints ?? []).flatMap((paint) => (paint.type === "SOLID" && paint.colorVariable ? [paint.colorVariable] : []));
   const textRefs = (style: SnapshotTextStyle) => [
     ...Object.values(style.boundVariables ?? {}),
     ...paintRefs(style.fills),
   ];
-  const refs = [
+  return [
     ...Object.values(snapshot.boundVariables ?? {}),
     ...paintRefs(snapshot.fills),
     ...paintRefs(snapshot.strokes),
@@ -1233,6 +1245,9 @@ async function nameVariables(snapshot: NodeSnapshot, resolveToken: SceneTokenRes
       ? [snapshot.text.style, ...snapshot.text.lines.flat().map((run) => run.delta)].flatMap(textRefs)
       : []),
   ];
+}
+
+async function nameVariables(refs: SnapshotTokenRef[], resolveToken: SceneTokenResolver): Promise<void> {
   for (const ref of refs) {
     const variable = await resolveToken("variable", ref.id);
     if (variable?.name) Object.assign(ref, namedRef(ref.id, variable));
