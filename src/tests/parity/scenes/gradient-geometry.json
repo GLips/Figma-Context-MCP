@@ -1,0 +1,234 @@
+{
+  "nodes": [
+    {
+      "id": "40:1",
+      "name": "Linear 45deg wide",
+      "type": "RECTANGLE",
+      "visible": true,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 0,
+        "width": 400,
+        "height": 100
+      },
+      "width": 400,
+      "height": 100,
+      "x": 0,
+      "y": 0,
+      "fills": [
+        {
+          "type": "GRADIENT_LINEAR",
+          "gradientTransform": [
+            [0.799999, -0.2, 0.200001],
+            [2.061552, 0.515388, -0.78847]
+          ],
+          "gradientStops": [
+            {
+              "position": 0,
+              "color": {
+                "r": 1,
+                "g": 0.6,
+                "b": 0.2,
+                "a": 1
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "r": 0.2,
+                "g": 0.1,
+                "b": 0.6,
+                "a": 0
+              }
+            }
+          ],
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "40:2",
+      "name": "Radial Figma default wide",
+      "type": "RECTANGLE",
+      "visible": true,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 120,
+        "width": 200,
+        "height": 100
+      },
+      "width": 200,
+      "height": 100,
+      "x": 0,
+      "y": 120,
+      "fills": [
+        {
+          "type": "GRADIENT_RADIAL",
+          "gradientTransform": [
+            [1, 0, 0],
+            [0, 1, 0]
+          ],
+          "gradientStops": [
+            {
+              "position": 0,
+              "color": {
+                "r": 1,
+                "g": 0.6,
+                "b": 0.2,
+                "a": 1
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "r": 0.2,
+                "g": 0.1,
+                "b": 0.6,
+                "a": 0
+              }
+            }
+          ],
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "40:3",
+      "name": "Radial circle glow",
+      "type": "RECTANGLE",
+      "visible": true,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 240,
+        "width": 900,
+        "height": 900
+      },
+      "width": 900,
+      "height": 900,
+      "x": 0,
+      "y": 240,
+      "fills": [
+        {
+          "type": "GRADIENT_RADIAL",
+          "gradientTransform": [
+            [0.707107, 0, 0.146447],
+            [0, 0.707107, 0.146447]
+          ],
+          "gradientStops": [
+            {
+              "position": 0,
+              "color": {
+                "r": 1,
+                "g": 0.6,
+                "b": 0.2,
+                "a": 1
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "r": 0.2,
+                "g": 0.1,
+                "b": 0.6,
+                "a": 0
+              }
+            }
+          ],
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "40:4",
+      "name": "Diamond wide",
+      "type": "RECTANGLE",
+      "visible": true,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 1160,
+        "width": 400,
+        "height": 200
+      },
+      "width": 400,
+      "height": 200,
+      "x": 0,
+      "y": 1160,
+      "fills": [
+        {
+          "type": "GRADIENT_DIAMOND",
+          "gradientTransform": [
+            [1, 0, 0],
+            [0, 1, 0]
+          ],
+          "gradientStops": [
+            {
+              "position": 0,
+              "color": {
+                "r": 1,
+                "g": 0.6,
+                "b": 0.2,
+                "a": 1
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "r": 0.2,
+                "g": 0.1,
+                "b": 0.6,
+                "a": 0
+              }
+            }
+          ],
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "40:5",
+      "name": "Angular rotated",
+      "type": "RECTANGLE",
+      "visible": true,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 1380,
+        "width": 200,
+        "height": 200
+      },
+      "width": 200,
+      "height": 200,
+      "x": 0,
+      "y": 1380,
+      "fills": [
+        {
+          "type": "GRADIENT_ANGULAR",
+          "gradientTransform": [
+            [0, -1, 1],
+            [1, 0, 0]
+          ],
+          "gradientStops": [
+            {
+              "position": 0,
+              "color": {
+                "r": 1,
+                "g": 0.6,
+                "b": 0.2,
+                "a": 1
+              }
+            },
+            {
+              "position": 1,
+              "color": {
+                "r": 0.2,
+                "g": 0.1,
+                "b": 0.6,
+                "a": 0
+              }
+            }
+          ],
+          "visible": true
+        }
+      ]
+    }
+  ]
+}
