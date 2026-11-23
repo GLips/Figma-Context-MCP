@@ -54,6 +54,7 @@
     "contract": "tsx scripts/bridge-contract.mjs",
     "probe:midrun-await": "tsx scripts/probes/midrun-await.ts",
     "probe:commit-undo": "tsx scripts/probes/commit-undo.ts",
+    "probe:token-undo": "tsx scripts/probes/token-undo.ts",
     "probe:grid": "tsx scripts/probes/grid.ts",
     "probe:line-fill": "tsx scripts/probes/line-fill.ts",
     "probe:css-gradients": "tsx scripts/probes/css-gradients.ts",
