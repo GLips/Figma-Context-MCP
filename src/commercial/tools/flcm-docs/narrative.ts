@@ -74,7 +74,7 @@ Pass \`node\` straight to a placement verb to move it; to copy, \`clone\` (see t
 
 ### What reaches you
 
-At the \`return\` and \`console\` boundary, unchanged read objects are projected wherever they occur, with the same cut rules as a REST read (an IMAGE-SVG collapses). Anything computed, extracted or edited passes through whole. A cut leaves an \`elided\` map naming each omitted field and its size in JSON characters:
+At the \`return\` and \`console\` boundary, read nodes are projected wherever they occur, edited or not, as they are at that moment, with the same cut rules as a REST read (an IMAGE-SVG collapses). A node you added to a read, and anything you computed or copied (\`{ ...node }\`), passes through whole. A cut leaves an \`elided\` map naming each omitted field and its size in JSON characters:
 
 \`\`\`json
 {"id":"12:34","elided":{"children":4200}}
