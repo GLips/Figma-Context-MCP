@@ -22,7 +22,7 @@ import { serializeGridTracks } from "./grid-tracks.js";
 
 import { decodeAnnotations, type SceneAnnotation } from "./annotations.js";
 import { readSceneFields, sceneTypeDeclares, type SceneFields } from "./scene-fields.js";
-import { isReadableSceneNode, readableChildren } from "./scene-readability.js";
+import { isReadableSceneNode, readableChildren, readableName } from "./scene-readability.js";
 import { isCoordinateTransparentType, rotateIntoParentFrame, type PlacementContext } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
 import type {
@@ -391,7 +391,7 @@ export async function sceneNodeToSnapshot(
   parent?: SceneNodeLike,
 ): Promise<NodeSnapshot> {
   const space = parent ? spaceUnder(parent.type, parent) : CONTAINER_PARENT_SPACE;
-  return sceneSubtreeToSnapshot(node, resolveToken, space, mainComponents, annotationCategories, unreadable);
+  return sceneSubtreeToSnapshot(node, node.name, resolveToken, space, mainComponents, annotationCategories, unreadable);
 }
 
 /**
@@ -472,6 +472,8 @@ function spaceUnder(type: string, node: Pick<SceneNodeLike, "x" | "y" | "rotatio
  */
 async function sceneSubtreeToSnapshot(
   node: SceneNodeLike,
+  // Read by the parent's readability check, which is a read of `name`; reading it again costs a host call.
+  name: string,
   resolveToken: SceneTokenResolver,
   parentSpace: SceneParentSpace,
   mainComponents?: MainComponentSink,
@@ -494,22 +496,19 @@ async function sceneSubtreeToSnapshot(
   const hasChildList = sceneTypeDeclares(type, "children") && "children" in node;
   const listed = hasChildList ? readableChildren(node) : [];
   if (!listed) unreadable?.add(node.id);
-  const readable = (listed ?? []).filter((child) => {
-    if (isReadableSceneNode(child)) return true;
-    unreadable?.add(child.id);
-    return false;
-  });
-  const children = await Promise.all(
-    readable.map((child) =>
-      sceneSubtreeToSnapshot(child, resolveToken, childSpace, mainComponents, annotationCategories, unreadable),
-    ),
-  );
+  const readable: Promise<NodeSnapshot>[] = [];
+  for (const child of listed ?? []) {
+    const childName = readableName(child);
+    if (childName === undefined) unreadable?.add(child.id);
+    else readable.push(sceneSubtreeToSnapshot(child, childName, resolveToken, childSpace, mainComponents, annotationCategories, unreadable));
+  }
+  const children = await Promise.all(readable);
 
   const { width, height, strokeWeight, cornerRadius, layoutMode } = fields;
   const snapshot: NodeSnapshot = {
     annotations: decodeAnnotations(fields.annotations, annotationCategories),
     id: node.id,
-    name: node.name,
+    name,
     type: type === "POLYGON" ? "REGULAR_POLYGON" : type,
     visible: fields.visible,
     locked: fields.locked,
