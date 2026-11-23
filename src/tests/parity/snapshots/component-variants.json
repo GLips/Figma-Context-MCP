@@ -526,6 +526,7 @@
             "layoutSizingHorizontal": "FIXED",
             "layoutSizingVertical": "FIXED",
             "clipsContent": true,
+            "cornerRadius": 6,
             "componentId": "11:3",
             "mainComponent": {
               "name": "Variant=Secondary",
@@ -703,6 +704,7 @@
             "layoutSizingHorizontal": "FIXED",
             "layoutSizingVertical": "FIXED",
             "clipsContent": true,
+            "cornerRadius": 6,
             "componentId": "11:5",
             "mainComponent": {
               "name": "Variant=Primary",
