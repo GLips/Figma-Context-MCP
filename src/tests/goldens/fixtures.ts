@@ -211,7 +211,8 @@ const mixedRunText = fileResponse("Mixed Run Text", [
     },
     lineTypes: ["NONE", "ORDERED", "UNORDERED"],
     lineIndentations: [0, 0, 0],
-    style: baseTextStyle,
+    // Clamped to two lines: reads back as `textStyle.lineClamp`, the word that writes it.
+    style: { ...baseTextStyle, textTruncation: "ENDING", maxLines: 2 },
     fills: [{ type: "SOLID", color: { r: 0, g: 0, b: 0, a: 1 }, visible: true }],
   }),
 ]);

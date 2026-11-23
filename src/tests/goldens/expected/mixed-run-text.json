@@ -21,7 +21,8 @@
         "fontFamily": "Inter",
         "fontWeight": 400,
         "fontSize": 14,
-        "lineHeight": "20px"
+        "lineHeight": "20px",
+        "lineClamp": 2
       },
       "fill": "#000000"
     }

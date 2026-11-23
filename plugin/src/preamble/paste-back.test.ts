@@ -195,3 +195,13 @@ test("a pasted read changes nothing semantic, and a deliberate change lands with
   assert.equal(card.boundVariables.width, undefined);
   assert.equal(card.width, 240);
 });
+
+test("a clamped text reads back its lineClamp, and the read renders a text clamped the same", async () => {
+  const figma = createFigmaMock();
+  const text = await flcm.render({ type: "TEXT", text: "A long title", width: 200, textStyle: { lineClamp: 2 } });
+  const { id: _id, readOnlySource: _source, ...read } = (await flcm.get(text)).node as any;
+  assert.equal(read.textStyle.lineClamp, 2);
+  await flcm.edit(text, read);
+  const copy = await figma.getNodeByIdAsync((await flcm.render(read)).id!) as any;
+  assert.deepEqual([copy.maxLines, copy.textTruncation], [2, "ENDING"]);
+});

@@ -170,6 +170,8 @@ function decodeTextStyle(style: Partial<TypeStyle>): SnapshotTextStyle {
   if (style.textCase !== undefined) out.textCase = style.textCase;
   if (style.textAlignHorizontal !== undefined) out.textAlignHorizontal = style.textAlignHorizontal;
   if (style.textAlignVertical !== undefined) out.textAlignVertical = style.textAlignVertical;
+  if (style.textTruncation !== undefined) out.textTruncation = style.textTruncation;
+  if (style.maxLines !== undefined) out.maxLines = style.maxLines;
   if (style.italic !== undefined) out.italic = style.italic;
   if (style.textDecoration !== undefined) out.textDecoration = style.textDecoration;
   if (style.hyperlink != null) out.hyperlink = style.hyperlink;
