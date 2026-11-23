@@ -1208,8 +1208,9 @@ class Node {
   // Filled SLOT content is dropped here, which is a modelling gap on the live checklist, not the
   // contract: live Figma carries slot content across a variant change or swap where it can match
   // the slot property on the target. Nothing in the preamble depends on either answer.
+  // Exposure stays: it is this layer's place in its enclosing definition, not its main's (a live probe checks it).
   _repointTo(main) {
-    for (const k of COPY_FIELDS) if (k !== "x" && k !== "y") this[k] = main[k];
+    for (const k of COPY_FIELDS) if (k !== "x" && k !== "y" && k !== "isExposedInstance") this[k] = main[k];
     this.children = [];
     for (const c of main.children) { const cc = cloneInto(c, this.id, false); cc.parent = this; this.children.push(cc); }
   }
