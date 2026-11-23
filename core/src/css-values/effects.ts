@@ -16,7 +16,7 @@ import {
 import { CssValueError } from "./errors.js";
 import { dispatchByKind, type KindHandlerTable } from "./handler-table.js";
 import { parseCssComponentValues, type CssComponentValue } from "./lexer.js";
-import { formatCssNumber } from "./number.js";
+import { formatCssNumber, roundCssNumber } from "./number.js";
 
 /**
  * Figma's blur radius is twice CSS blur()'s: a Figma layer blur of 32 renders as CSS blur(16px)
@@ -812,6 +812,13 @@ const NATIVE_ALIAS_CHECKS: KindHandlerTable<CssEffectValue, [], void> = {
 // ---- print ----
 
 const px = (n: number) => `${formatCssNumber(n)}px`;
+// Figma stores effect fields as float32, so a written 0.08 reads back 0.07999999821186066. A
+// beyond-CSS number prints at alpha's precision, which keeps every value an author would type.
+const num = (n: number) => roundCssNumber(n, 3);
+const printedVector = (v: { readonly x: number; readonly y: number }) => ({
+  x: num(v.x),
+  y: num(v.y),
+});
 
 function printShadow(
   effect: CssDropShadowValue | CssInnerShadowValue,
@@ -827,22 +834,23 @@ const printBlur = (figmaRadius: number) =>
   `blur(${px(figmaRadius / FIGMA_BLUR_RADIUS_PER_CSS_BLUR)})`;
 
 const printProgressive = (effect: PrintedCssProgressiveBlur): PrintedCssProgressiveBlur => ({
-  startRadius: effect.startRadius,
-  endRadius: effect.endRadius,
-  startOffset: vector(effect.startOffset),
-  endOffset: vector(effect.endOffset),
+  startRadius: num(effect.startRadius),
+  endRadius: num(effect.endRadius),
+  startOffset: printedVector(effect.startOffset),
+  endOffset: printedVector(effect.endOffset),
 });
 
 function printNoise(effect: CssNoiseValue): PrintedCssNoise {
   const base = {
     color: printCssColor(effect.color),
-    noiseSize: effect.noiseSize,
-    density: effect.density,
+    noiseSize: num(effect.noiseSize),
+    density: num(effect.density),
   };
   const { variant } = effect;
   if (variant.type === "duotone")
     return { type: "duotone", ...base, secondaryColor: printCssColor(variant.secondaryColor) };
-  if (variant.type === "multitone") return { type: "multitone", ...base, opacity: variant.opacity };
+  if (variant.type === "multitone")
+    return { type: "multitone", ...base, opacity: num(variant.opacity) };
   return { type: "monotone", ...base };
 }
 
@@ -870,11 +878,18 @@ const CSS_EFFECT_PRINTERS: KindHandlerTable<CssEffect, [PrintSink, boolean], voi
   backgroundBlur: ({ figmaRadius }, sink) => {
     if (figmaRadius > 0) sink.list("backdropFilter", printBlur(figmaRadius));
   },
-  glass: ({ lightIntensity, lightAngle, refraction, depth, dispersion, radius }, sink) =>
-    sink.object("glass", { lightIntensity, lightAngle, refraction, depth, dispersion, radius }),
+  glass: (effect, sink) =>
+    sink.object("glass", {
+      lightIntensity: num(effect.lightIntensity),
+      lightAngle: num(effect.lightAngle),
+      refraction: num(effect.refraction),
+      depth: num(effect.depth),
+      dispersion: num(effect.dispersion),
+      radius: num(effect.radius),
+    }),
   noise: (effect, sink) => sink.object("noise", printNoise(effect)),
   texture: ({ noiseSize, radius, clipToShape }, sink) =>
-    sink.object("texture", { noiseSize, radius, clipToShape }),
+    sink.object("texture", { noiseSize: num(noiseSize), radius: num(radius), clipToShape }),
   progressiveLayerBlur: (effect, sink) => sink.object("progressiveBlur", printProgressive(effect)),
   progressiveBackgroundBlur: (effect, sink) =>
     sink.object("progressiveBackgroundBlur", printProgressive(effect)),
