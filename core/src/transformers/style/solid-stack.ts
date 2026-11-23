@@ -1,60 +1,5 @@
-import type { SnapshotColor, SnapshotPaint, SnapshotSolidPaint } from "../../snapshot.js";
-
-export type CSSRGBAColor = `rgba(${number}, ${number}, ${number}, ${number})`;
-export type CSSHexColor = `#${string}`;
-export interface ColorValue {
-  hex: CSSHexColor;
-  opacity: number;
-}
-
-/**
- * Convert color from RGBA to { hex, opacity }
- *
- * @param color - The color to convert, including alpha channel
- * @param opacity - The opacity of the color, if not included in alpha channel
- * @returns The converted color
- **/
-export function convertColor(color: SnapshotColor, opacity = 1): ColorValue {
-  const r = Math.round(color.r * 255);
-  const g = Math.round(color.g * 255);
-  const b = Math.round(color.b * 255);
-
-  // Alpha channel defaults to 1. If opacity and alpha are both and < 1, their effects are multiplicative
-  const a = Math.round(opacity * color.a * 100) / 100;
-
-  const hex = ("#" +
-    ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase()) as CSSHexColor;
-
-  return { hex, opacity: a };
-}
-
-/**
- * Convert color from Figma RGBA to rgba(#, #, #, #) CSS format
- *
- * @param color - The color to convert, including alpha channel
- * @param opacity - The opacity of the color, if not included in alpha channel
- * @returns The converted color
- **/
-export function formatRGBAColor(color: SnapshotColor, opacity = 1): CSSRGBAColor {
-  const r = Math.round(color.r * 255);
-  const g = Math.round(color.g * 255);
-  const b = Math.round(color.b * 255);
-  // Alpha channel defaults to 1. If opacity and alpha are both and < 1, their effects are multiplicative
-  const a = Math.round(opacity * color.a * 100) / 100;
-
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
-}
-
-/**
- * The read vocabulary's spelling for a single solid color: `#RRGGBB` when fully
- * opaque, `rgba(...)` otherwise. This is the convention solid fills emit; hoisted
- * here so other producers of a lone color (a noise grain's tint) speak it too,
- * rather than re-inlining the hex-vs-rgba branch.
- */
-export function formatSolidColor(color: SnapshotColor): CSSHexColor | CSSRGBAColor {
-  const { hex, opacity } = convertColor(color);
-  return opacity === 1 ? hex : formatRGBAColor(color);
-}
+import type { SnapshotPaint, SnapshotSolidPaint } from "../../snapshot.js";
+import { cssColorFromSnapshot, printCssColor } from "../../css-values/index.js";
 
 /**
  * A solid paint participates in flattening only when it blends normally with
@@ -102,7 +47,7 @@ function compositeOver(top: StraightColor, bottom: StraightColor): StraightColor
  *
  * `paints` must be in Figma order (index 0 = bottom layer).
  */
-export function flattenSolidFills(paints: SnapshotPaint[]): CSSHexColor | CSSRGBAColor | null {
+export function flattenSolidFills(paints: SnapshotPaint[]): string | null {
   if (!paints.length || !paints.every(isFlattenableSolid)) return null;
 
   // Fold effective alpha (color.a * paint.opacity) before compositing, bottom to top.
@@ -118,6 +63,5 @@ export function flattenSolidFills(paints: SnapshotPaint[]): CSSHexColor | CSSRGB
     acc = compositeOver(toStraight(paints[i]), acc);
   }
 
-  const composited: SnapshotColor = acc;
-  return formatSolidColor(composited);
+  return printCssColor(cssColorFromSnapshot(acc));
 }

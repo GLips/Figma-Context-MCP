@@ -1,6 +1,7 @@
 import { isFrameFamily, isRectangleCornerRadii, pixelRound } from "./utils.js";
 import { buildSimplifiedLayout, gridFacts, type GridFacts } from "./transformers/layout.js";
-import { buildStrokeGeometry, cssBlendKeyword, paintSlot } from "./transformers/style.js";
+import { buildStrokeGeometry, paintSlot } from "./transformers/style.js";
+import { cssBlendModeFromFigma } from "./css-values/index.js";
 import { buildSimplifiedEffects } from "./transformers/effects.js";
 import { bindNumber, bindParts } from "./transformers/bound-values.js";
 import { styleReference } from "./tokens.js";
@@ -219,7 +220,7 @@ async function extractNode(
   if (node.visible === false) result.visible = false;
   if (node.locked) result.locked = true;
   if (isFrameFamily(node) && node.clipsContent !== undefined) result.clip = node.clipsContent;
-  const mixBlendMode = cssBlendKeyword(node.blendMode);
+  const mixBlendMode = cssBlendModeFromFigma(node.blendMode);
   if (mixBlendMode) result.mixBlendMode = mixBlendMode;
   if (node.constraints) {
     const x = HORIZONTAL_CONSTRAINTS[node.constraints.horizontal];

@@ -7,7 +7,7 @@
       "type": "RECTANGLE",
       "fill": {
         "type": "GRADIENT_LINEAR",
-        "gradient": "linear-gradient(135deg, rgba(255, 0, 0, 1) 0%, rgba(0, 0, 255, 1) 100%)"
+        "gradient": "linear-gradient(90deg, #FF0000 0%, #0000FF 100%)"
       }
     },
     {
@@ -16,7 +16,7 @@
       "type": "RECTANGLE",
       "fill": {
         "type": "GRADIENT_RADIAL",
-        "gradient": "radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.8) 0%, rgba(0, 0, 0, 0.8) 100%)"
+        "gradient": "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255, 255, 255, 0.8) 0%, rgba(0, 0, 0, 0.8) 100%)"
       }
     }
   ],

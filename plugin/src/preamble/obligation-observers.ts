@@ -9,7 +9,7 @@
 // 8-bit colour), so a word spelled exactly as a read spells it is realized exactly when a read
 // would print it back.
 
-import { componentPath, liveSublayerId, parsePaint, pixelRound, simplifyEffectStack, stableStringify } from "@framelink/core";
+import { componentPath, liveSublayerId, parsePaint, pixelRound, simplifyEffectStack, stableStringify, UNIT_CSS_BOX } from "@framelink/core";
 import type { SnapshotPaint } from "@framelink/core/snapshot";
 import { decodeSceneEffect, decodeScenePaints, type SceneEffect, type ScenePaint } from "./node-to-snapshot.js";
 import { aspectRatioAgrees } from "./aspect-ratio.js";
@@ -112,7 +112,7 @@ function canonicalPaints(paints: readonly ScenePaint[] | symbol | undefined, has
   return decoded
     .filter((paint) => (paint as { visible?: boolean }).visible !== false)
     .map((paint) => {
-      const parsed = withoutVariableValues(parsePaint(paint, hasChildren));
+      const parsed = withoutVariableValues(parsePaint(paint, UNIT_CSS_BOX, hasChildren));
       return (parsed && typeof parsed === "object" ? parsed : { value: parsed }) as Record<string, unknown>;
     });
 }

@@ -9,12 +9,7 @@ import { generateCSSShorthand, isVisible, pixelRound } from "../utils.js";
 import { styleReference, variableReference, type VariableReference } from "../tokens.js";
 import { bindParts, type BoundSides } from "./bound-values.js";
 
-import {
-  convertColor,
-  flattenSolidFills,
-  formatRGBAColor,
-  formatSolidColor,
-} from "./style/color.js";
+import { flattenSolidFills } from "./style/solid-stack.js";
 import {
   translateScaleMode,
   handleImageTransform,
@@ -22,25 +17,30 @@ import {
   parsePatternPaint,
 } from "./style/image.js";
 import type { SimplifiedImageFill } from "./style/image.js";
-import { convertGradientToCss } from "./style/gradient.js";
+import {
+  cssBlendModeFromFigma,
+  cssColorFromSnapshot,
+  cssPaintFromSnapshot,
+  printCssColor,
+  printCssPaint,
+  resolveNodeCssBox,
+  UNIT_CSS_BOX,
+  type CssBlendMode,
+  type CssBox,
+  type GradientType,
+} from "../css-values/index.js";
 
-// The style transformer is split across a style/ subdirectory (color, image,
-// gradient) because gradient geometry alone is ~290 lines. This module stays the
-// single entry point the rest of the package imports, so the re-exports below
-// preserve the import surface every caller already uses.
-export type { CSSRGBAColor, CSSHexColor, ColorValue } from "./style/color.js";
-export {
-  convertColor,
-  formatRGBAColor,
-  formatSolidColor,
-  flattenSolidFills,
-} from "./style/color.js";
 export type { SimplifiedImageFill, SimplifiedPatternFill } from "./style/image.js";
-export type { SimplifiedGradientFill } from "./style/gradient.js";
 
-import type { CSSRGBAColor, CSSHexColor } from "./style/color.js";
 import type { SimplifiedPatternFill } from "./style/image.js";
-import type { SimplifiedGradientFill } from "./style/gradient.js";
+
+/** A gradient layer: its CSS, and the Figma type that keeps a diamond a diamond. */
+export type SimplifiedGradientFill = {
+  type: GradientType;
+  gradient: string;
+  /** CSS blend keyword (background-blend-mode); absent means normal. */
+  blendMode?: CssBlendMode;
+};
 
 /**
  * A solid that blends with its backdrop, so it can't be a bare color string. A
@@ -48,8 +48,8 @@ import type { SimplifiedGradientFill } from "./style/gradient.js";
  */
 export type SimplifiedSolidFill = {
   type: "SOLID";
-  color: CSSRGBAColor | CSSHexColor;
-  blendMode: string;
+  color: string;
+  blendMode: CssBlendMode;
 };
 
 /**
@@ -60,7 +60,7 @@ export type SimplifiedBoundSolidFill = {
   type: "SOLID";
   color: VariableReference<string>;
   opacity?: number;
-  blendMode?: string;
+  blendMode?: CssBlendMode;
 };
 
 /**
@@ -75,45 +75,11 @@ export type SimplifiedFill =
   | SimplifiedImageFill
   | SimplifiedGradientFill
   | SimplifiedPatternFill
-  | CSSRGBAColor
-  | CSSHexColor;
-
-/**
- * Figma BlendMode → CSS mix-blend-mode keyword, the one spelling node and paint
- * blends share. Figma's UI calls LINEAR_BURN/LINEAR_DODGE "Plus darker"/"Plus
- * lighter", CSS's own words. PASS_THROUGH (a group compositing as if absent) has
- * no keyword and stays unmapped.
- */
-const CSS_BLEND_KEYWORDS: Record<string, string> = {
-  NORMAL: "normal",
-  DARKEN: "darken",
-  MULTIPLY: "multiply",
-  LINEAR_BURN: "plus-darker",
-  COLOR_BURN: "color-burn",
-  LIGHTEN: "lighten",
-  SCREEN: "screen",
-  LINEAR_DODGE: "plus-lighter",
-  COLOR_DODGE: "color-dodge",
-  OVERLAY: "overlay",
-  SOFT_LIGHT: "soft-light",
-  HARD_LIGHT: "hard-light",
-  DIFFERENCE: "difference",
-  EXCLUSION: "exclusion",
-  HUE: "hue",
-  SATURATION: "saturation",
-  COLOR: "color",
-  LUMINOSITY: "luminosity",
-};
-
-export function cssBlendKeyword(mode: string | undefined): string | undefined {
-  return mode !== undefined && Object.prototype.hasOwnProperty.call(CSS_BLEND_KEYWORDS, mode)
-    ? CSS_BLEND_KEYWORDS[mode]
-    : undefined;
-}
+  | string;
 
 /** A paint's blend as a deviation-only spread: present only when it isn't normal. */
-function paintBlend(mode: string | undefined): { blendMode?: string } {
-  const keyword = cssBlendKeyword(mode);
+function paintBlend(mode: string | undefined): { blendMode?: CssBlendMode } {
+  const keyword = cssBlendModeFromFigma(mode);
   return keyword && keyword !== "normal" ? { blendMode: keyword } : {};
 }
 
@@ -209,13 +175,14 @@ export function buildStrokeGeometry(n: NodeSnapshot): StrokeGeometry {
  */
 export function foldPaintStack(
   raw: SnapshotPaint[] | undefined,
+  box: CssBox,
   hasChildren: boolean = false,
 ): SimplifiedFill | SimplifiedFill[] | undefined {
   if (!raw || !raw.length) return undefined;
   const paints = raw.filter(isVisible);
   const flattened = flattenSolidFills(paints);
   if (flattened !== null) return flattened;
-  const parsed = paints.map((p) => parsePaint(p, hasChildren)).reverse();
+  const parsed = paints.map((p) => parsePaint(p, box, hasChildren)).reverse();
   if (parsed.length === 0) return undefined;
   return parsed.length === 1 ? parsed[0] : parsed;
 }
@@ -223,6 +190,7 @@ export function foldPaintStack(
 /**
  * The literal a paint style resolves to, as the slot would spell it unstyled. A variable live
  * Figma reports under the style's own paint is dropped: the value is the color, not another reference.
+ * A style has no box of its own, so its gradients print against UNIT_CSS_BOX.
  */
 export function paintStyleValue(
   raw: SnapshotPaint[] | undefined,
@@ -232,17 +200,20 @@ export function paintStyleValue(
   const literal = raw?.map((paint) =>
     paint.type === "SOLID" && paint.colorVariable ? { ...paint, colorVariable: undefined } : paint,
   );
-  return fold ? foldPaintStack(literal, hasChildren) : paintLayers(literal, hasChildren);
+  return fold
+    ? foldPaintStack(literal, UNIT_CSS_BOX, hasChildren)
+    : paintLayers(literal, UNIT_CSS_BOX, hasChildren);
 }
 
 /** Every visible layer, unfolded, in CSS top-first order; a lone layer unwraps to a scalar. */
 function paintLayers(
   raw: SnapshotPaint[] | undefined,
+  box: CssBox,
   hasChildren: boolean,
 ): SimplifiedFill | SimplifiedFill[] | undefined {
   const parsed = (raw ?? [])
     .filter(isVisible)
-    .map((paint) => parsePaint(paint, hasChildren))
+    .map((paint) => parsePaint(paint, box, hasChildren))
     .reverse();
   if (parsed.length === 0) return undefined;
   return parsed.length === 1 ? parsed[0] : parsed;
@@ -265,13 +236,14 @@ export function paintSlot(
   { fold }: { fold: boolean },
 ): NonNullable<SimplifiedNode["fill"]> | undefined {
   const hasChildren = !!node.children?.length;
+  const box = resolveNodeCssBox(node);
   const paints = slot === "fill" ? node.fills : node.strokes;
   const style = node.styles?.[slot];
   const value = style
     ? styleReference(style, paintStyleValue(paints, hasChildren, fold))
     : fold
-      ? foldPaintStack(paints, hasChildren)
-      : paintLayers(paints, hasChildren);
+      ? foldPaintStack(paints, box, hasChildren)
+      : paintLayers(paints, box, hasChildren);
   if (value !== undefined) return value;
   return node.type === (slot === "fill" ? "TEXT" : "LINE") ? "none" : undefined;
 }
@@ -279,10 +251,15 @@ export function paintSlot(
 /**
  * Convert a Figma paint (solid, image, gradient) to a SimplifiedFill
  * @param raw - The Figma paint to convert
+ * @param box - The px box its gradient geometry is described against
  * @param hasChildren - Whether the node has children (determines CSS properties)
  * @returns The converted SimplifiedFill
  */
-export function parsePaint(raw: SnapshotPaint, hasChildren: boolean = false): SimplifiedFill {
+export function parsePaint(
+  raw: SnapshotPaint,
+  box: CssBox,
+  hasChildren: boolean = false,
+): SimplifiedFill {
   if (raw.type === "IMAGE") {
     // The adapter omits `ref` for IMAGE paints whose asset lives in another file
     // (e.g. pasted from a file you don't own) — Figma returns a null imageRef there.
@@ -328,31 +305,23 @@ export function parsePaint(raw: SnapshotPaint, hasChildren: boolean = false): Si
       ...css,
       imageDownloadArguments: finalProcessing,
     };
-  } else if (raw.type === "SOLID") {
-    if (raw.colorVariable) {
-      // The variable carries the color's own alpha; only the paint's opacity and blend ride beside it.
-      const color = variableReference(raw.colorVariable, formatSolidColor(raw.color));
-      const opacity = pixelRound(raw.opacity ?? 1);
-      const { blendMode } = paintBlend(raw.blendMode);
-      if (opacity === 1 && !blendMode) return color;
-      return {
-        type: "SOLID",
-        color,
-        ...(opacity !== 1 ? { opacity } : {}),
-        ...(blendMode ? { blendMode } : {}),
-      };
-    }
-    const { hex, opacity } = convertColor(raw.color, raw.opacity);
-    const color = opacity === 1 ? hex : formatRGBAColor(raw.color, opacity);
-    const { blendMode } = paintBlend(raw.blendMode);
-    return blendMode ? { type: "SOLID", color, blendMode } : color;
   } else if (raw.type === "PATTERN") {
     return parsePatternPaint(raw);
-  } else {
+  } else if (raw.type === "SOLID" && raw.colorVariable) {
+    // The variable carries the color's own alpha; only the paint's opacity and blend ride beside it.
+    const color = variableReference(
+      raw.colorVariable,
+      printCssColor(cssColorFromSnapshot(raw.color)),
+    );
+    const opacity = pixelRound(raw.opacity ?? 1);
+    const { blendMode } = paintBlend(raw.blendMode);
+    if (opacity === 1 && !blendMode) return color;
     return {
-      type: raw.type,
-      gradient: convertGradientToCss(raw),
-      ...paintBlend(raw.blendMode),
+      type: "SOLID",
+      color,
+      ...(opacity !== 1 ? { opacity } : {}),
+      ...(blendMode ? { blendMode } : {}),
     };
   }
+  return printCssPaint(cssPaintFromSnapshot(raw, "read"), box);
 }
