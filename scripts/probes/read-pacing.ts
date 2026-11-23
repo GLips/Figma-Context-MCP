@@ -10,9 +10,12 @@
 // paced, foreground and then background. A timer chained inside the run measures the longest the
 // thread went unanswered; the read's own phases and pause counts come from __flcmReadPhases.
 //
-// Runbook: open the file, `pnpm build:plugin`, close and reopen the plugin, then
-//   PROBE_PAGE=Website FIGMA_DOCUMENT=<id> pnpm probe:read-pacing
-// and follow the prompts: one asks you to put Figma in the background, one to edit a layer mid-read.
+// Runbook: run it on a plugin of its own, so a protocol bump here never locks out the shared one.
+//   1. `pnpm build:plugin`, then copy plugin/dist/{code.js,ui.html} into <dir>/dist beside a copy of
+//      plugin/manifest.json with its own `id` and `name`; import that manifest in Figma once.
+//   2. Open that plugin in the file, then run, with a state dir of its own for pairing:
+//      FRAMELINK_STATE_DIR=<dir> PROBE_PAGE=Website pnpm probe:read-pacing
+//   3. Follow the prompts: one asks you to put Figma in the background, one to edit a layer mid-read.
 
 import { createInterface } from "node:readline/promises";
 import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
