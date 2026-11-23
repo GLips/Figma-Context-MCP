@@ -506,7 +506,7 @@ export async function measure(target: Target): Promise<{ x: number; y: number; w
     ...(layout?.lines === undefined ? {} : { lines: layout.lines }),
     ...(layout?.wraps ? { oneLineWidth: layout.oneLineWidth } : {}),
   };
-  registerRead(measured, () => measured, node.id);
+  registerRead(measured, function* () { return measured; }, node.id);
   return measured;
 }
 

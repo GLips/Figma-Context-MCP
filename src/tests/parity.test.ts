@@ -49,14 +49,7 @@ describe("parity harness", () => {
         const rest = parseRestResponse(parityCase.rest, parityCase.nodeId).snapshots;
         const scene = await Promise.all(
           sceneRootsOf(parityCase).map(({ node, parent }) =>
-            sceneNodeToSnapshot(
-              node,
-              parityCase.scene.resolveToken,
-              undefined,
-              undefined,
-              undefined,
-              parent,
-            ),
+            sceneNodeToSnapshot(node, parityCase.scene.resolveToken, { parent }),
           ),
         );
         const differences = diffSnapshots(rest, scene);

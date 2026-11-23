@@ -7,18 +7,56 @@ import { hasAutoLayout } from "./utils.js";
 import { componentPath, liveSublayerId } from "./instance-path.js";
 import type { SimplifyResult } from "./simplify.js";
 import type { NodeSnapshot } from "./snapshot.js";
-import type { SimplifiedNode, Elision } from "./types.js";
+import type { SimplifiedNode, Elision, WalkScheduler } from "./types.js";
+
+/**
+ * Work that may pause, for a producer that shares its thread (the plugin's reply): a generator
+ * yielding each pause its scheduler asks for. Without a scheduler it yields nothing.
+ */
+export type PausableSteps<T> = Generator<Promise<void>, T, void>;
+
+/** The pauses a scheduler asks for before the next item, asked again after each. */
+export function* schedulerPauses(
+  scheduler: WalkScheduler | undefined,
+): Generator<Promise<void>, void, void> {
+  for (let pause = scheduler?.(); pause; pause = scheduler?.()) yield pause;
+}
+
+/** Steps run to their end now; given no scheduler, they yield nothing to skip. */
+export function finishStepsNow<T>(steps: PausableSteps<T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
 
 /**
  * Project copies the runtime tree; cuts never mutate data an agent is still using. A depth limit is
  * not a projection cut: `simplify` already stopped there, so the tree it hands over is the cut tree.
  */
 export function project(full: SimplifyResult): SimplifyResult {
-  return projectTrees(full.nodes, readContext(full));
+  return finishStepsNow(projectSteps(full));
+}
+
+/** `project`, pausing per node when `scheduler` asks. */
+export function projectSteps(
+  full: SimplifyResult,
+  scheduler?: WalkScheduler,
+): PausableSteps<SimplifyResult> {
+  return projectTrees(full.nodes, readContext(full), scheduler);
 }
 
 export function projectReadNode(node: SimplifiedNode, full: SimplifyResult): SimplifiedNode {
-  const result = projectTrees([node], readContext(full));
+  return finishStepsNow(projectReadNodeSteps(node, full));
+}
+
+/** `projectReadNode`, pausing per node when `scheduler` asks. */
+export function* projectReadNodeSteps(
+  node: SimplifiedNode,
+  full: SimplifyResult,
+  scheduler?: WalkScheduler,
+): PausableSteps<SimplifiedNode> {
+  const result = yield* projectTrees([node], readContext(full), scheduler);
   return (
     result.nodes[0] ?? {
       id: node.id,
@@ -28,14 +66,22 @@ export function projectReadNode(node: SimplifiedNode, full: SimplifyResult): Sim
   );
 }
 
-function projectTrees(roots: SimplifiedNode[], context: ReadContext): SimplifyResult {
+function* projectTrees(
+  roots: SimplifiedNode[],
+  context: ReadContext,
+  scheduler: WalkScheduler | undefined,
+): PausableSteps<SimplifyResult> {
   const notes = createComponentNotes();
   const cuts = new Map<string, Elision>();
   const cut = (node: SimplifiedNode, field: "d" | "vectorPaths" | "children", value: unknown) =>
     cuts.set(node.id, { ...cuts.get(node.id), [field]: JSON.stringify(value).length });
-  const walk = (input: SimplifiedNode[], insideDefinition: boolean): SimplifiedNode[] => {
+  function* walk(
+    input: SimplifiedNode[],
+    insideDefinition: boolean,
+  ): PausableSteps<SimplifiedNode[]> {
     const out: SimplifiedNode[] = [];
     for (const full of input) {
+      if (scheduler?.()) yield* schedulerPauses(scheduler);
       const snapshot = context.snapshots.get(full);
       if (!snapshot) throw new Error("Read tree contains a node without producer metadata.");
       if (!admittedOnWire(full, insideDefinition)) continue;
@@ -82,7 +128,7 @@ function projectTrees(roots: SimplifiedNode[], context: ReadContext): SimplifyRe
       if (children?.length) {
         const order = computeGridChildOrder(snapshot) ?? children.map((_, i) => i);
         const ordered = order.map((i) => children[i]);
-        const projected = walk(ordered, childrenInsideDefinition(full, insideDefinition));
+        const projected = yield* walk(ordered, childrenInsideDefinition(full, insideDefinition));
         if (projected.length) {
           const kept = collapseSvgContainers(snapshot, node, projected);
           if (kept.length) node.children = kept;
@@ -94,9 +140,9 @@ function projectTrees(roots: SimplifiedNode[], context: ReadContext): SimplifyRe
       out.push(node);
     }
     return out;
-  };
-  const nodes = walk(roots, false);
-  const definitions = walk(context.definitions, false);
+  }
+  const nodes = yield* walk(roots, false);
+  const definitions = yield* walk(context.definitions, false);
   const components = extractComponents(nodes, notes, definitions);
   const result: SimplifyResult = { nodes, styles: {}, templates: {}, components };
   // Size markers attach after diffing so they cannot change component deltas. A depth marker is

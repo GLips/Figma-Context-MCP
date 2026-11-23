@@ -75,6 +75,10 @@ export interface FlcmHost {
   scratchNodeCreated(id: string): void;
   /** The scratch node is removed: none of its events are a Write, whenever Figma delivers them. */
   scratchNodeRemoved(id: string): void;
+  /** Whether Figma is showing this plugin's window or tab: a long read paces itself by it (thread-pacer.ts). */
+  isFigmaShowing(): boolean;
+  /** One pause of a long read: resolves once Figma has had its thread (ui-yield.ts). */
+  yieldThread(): Promise<void>;
 }
 
 // run-executor.ts passes the host as the PARAMETER of the eval'd async wrapper the preamble runs inside, so
@@ -221,9 +225,10 @@ export function isThenable(value: unknown): value is PromiseLike<unknown> {
 
 /**
  * `call`, unless the run is cancelled while it is pending: then a run-ended error naming
- * `operation`. The cancel listener goes once either settles, so settled calls leave none behind.
+ * `operation`, a Figma call or a read paused for Figma. The cancel listener goes once either
+ * settles, so settled calls leave none behind.
  */
-export function untilCancelled<T>(operation: `figma.${string}`, call: PromiseLike<T>): Promise<T> {
+export function untilCancelled<T>(operation: `figma.${string}` | `flcm.${string}`, call: PromiseLike<T>): Promise<T> {
   const host = currentHost();
   if (!host) return Promise.resolve(call);
   return new Promise<T>((resolve, reject) => {

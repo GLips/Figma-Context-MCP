@@ -21,6 +21,8 @@ import {
   type SceneTokenResolver,
   type UnreadableSink,
 } from "./node-to-snapshot.js";
+import { failureKindOf } from "./flcm-error.js";
+import type { ThreadPacer } from "../thread-pacer.js";
 import { timeSceneReadPhase, type SceneReadTimings } from "./read-phases.js";
 
 /** Unresolved comment threads per node id — the `comments: n` on read results. */
@@ -48,6 +50,12 @@ export interface SceneReadOptions {
   countDescendants?: SceneReadLimit["countDescendants"];
   /** Where each phase's time is added, for a caller that reports it (read-phases.ts). */
   timings?: SceneReadTimings;
+  /** Hands Figma its thread back through the walk, the definitions and simplify. */
+  pace?: ThreadPacer;
+  /** Collects the id of every node read, definitions included. */
+  visited?: Set<string>;
+  /** Awaited once the document is read, before simplify, which works on plain data. */
+  afterDocumentRead?: () => Promise<void>;
 }
 
 /**
@@ -56,7 +64,7 @@ export interface SceneReadOptions {
  */
 export async function readSceneDesign(
   roots: readonly SceneReadRoot[],
-  { resolveToken, annotationCategories, unreadable, comments, depth, countDescendants, timings }: SceneReadOptions,
+  { resolveToken, annotationCategories, unreadable, comments, depth, countDescendants, timings, pace, visited, afterDocumentRead }: SceneReadOptions,
 ): Promise<SimplifyResult> {
   const limit: SceneReadLimit = { levels: depth === undefined ? Infinity : depth + 1, countDescendants };
   const mainComponents: MainComponentSink = new Map();
@@ -64,22 +72,24 @@ export async function readSceneDesign(
   const placements = new Map<string, PlacementContext>();
   await timeSceneReadPhase("snapshot", timings, async () => {
     for (const { node, parent } of roots) {
-      const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent, limit);
+      const snapshot = await sceneNodeToSnapshot(node, resolveToken, { mainComponents, annotationCategories, unreadable, parent, limit, pace, visited });
       snapshots.push(snapshot);
       if (parent) placements.set(snapshot.id, scenePlacement(parent));
     }
   });
   const componentDefinitions = await timeSceneReadPhase("definitions", timings, () =>
-    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken, limit),
+    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken, limit, pace, visited),
   );
   await timeSceneReadPhase("comments", timings, () => {
     if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
   });
+  await afterDocumentRead?.();
   return timeSceneReadPhase("simplify", timings, () =>
     simplify(snapshots, {
       componentDefinitions,
       placements,
       maxDepth: depth,
+      scheduler: pace?.due,
     }),
   );
 }
@@ -102,6 +112,8 @@ async function offTreeDefinitions(
   annotationCategories: ReadonlyMap<string, string>,
   resolveToken: SceneTokenResolver,
   limit: SceneReadLimit,
+  pace: ThreadPacer | undefined,
+  visited: Set<string> | undefined,
 ): Promise<NodeSnapshot[]> {
   const definitions: NodeSnapshot[] = [];
   const attempted = new Set<string>();
@@ -115,19 +127,19 @@ async function offTreeDefinitions(
         attempted.add(id);
         const main = mainComponents.get(id);
         if (!main) return undefined;
-        return sceneNodeToSnapshot(
-          main,
-          resolveToken,
+        return sceneNodeToSnapshot(main, resolveToken, {
           mainComponents,
           annotationCategories,
-          undefined,
-          undefined,
           // Simplify cuts a definition at the same depth as the tree, counting from its root.
           limit,
-        ).catch(
+          pace,
+          visited,
+        }).catch((failure: unknown) => {
+          // A cancelled run ends the read here too, at a pause or a pending Figma call.
+          if (failureKindOf(failure) === "run-ended") throw failure;
           // The component was deleted mid-read, or the library refused to load it. Donor floor.
-          () => undefined,
-        );
+          return undefined;
+        });
       }),
     );
     for (const definition of round) if (definition) definitions.push(definition);

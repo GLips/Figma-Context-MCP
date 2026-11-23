@@ -84,11 +84,18 @@ export {
 // Deliberately absent: compression. It is REST-only egress, so it ships from its own entry
 // (`@framelink/core/compress`) the plugin preamble never imports — see compress.ts.
 
-export { project, projectReadNode, isElision } from "./project.js";
+export {
+  project,
+  projectReadNode,
+  projectSteps,
+  projectReadNodeSteps,
+  isElision,
+  type PausableSteps,
+} from "./project.js";
 export type { Elision } from "./types.js";
 export type { DepthCutCounts, SnapshotEasing, SnapshotTransition } from "./snapshot.js";
 
-export { projectNames } from "./project-names.js";
+export { projectNames, projectNamesSteps } from "./project-names.js";
 
 // Instance sublayer ids are read by core's component diff and built by the plugin's override and
 // selection code — one grammar for both.

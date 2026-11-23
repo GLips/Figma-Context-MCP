@@ -72,6 +72,7 @@
     "probe:flow": "tsx scripts/probes/flow.ts",
     "probe:text-measure-undo": "tsx scripts/probes/text-measure-undo.ts",
     "probe:export-settings": "tsx scripts/probes/export-settings.ts",
+    "probe:read-pacing": "tsx scripts/probes/read-pacing.ts",
     "bench:live": "tsx scripts/probes/bench-live.ts",
     "docs:gen": "tsx scripts/gen-flcm-doc.ts",
     "docs:check": "tsx scripts/gen-flcm-doc.ts check",

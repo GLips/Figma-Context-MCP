@@ -3,6 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { isPlainData } from "./plain-data.js";
+import { pausesDue, type PausableWork, type ThreadPacer } from "../thread-pacer.js";
 import type { WarningRecord } from "@framelink/core";
 export type { WarningRecord } from "@framelink/core";
 
@@ -74,24 +75,36 @@ export function createWarningRegistry() {
     }
   }
   function forget(record: WarningRecord): void { emitted.delete(record); pending.delete(record); }
-  // Only registered read/handle projections enter here. An agent's own {id} is not an echo.
-  function project(value: unknown, seen = new Map<object, unknown>()): unknown {
-    if (!isPlainData(value)) return value;
-    if (seen.has(value)) return seen.get(value);
-    const output: Record<string, unknown> | unknown[] = Array.isArray(value) ? [] : {};
-    seen.set(value, output);
-    for (const [key, item] of Object.entries(value)) {
-      if (key !== "warnings") (output as Record<string, unknown>)[key] = project(item, seen);
-    }
-    const id = identities.get(value) ?? (value as Record<string, unknown>).id;
-    if (typeof id === "string") {
-      const warnings = forNode(id);
-      if (warnings.length) {
-        (output as Record<string, unknown>).warnings = warnings;
-        warnings.forEach(record => pending.add(record));
+  // Only registered read/handle projections enter here. An agent's own {id} is not an echo. Each plain
+  // object is copied once, so a shared or cyclic reference stays one copy; a stack rather than
+  // recursion, so a whole-page read is one generator and can pause anywhere in it.
+  function* project(value: unknown, pace: ThreadPacer | undefined): PausableWork<unknown> {
+    const copies = new Map<object, Record<string, unknown> | unknown[]>();
+    const unfilled: object[] = [];
+    const copyOf = (item: unknown): unknown => {
+      if (!isPlainData(item)) return item;
+      let copy = copies.get(item);
+      if (!copy) {
+        copies.set(item, (copy = Array.isArray(item) ? [] : {}));
+        unfilled.push(item);
+      }
+      return copy;
+    };
+    const root = copyOf(value);
+    for (let source = unfilled.pop(); source; source = unfilled.pop()) {
+      if (pace?.due()) yield* pausesDue(pace);
+      const output = copies.get(source) as Record<string, unknown>;
+      for (const [key, item] of Object.entries(source)) if (key !== "warnings") output[key] = copyOf(item);
+      const id = identities.get(source) ?? (source as Record<string, unknown>).id;
+      if (typeof id === "string") {
+        const warnings = forNode(id);
+        if (warnings.length) {
+          output.warnings = warnings;
+          warnings.forEach(record => pending.add(record));
+        }
       }
     }
-    return output;
+    return root;
   }
   return {
     /** Event records, in the order they were raised. */

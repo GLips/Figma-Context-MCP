@@ -14,13 +14,17 @@ import { isPlainData } from "./plain-data.js";
 import { warnings } from "./warnings.js";
 import { refuseIfRunFinished } from "./host.js";
 import { FlcmError } from "./flcm-error.js";
+import { finishWorkNow, finishWorkPaced, pausesDue, type PausableWork, type ThreadPacer } from "../thread-pacer.js";
 import { TOKEN_ENTRY_MARK, type TokenEntryKind } from "./token-mark.js";
 
 /** Where an egress copy is going. Only the result is read by the server's renderer, so only it is marked. */
 export type EgressChannel = "result" | "console";
 
+/** Builds a read's wire copy, pausing when `pace` asks: a whole-page read's copy takes seconds. */
+export type EgressProjection = (pace: ThreadPacer | undefined) => PausableWork<unknown>;
+
 interface Registration {
-  project: () => unknown;
+  project: EgressProjection;
   tokenKind?: TokenEntryKind;
 }
 
@@ -28,11 +32,17 @@ const registrations = new WeakMap<object, Registration>();
 // Every object reachable from a registration, with its data fields as they were then. Shared across
 // registrations, so a read nested in another is captured once (linear in what was handed out). An
 // object in here is flcm's shape, never the agent's.
-const capturedFields = new WeakMap<object, [string, unknown][]>();
+// Keys and values in two arrays, not [key, value] pairs: a whole-page read captures a million fields.
+const capturedFields = new WeakMap<object, CapturedFields>();
+
+interface CapturedFields {
+  keys: string[];
+  values: unknown[];
+}
 
 /** Runtime diagnostics arrive after a read is minted; they never make it the agent's data. */
-function dataEntries(value: object): [string, unknown][] {
-  return Object.entries(value).filter(([key]) => key !== "warnings");
+function dataKeys(value: object): string[] {
+  return Object.keys(value).filter((key) => key !== "warnings");
 }
 
 function capture(value: unknown): void {
@@ -42,26 +52,31 @@ function capture(value: unknown): void {
 
 // A registered root is re-captured even if seen before: registering hands it out again, as it is now.
 function captureFrom(value: object): void {
-  const entries = dataEntries(value);
-  capturedFields.set(value, entries);
-  for (const [, child] of entries) capture(child);
+  const keys = dataKeys(value);
+  const values = keys.map((key) => (value as Record<string, unknown>)[key]);
+  capturedFields.set(value, { keys, values });
+  for (const child of values) capture(child);
 }
 
 /** Whether `value` and everything under it still holds exactly what it held when handed out. */
-function unchangedSinceRead(value: object): boolean {
+function* unchangedSinceRead(value: object, pace: ThreadPacer | undefined): PausableWork<boolean> {
   const seen = new Set<object>();
-  const unchanged = (current: unknown): boolean => {
-    if (!isPlainData(current) || seen.has(current)) return true;
+  const unvisited: unknown[] = [value];
+  while (unvisited.length) {
+    const current = unvisited.pop();
+    if (!isPlainData(current) || seen.has(current)) continue;
+    if (pace?.due()) yield* pausesDue(pace);
     seen.add(current);
     const before = capturedFields.get(current);
-    const after = dataEntries(current);
-    return (
-      !!before &&
-      before.length === after.length &&
-      before.every(([key, original], i) => key === after[i][0] && Object.is(original, after[i][1]) && unchanged(original))
-    );
-  };
-  return unchanged(value);
+    const keys = dataKeys(current);
+    if (!before || before.keys.length !== keys.length) return false;
+    for (let i = 0; i < keys.length; i++) {
+      const original = before.values[i];
+      if (keys[i] !== before.keys[i] || !Object.is(original, (current as Record<string, unknown>)[keys[i]])) return false;
+      unvisited.push(original);
+    }
+  }
+  return true;
 }
 
 /**
@@ -69,7 +84,7 @@ function unchangedSinceRead(value: object): boolean {
  * runtime whose run already replied refuses: nothing will carry the read out, and a stored flcm
  * reading on must fail loud rather than look like it works.
  */
-export function registerRead(value: object, project: () => unknown, nodeId?: string): void {
+export function registerRead(value: object, project: EgressProjection, nodeId?: string): void {
   refuseIfRunFinished();
   warnings.observe(value, nodeId);
   registrations.set(value, { project });
@@ -78,14 +93,14 @@ export function registerRead(value: object, project: () => unknown, nodeId?: str
 
 /** A designTokens entry: leaves the run as itself, edited or not, marked with its kind on the result. */
 export function registerTokenEntry(value: object, tokenKind: TokenEntryKind): void {
-  registrations.set(value, { project: () => value, tokenKind });
+  registrations.set(value, { project: function* () { return value; }, tokenKind });
   captureFrom(value);
 }
 
 /** Register each returned node so extracting a child keeps its diagnostics at egress. */
 export function registerResult(value: unknown): void {
   if (!value || typeof value !== "object") return;
-  if ("id" in value && typeof value.id === "string") registerRead(value, () => value);
+  if ("id" in value && typeof value.id === "string") registerRead(value, function* () { return value; });
   for (const [key, item] of Object.entries(value)) if (key !== "warnings") registerResult(item);
 }
 
@@ -108,9 +123,21 @@ function undefinedFieldsWarning(paths: string[]): string | null {
  * fields are flcm's shape — and undefined array items are out of scope, since JSON makes them null.
  */
 export function projectForEgress(value: unknown, channel: EgressChannel): unknown {
+  return finishWorkNow(egressCopy(value, channel, undefined));
+}
+
+/**
+ * `projectForEgress` for the result, pausing when `pace` asks, so Figma keeps its thread while a
+ * whole-page read is copied. A logged line can't wait: it is copied as it is logged.
+ */
+export function projectResultForEgress(value: unknown, pace: ThreadPacer): Promise<unknown> {
+  return finishWorkPaced(egressCopy(value, "result", pace));
+}
+
+function* egressCopy(value: unknown, channel: EgressChannel, pace: ThreadPacer | undefined): PausableWork<unknown> {
   const dropped: string[] = [];
   try {
-    const copy = walk(value, new Set(), channel, channel === "result" ? { at: "", paths: dropped } : undefined);
+    const copy = yield* walk(value, new Set(), channel, channel === "result" ? { at: "", paths: dropped } : undefined, pace);
     warnings.commitEgress();
     const undefinedFields = undefinedFieldsWarning(dropped);
     if (undefinedFields) warnings.add({ id: null, message: undefinedFields });
@@ -125,8 +152,15 @@ interface DroppedFields {
   paths: string[];
 }
 
-function walk(value: unknown, ancestors: Set<object>, channel: EgressChannel, dropped: DroppedFields | undefined): unknown {
+function* walk(
+  value: unknown,
+  ancestors: Set<object>,
+  channel: EgressChannel,
+  dropped: DroppedFields | undefined,
+  pace: ThreadPacer | undefined,
+): PausableWork<unknown> {
   if (!isPlainData(value)) return value;
+  if (pace?.due()) yield* pausesDue(pace);
   if (ancestors.has(value)) {
     throw new FlcmError(
       "authoring",
@@ -141,27 +175,34 @@ function walk(value: unknown, ancestors: Set<object>, channel: EgressChannel, dr
     const registration = registrations.get(value);
     if (registration) {
       let copy: unknown;
-      if (unchangedSinceRead(value)) copy = warnings.project(registration.project());
+      if (yield* unchangedSinceRead(value, pace)) copy = yield* warnings.project(yield* registration.project(pace), pace);
       else {
         // Only the keys the agent set on the read are its own; nested data under them is not walked.
-        const before = new Map(capturedFields.get(value));
+        const captured = capturedFields.get(value)!;
+        const before = new Map(captured.keys.map((key, i) => [key, captured.values[i]]));
         if (dropped)
-          for (const [key, item] of dataEntries(value))
+          for (const key of dataKeys(value)) {
+            const item = (value as Record<string, unknown>)[key];
             if (item === undefined && (!before.has(key) || before.get(key) !== undefined)) dropped.paths.push(pathOf(key));
-        copy = warnings.project(value);
+          }
+        copy = yield* warnings.project(value, pace);
       }
       return registration.tokenKind && channel === "result"
         ? { ...(copy as object), [TOKEN_ENTRY_MARK]: registration.tokenKind }
         : copy;
     }
     const own = dropped && !capturedFields.has(value) ? dropped : undefined;
-    if (Array.isArray(value)) return value.map((item, i) => walk(item, ancestors, channel, own && { at: pathOf(i), paths: own.paths }));
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => {
-        if (own && item === undefined) own.paths.push(pathOf(key));
-        return [key, walk(item, ancestors, channel, own && { at: pathOf(key), paths: own.paths })];
-      }),
-    );
+    if (Array.isArray(value)) {
+      const items: unknown[] = [];
+      for (const [i, item] of value.entries()) items.push(yield* walk(item, ancestors, channel, own && { at: pathOf(i), paths: own.paths }, pace));
+      return items;
+    }
+    const entries: [string, unknown][] = [];
+    for (const [key, item] of Object.entries(value)) {
+      if (own && item === undefined) own.paths.push(pathOf(key));
+      entries.push([key, yield* walk(item, ancestors, channel, own && { at: pathOf(key), paths: own.paths }, pace)]);
+    }
+    return Object.fromEntries(entries);
   } finally {
     ancestors.delete(value);
   }

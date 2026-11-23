@@ -9,6 +9,7 @@
 import type { ActivityFeed } from "./activity-feed.js";
 import type { AgentSession, AgentSessions } from "./agent-sessions.js";
 import { captureScreenshot, type CaptureOptions } from "./screenshot-capture.js";
+import { createThreadPacer } from "./thread-pacer.js";
 import { resolveWireSnapshot, serializeForWire, snapshotForWire, type IsFigmaNode, type WireSnapshot } from "./serialize.js";
 import { resolveScreenshotTarget, type ScreenshotTarget } from "./screenshot-target.js";
 import { createRunRegistry, type ConnectionCancelCause, type RunLabel, type RunRef } from "./run-registry.js";
@@ -71,6 +72,8 @@ export function createRunExecutor({
   refusalAtDequeue,
   sessions,
   activity,
+  isFigmaShowing,
+  yieldThread,
 }: {
   /** Named on a CANCEL's answer: a run Figma paused is stuck, not slow. */
   figmaPause: FigmaPauseWatch;
@@ -80,6 +83,10 @@ export function createRunExecutor({
   /** Where each run's pinned session is released when it settles, ran or not. */
   sessions: AgentSessions;
   activity: ActivityFeed;
+  /** Whether Figma is showing the plugin's window or tab, as its panel last reported. */
+  isFigmaShowing: () => boolean;
+  /** Hands Figma its thread for one pause of a long read or reply (ui-yield.ts). */
+  yieldThread: () => Promise<void>;
 }) {
   const serverCalls = createServerCallTable(isConnected);
   // Every run's row, and what its status and cancellation are read from (run-registry.ts).
@@ -211,7 +218,7 @@ export function createRunExecutor({
   ): Promise<void> {
     const admitted = await admitAtDequeue(to, documentId, (reason) => codeNotRun(to, reason));
     if (!admitted) {
-      sessions.release(agentSession);
+      void sessions.release(agentSession);
       return;
     }
     beginRun(to);
@@ -232,7 +239,9 @@ export function createRunExecutor({
       // Capture the agent's console output so it round-trips back as feedback. Each call takes the
       // result's egress (one projection for the whole line) and is snapshotted as it is logged, Figma
       // asked then about any object that could be a node; its answers arrive asynchronously, so those
-      // objects resolve to `{id,name,type}` before the reply.
+      // objects resolve to `{id,name,type}` before the reply. Negative space: the copy can't pause,
+      // since console.log returns synchronously, so logging a whole-page read holds Figma's thread
+      // while it is copied. Its resolve, at the reply, pauses with the result's.
       const capture = (level: string) => (...args: unknown[]) => {
         const line = runtime ? runtime.projectForEgress(args, "console") : args;
         logged.push({ level, args: snapshotForWire(line, isFigmaNode) });
@@ -278,6 +287,8 @@ export function createRunExecutor({
           runCancellation: () => endedBy ?? runs.cancellation(to),
           onCancelled: (listener) => runs.onCancelled(to, listener),
           isRunFinished: () => settled,
+          isFigmaShowing,
+          yieldThread,
           scratchNodeCreated: noteScratchNodeCreated,
           scratchNodeRemoved: noteScratchNodeRemoved,
         };
@@ -290,6 +301,7 @@ export function createRunExecutor({
           typeof built.committedVerbCount !== "function" ||
           typeof built.settleCanvasConditions !== "function" ||
           typeof built.projectForEgress !== "function" ||
+          typeof built.projectResultForEgress !== "function" ||
           typeof built.agentFigma !== "function"
         ) {
           throw new FlcmError(
@@ -336,10 +348,16 @@ export function createRunExecutor({
         console.error = originalConsole.error;
         settled = true;
       }
+      // The reply takes as long to build as the read it carries, so it pauses as the read did: one
+      // pacer from the result's copy to the session's measure. A cancel no longer stops anything here:
+      // the run's code is done, and its reply goes out. Agent code left running past its return can
+      // change the returned value at a pause; the copy then mixes states, as a logged value does.
+      const replyPace = createThreadPacer({ isFigmaShowing, yieldThread });
       if (returned && runtime) {
         try {
           // A live node anywhere in the result is refused here, with its path (serialize.ts).
-          result = await serializeForWire(runtime.projectForEgress(returned.raw, "result"), isFigmaNode, "result");
+          const copy = await runtime.projectResultForEgress(returned.raw, replyPace);
+          result = await serializeForWire(copy, isFigmaNode, "result", replyPace);
           // Session capture is optional; its narrower data contract must not reject a valid wire result.
           try { returned.session.last = returned.raw; } catch { returned.session.last = undefined; }
         } catch (err) {
@@ -356,7 +374,7 @@ export function createRunExecutor({
       const consoleLog: string[] = [];
       for (const { level, args } of logged) {
         try {
-          const line = (await resolveWireSnapshot(args, "console")) as unknown[];
+          const line = (await resolveWireSnapshot(args, "console", replyPace)) as unknown[];
           consoleLog.push(`[${level}] ${line.map(stringifyArg).join(" ")}`);
         } catch (err) {
           // A cycle through an object Figma disowned is only found now, past the console.log it would
@@ -367,7 +385,7 @@ export function createRunExecutor({
       }
       if (runtime) consoleLog.push(...runtime.warnings.summary());
       // After `last` is captured and the run settled, so the budgets see everything the run kept.
-      const sessionNotice = sessions.release(agentSession);
+      const sessionNotice = await sessions.release(agentSession, replyPace);
       if (sessionNotice) consoleLog.push(`[warn] ${sessionNotice}`);
 
       activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : errorMessage === null ? "done" : "failed");
@@ -427,7 +445,7 @@ export function createRunExecutor({
       enqueueWrite(to, {
         start: () => executeCode(to, documentId, session, code, preamble),
         withdraw: () => {
-          sessions.release(session);
+          void sessions.release(session);
           return () => codeNotRun(to, WITHDRAWN_WHILE_QUEUED);
         },
       });

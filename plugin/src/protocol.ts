@@ -23,7 +23,7 @@
  * preamble (preamble/host.ts). Bump it on any change an installed plugin can't absorb; the server
  * refuses a plugin that reports any version but the one it was built with (version.ts).
  */
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 
 // The changelog. Nothing has ever shipped at any version, so there is deliberately no compat path:
 // the fix for skew is to close and reopen the plugin, which loads the files the newer server
@@ -103,6 +103,10 @@ export const PROTOCOL_VERSION = 27;
  *     settleCanvasConditions, which the host calls once the verb queue drains, before the summary.
  *     FlcmHost.scratchNodeCreated/scratchNodeRemoved name a text's measuring copy, whose events
  *     metering ignores.
+ * v28: a long reply hands Figma its thread back as it is built. The preamble's factory exports
+ *     projectResultForEgress, an async, pausing projectForEgress for the result channel, and
+ *     FlcmHost.isFigmaShowing tells a long read whether Figma is showing, which sets how it paces,
+ *     and FlcmHost.yieldThread is its pause, a round trip through the relay iframe.
  */
 
 // ---- Transport ----

@@ -217,7 +217,7 @@ test("shipped factory supports RegExp input across separate evaluations", async 
   const preamble = await buildSandboxPreamble();
   const context = createContext({ figma, console });
   const install = () =>
-    runInContext("var flcm = (" + preamble + "\n)({callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, getSession: init => init()}).flcm;", context);
+    runInContext("var flcm = (" + preamble + "\n)({callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)), getSession: init => init()}).flcm;", context);
   install();
   await runInContext(
     '(async () => { var built = await flcm.render({type:"FRAME", name:"Copy"}); globalThis.oldId = built.id; globalThis.newId = (await flcm.component(oldId)).id; })()',

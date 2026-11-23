@@ -16,6 +16,7 @@ import { createGrantStore, grantKey } from "./grant-store.js";
 import { createAgentSessions } from "./agent-sessions.js";
 import { createLinkAuth, currentPluginOwner } from "./link-auth.js";
 import { createRunExecutor } from "./run-executor.js";
+import { createUiYield } from "./ui-yield.js";
 import { createGrantPanel } from "./grant-panel.js";
 import { reply, toServer, type ReplyTo } from "./outbound.js";
 import { PLUGIN_VERSION } from "./plugin-version.js";
@@ -28,7 +29,7 @@ import {
   type AnnotationCursor,
   type ServerRequestType,
 } from "./protocol.js";
-import type { ConnKey, HostInbound, PanelControl, PanelRender } from "./panel.js";
+import type { ConnKey, HostInbound, HostOutbound, PanelControl, PanelRender } from "./panel.js";
 import { createServerSkewTracker } from "./server-skew.js";
 
 
@@ -123,12 +124,15 @@ const panel = createGrantPanel({
 // One store per session handle, kept across socket generations and pages for this plugin run.
 const sessions = createAgentSessions();
 const figmaPause = watchForFigmaPause();
+const uiYield = createUiYield((id) => figma.ui.postMessage({ to: "yield", id } satisfies HostOutbound));
 const executor = createRunExecutor({
   figmaPause,
   isConnected: gate.isConnected,
   refusalAtDequeue: gate.refusalAtDequeue,
   sessions,
   activity,
+  isFigmaShowing: () => panelVisible,
+  yieldThread: uiYield.yieldThread,
 });
 // Random per plugin run, so a watcher's cursor from before a reload is recognised as stale.
 const annotationLog = createAnnotationChangeLog({
@@ -195,6 +199,9 @@ function handlePanelControl(msg: PanelControl): void {
       return;
     case "UI_HEIGHT":
       panel.resize(msg.height);
+      return;
+    case "UI_YIELD_ECHO":
+      uiYield.echoed(msg.id);
       return;
     case "UI_VISIBILITY":
       panelVisible = msg.visible;
