@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { resolveStateDir } from "~/commercial/state-dir.js";
 import { Logger } from "~/utils/logger.js";
 
-// The last file written, so a folder an install died in still reads as the older release, and the
+// The last file written, so a folder an install died in still reads as the older build, and the
 // next server to start finishes the job.
 const VERSION_FILE = "version.json";
 // A lock held longer than this belongs to a server that died mid-install.
@@ -41,10 +41,13 @@ export function shippedFigmaPluginDir(): string {
 /**
  * Install the shipped plugin in the background, logging what happened. Every relay start calls it
  * (PluginBridge.start): each command that can meet a plugin can also tell its user to import or
- * reopen it, which is only true once the folder holds this release.
+ * reopen it, which is only true once the folder holds this build.
  */
 export function startFigmaPluginInstall(): void {
-  installFigmaPlugin({ shippedDir: shippedFigmaPluginDir(), pluginDir: figmaPluginDir() }).then(
+  pendingFigmaPluginInstall = installFigmaPlugin({
+    shippedDir: shippedFigmaPluginDir(),
+    pluginDir: figmaPluginDir(),
+  }).then(
     (install) => {
       const line = describeFigmaPluginInstall(install);
       if (line) Logger.log(line);
@@ -54,35 +57,65 @@ export function startFigmaPluginInstall(): void {
   );
 }
 
+let pendingFigmaPluginInstall: Promise<void> = Promise.resolve();
+
+/**
+ * The protocol the installed folder's plugin speaks, once this process's install has settled, or
+ * null when the folder holds no build that names one. A skew refusal may promise that reopening the
+ * plugin helps only when this is the server's own protocol.
+ */
+export async function installedFigmaPluginProtocol(): Promise<number | null> {
+  await pendingFigmaPluginInstall;
+  return (await readPluginBuild(figmaPluginDir()))?.protocol ?? null;
+}
+
+/** What one plugin folder holds, as its version.json (plugin/build.mjs) says. */
+export interface FigmaPluginBuild {
+  /** The figma-developer-mcp release that built it. */
+  version: string;
+  /** The wire protocol its host speaks. */
+  protocol: number;
+  /** A hash of its files, which tells two builds of one release apart. */
+  build: string;
+}
+
+const describePluginBuild = (build: FigmaPluginBuild) =>
+  `v${build.version} (protocol v${build.protocol}, build ${build.build})`;
+
 // Running from source ships nothing to install, so that says nothing.
 function describeFigmaPluginInstall(install: FigmaPluginInstall): string | null {
   const dir = figmaPluginDir();
   switch (install.kind) {
     case "installed":
       return install.replaced
-        ? `Updated the Figma plugin in ${dir} from v${install.replaced} to v${install.version}.`
-        : `Installed the Figma plugin v${install.version} in ${dir}.`;
+        ? `Updated the Figma plugin in ${dir} from ${describePluginBuild(install.replaced)} to ${describePluginBuild(install.shipped)}.`
+        : `Installed the Figma plugin ${describePluginBuild(install.shipped)} in ${dir}.`;
     case "current":
-      return `The Figma plugin in ${dir} is v${install.version}, this server's own.`;
+      return `The Figma plugin in ${dir} is ${describePluginBuild(install.shipped)}, this server's own.`;
     case "newer-kept":
-      return `Kept the newer Figma plugin v${install.installed} in ${dir}; this server ships v${install.shipped}.`;
+      return (
+        `Kept the newer Figma plugin ${describePluginBuild(install.installed)} in ${dir}; this ` +
+        `server ships ${describePluginBuild(install.shipped)}.`
+      );
     case "nothing-shipped":
       return null;
   }
 }
 
 export type FigmaPluginInstall =
-  | { kind: "installed"; version: string; replaced: string | null }
-  | { kind: "current"; version: string }
-  | { kind: "newer-kept"; installed: string; shipped: string }
+  | { kind: "installed"; shipped: FigmaPluginBuild; replaced: FigmaPluginBuild | null }
+  | { kind: "current"; shipped: FigmaPluginBuild }
+  | { kind: "newer-kept"; installed: FigmaPluginBuild; shipped: FigmaPluginBuild }
   | { kind: "nothing-shipped" };
 
 /**
- * Bring the installed folder up to the shipped plugin, never down: a server pinned to an older
- * release would otherwise roll back a newer one on every start, and two servers would keep
- * replacing each other's plugin. Each file is written whole under a temporary name and renamed into
- * place, so Figma never reads a torn file, and version.json goes last. Servers starting together
- * take turns through a lock, so two releases' files never mix in one folder.
+ * Bring the installed folder to the shipped build unless it holds a newer one: a newer protocol, or
+ * a newer release of the same protocol. A server pinned to an older release would otherwise roll
+ * back a newer one on every start, and two servers would keep replacing each other's plugin. Any
+ * other difference in the files (a protocol bump within one release, a dev build) is replaced, so
+ * the folder holds code this server can drive. Each file is written whole under a temporary name
+ * and renamed into place, so Figma never reads a torn file, and version.json goes last. Servers
+ * starting together take turns through a lock, so two builds' files never mix in one folder.
  */
 export async function installFigmaPlugin({
   shippedDir,
@@ -91,15 +124,14 @@ export async function installFigmaPlugin({
   shippedDir: string;
   pluginDir: string;
 }): Promise<FigmaPluginInstall> {
-  const shipped = await readPluginVersion(shippedDir);
+  const shipped = await readPluginBuild(shippedDir);
   if (shipped === null) return { kind: "nothing-shipped" };
   const release = await lockPluginFolder(`${pluginDir}.lock`);
   try {
-    const installed = await readPluginVersion(pluginDir);
+    const installed = await readPluginBuild(pluginDir);
     if (installed !== null) {
-      const order = compareReleaseVersions(installed, shipped);
-      if (order === 0) return { kind: "current", version: shipped };
-      if (order > 0) return { kind: "newer-kept", installed, shipped };
+      if (installed.build === shipped.build) return { kind: "current", shipped };
+      if (isNewerPluginBuild(installed, shipped)) return { kind: "newer-kept", installed, shipped };
     }
     const files = (await readdir(shippedDir, { recursive: true, withFileTypes: true }))
       .filter((entry) => entry.isFile())
@@ -107,10 +139,15 @@ export async function installFigmaPlugin({
       .filter((file) => file !== VERSION_FILE);
     for (const file of [...files, VERSION_FILE])
       await replaceFile(join(pluginDir, file), await readFile(join(shippedDir, file)));
-    return { kind: "installed", version: shipped, replaced: installed };
+    return { kind: "installed", shipped, replaced: installed };
   } finally {
     await release();
   }
+}
+
+function isNewerPluginBuild(a: FigmaPluginBuild, b: FigmaPluginBuild): boolean {
+  if (a.protocol !== b.protocol) return a.protocol > b.protocol;
+  return compareReleaseVersions(a.version, b.version) > 0;
 }
 
 async function replaceFile(target: string, contents: Buffer): Promise<void> {
@@ -125,16 +162,22 @@ async function replaceFile(target: string, contents: Buffer): Promise<void> {
   }
 }
 
-/** The release a plugin folder holds, or null when it holds none (or an unreadable one). */
-async function readPluginVersion(dir: string): Promise<string | null> {
+/**
+ * The build a plugin folder holds, or null when it holds none or one this server can't read: a
+ * damaged file, or a version.json from before builds named their protocol and hash. Null is
+ * replaced.
+ */
+async function readPluginBuild(dir: string): Promise<FigmaPluginBuild | null> {
+  let parsed: { version?: unknown; protocol?: unknown; build?: unknown };
   try {
-    const { version } = JSON.parse(await readFile(join(dir, VERSION_FILE), "utf8")) as {
-      version?: unknown;
-    };
-    return typeof version === "string" ? version : null;
+    parsed = JSON.parse(await readFile(join(dir, VERSION_FILE), "utf8")) as typeof parsed;
   } catch {
     return null;
   }
+  const { version, protocol, build } = parsed;
+  return typeof version === "string" && typeof protocol === "number" && typeof build === "string"
+    ? { version, protocol, build }
+    : null;
 }
 
 /** Take the folder's lock (a directory, which mkdir creates or fails on atomically); returns its release. */

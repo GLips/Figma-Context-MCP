@@ -3,8 +3,9 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import * as esbuild from "esbuild";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { copyDistributionLicenses, licenseBanner } from "../scripts/distribution-licenses.mjs";
 
@@ -17,6 +18,32 @@ const repoRoot = resolve(pluginRoot, "..");
  */
 export function figmaPluginVersion() {
   return JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version;
+}
+
+/**
+ * The wire protocol the host speaks, read from protocol.ts's source: this script is plain Node and
+ * can't import TypeScript.
+ */
+function figmaPluginProtocolVersion() {
+  const source = readFileSync(join(pluginRoot, "src/protocol.ts"), "utf8");
+  const match = /^export const PROTOCOL_VERSION = (\d+);$/m.exec(source);
+  if (!match) throw new Error("plugin/src/protocol.ts no longer declares PROTOCOL_VERSION as a literal");
+  return Number(match[1]);
+}
+
+/**
+ * A hash of every file in `dir` but version.json, which carries it, paths included, so any change to
+ * what Figma loads changes it.
+ */
+function hashPluginFolder(dir) {
+  const hash = createHash("sha256");
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split("\\").join("/"))
+    .filter((file) => file !== "version.json")
+    .sort();
+  for (const file of files) hash.update(`${file}\0`).update(readFileSync(join(dir, file))).update("\0");
+  return hash.digest("hex").slice(0, 16);
 }
 
 /**
@@ -72,7 +99,9 @@ export async function buildFigmaPluginBundles(outDir) {
 /**
  * The plugin as the npm package ships it and the server installs it (installFigmaPlugin in
  * src/commercial/plugin-bridge/plugin-folder.ts): one flat folder whose manifest names its siblings,
- * and version.json, which says which release the folder holds.
+ * and version.json, which says which build the folder holds: its release, its protocol, and a hash
+ * of its files. The hash is what tells two builds of one release apart (a protocol bump before the
+ * version moves, or a dev build), so the server replaces a folder whenever its code differs.
  */
 export async function buildShippedFigmaPlugin(outDir) {
   await buildFigmaPluginBundles(outDir);
@@ -85,7 +114,11 @@ export async function buildShippedFigmaPlugin(outDir) {
   );
   writeFileSync(
     join(outDir, "version.json"),
-    JSON.stringify({ version: figmaPluginVersion() }) + "\n",
+    JSON.stringify({
+      version: figmaPluginVersion(),
+      protocol: figmaPluginProtocolVersion(),
+      build: hashPluginFolder(outDir),
+    }) + "\n",
   );
 }
 

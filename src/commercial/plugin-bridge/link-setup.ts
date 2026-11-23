@@ -16,6 +16,7 @@ import {
 import { LinkCredentialStore, mintLinkNonce, type LinkCredential } from "./link-credential.js";
 import { PairingAttempts, normalizePairingCode } from "./link-pairing.js";
 import type { RelayConnection } from "./relay-connection.js";
+import { figmaPluginDir, installedFigmaPluginProtocol } from "./plugin-folder.js";
 import { refuseProtocolSkew } from "./version.js";
 
 export type LinkSetupRequest = Extract<
@@ -213,8 +214,14 @@ export class LinkSetup {
     const hello = await this.options
       .send(link, { type: "HELLO", serverProtocol: PROTOCOL_VERSION })
       .catch(() => null);
+    // Only a refusal reads the folder, after this process's own install has settled.
+    const installedProtocol =
+      hello?.protocolVersion === PROTOCOL_VERSION ? null : await installedFigmaPluginProtocol();
     if (!link.isOpen) return;
-    const refusal = refuseProtocolSkew(hello);
+    const refusal = refuseProtocolSkew(hello, {
+      dir: figmaPluginDir(),
+      protocol: installedProtocol,
+    });
     if (refusal) {
       Logger.log(
         `⚠️ Version skew — plugin reported ${JSON.stringify(hello)}; it will not be driven`,
