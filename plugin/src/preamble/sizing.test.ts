@@ -327,6 +327,8 @@ test("a resize Figma ignores outside an instance warns instead of failing", asyn
   node.resize = () => {};
   await edit(built, { height: 48 });
   assert.match(warnings().join("\n"), /flcm\.edit: asked for height 48; Figma made it 60/);
+  await edit(built, { maxHeight: "none" });
+  assert.equal(node.maxHeight, null);
 });
 
 // A built node is sized before its words are recorded; the clamp and the miss still excuse them.

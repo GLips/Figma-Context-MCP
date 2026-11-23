@@ -901,7 +901,8 @@ class Node {
     const key = this.id + "|" + dim;
     if (__measuring.has(key)) return 0.01;
     __measuring.add(key);
-    try { return this._measure(dim); } finally { __measuring.delete(key); }
+    // Bounded here, not only in the width/height getters, so a parent hugging this node sees the clamp.
+    try { return this._bounded(this._measure(dim), dim === "w" ? "Width" : "Height"); } finally { __measuring.delete(key); }
   }
 
   _measure(dim) {
