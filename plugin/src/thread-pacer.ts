@@ -41,7 +41,7 @@ export interface ThreadPacer {
   readonly due: () => Promise<void> | undefined;
   /**
    * A pause now, however long the work has run, lasting at least `atLeastMs`: Figma gets its thread
-   * back again and again until then, as one pause. A pending pause is returned as it is.
+   * back again and again until then, as one pause.
    */
   pauseNow(atLeastMs?: number): Promise<void>;
   stats(): ThreadPaceStats;
@@ -66,6 +66,7 @@ export function createThreadPacer({ isFigmaShowing, yieldThread, interrupt }: Th
   let resumedAt = Date.now();
   let pending: Promise<void> | undefined;
   let lastPauseStartedAt: number | undefined;
+  // What the last plain pause cost: a pause held to a minimum measures the wait, not Figma.
   let lastPauseMs = 0;
   const stats: ThreadPaceStats = { pauses: 0, pausedMs: 0, longestStretchMs: 0 };
   const pause = (atLeastMs = 0): Promise<void> => {
@@ -79,9 +80,9 @@ export function createThreadPacer({ isFigmaShowing, yieldThread, interrupt }: Th
     pending = (interrupt ? interrupt(yielded) : yielded).finally(() => {
       resumedAt = Date.now();
       lastPauseStartedAt = pausedAt;
-      lastPauseMs = resumedAt - pausedAt;
+      if (atLeastMs === 0) lastPauseMs = resumedAt - pausedAt;
       stats.pauses++;
-      stats.pausedMs += lastPauseMs;
+      stats.pausedMs += resumedAt - pausedAt;
       pending = undefined;
     });
     return pending;
@@ -96,7 +97,12 @@ export function createThreadPacer({ isFigmaShowing, yieldThread, interrupt }: Th
   };
   return {
     due,
-    pauseNow: (atLeastMs) => pause(atLeastMs),
+    // A pause already under way may end sooner than asked: the rest of the minimum is a pause after it.
+    pauseNow: (atLeastMs = 0) => {
+      if (!pending || atLeastMs === 0) return pause(atLeastMs);
+      const until = Date.now() + atLeastMs;
+      return pending.then(() => pause(Math.max(0, until - Date.now())));
+    },
     stats: () => ({ ...stats, longestStretchMs: Math.max(stats.longestStretchMs, pending ? 0 : Date.now() - resumedAt) }),
     lastPauseStartedAt: () => lastPauseStartedAt,
   };

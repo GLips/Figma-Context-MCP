@@ -16,6 +16,7 @@ export async function inNextRun<T>(body: () => Promise<T>, host: Partial<FlcmHos
     getSession: (initialize) => initialize(),
     callStarted: () => 0, callSettled: () => {},
     callServer: async () => ({}), runCancellation: () => null, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
+    isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
     onCancelled: () => () => {},
     ...host,
   };
