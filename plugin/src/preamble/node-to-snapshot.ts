@@ -210,8 +210,6 @@ export interface SceneNodeLike {
   /** Only the parent's type is read — to know whether a COMPONENT is a set variant. */
   readonly parent?: { readonly type: string } | null;
   readonly children?: ReadonlyArray<SceneNodeLike>;
-  /** Figma's native listing of every descendant: what a depth-limited read counts below its cut. */
-  readonly findAllWithCriteria?: (criteria: { types: [] }) => ReadonlyArray<unknown>;
   readonly componentPropertyReferences?: { readonly [key: string]: string } | null;
 
   // Layout traits
@@ -398,6 +396,18 @@ export type SceneTokenResolver = (
   id: string,
 ) => Promise<{ name: string; key?: string; nameSuffices?: boolean } | null>;
 
+/** How far a read goes: the levels of children still to read, and how to count what lies past them. */
+export interface SceneReadLimit {
+  levels: number;
+  /**
+   * Every descendant Figma lists under a node, counted below scene access (read.ts) so a cut of
+   * thousands of layers builds no view for each. A fixture has no native listing; its children are walked.
+   */
+  countDescendants?: (node: SceneNodeLike) => number;
+}
+
+const READ_EVERYTHING: SceneReadLimit = { levels: Infinity };
+
 /**
  * Plugin adapter: decode a live-shaped scene node (and its subtree) into the plan-neutral
  * `NodeSnapshot` for `simplify`. All `figma.*` liveness stays with the caller (the read walk) — by
@@ -410,10 +420,10 @@ export async function sceneNodeToSnapshot(
   annotationCategories: ReadonlyMap<string, string> = new Map(),
   unreadable?: UnreadableSink,
   parent?: SceneNodeLike,
-  levels = Infinity,
+  limit = READ_EVERYTHING,
 ): Promise<NodeSnapshot> {
   const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
-  return sceneSubtreeToSnapshot(node, node.name, resolveToken, space, mainComponents, annotationCategories, unreadable, levels);
+  return sceneSubtreeToSnapshot(node, node.name, resolveToken, space, mainComponents, annotationCategories, unreadable, limit);
 }
 
 /**
@@ -507,7 +517,7 @@ async function sceneSubtreeToSnapshot(
   mainComponents?: MainComponentSink,
   annotationCategories: ReadonlyMap<string, string> = new Map(),
   unreadable?: UnreadableSink,
-  levels = Infinity,
+  limit = READ_EVERYTHING,
 ): Promise<NodeSnapshot> {
   // Every property below comes out of `fields`, read once; only the on-demand ones (scene-fields.ts)
   // go back to the node, behind the value that asks for them.
@@ -525,14 +535,15 @@ async function sceneSubtreeToSnapshot(
   // container without one reads differently from an empty one (see `children` below).
   const hasChildList = sceneTypeDeclares(type, "children") && "children" in node;
   const listed = hasChildList ? readableChildren(node) : [];
-  // At the read's depth limit a child list is counted, not read: project reports the counts.
-  const stopHere = levels <= 0 && hasChildList && listed?.length !== 0;
+  // At the read's depth limit a child list is counted, not read: simplify reports the counts.
+  const stopHere = limit.levels <= 0 && hasChildList && listed?.length !== 0;
+  const childLimit = limit.levels === Infinity ? limit : { ...limit, levels: limit.levels - 1 };
   if (!listed && !stopHere) unreadable?.add(node.id);
   const readable: Promise<NodeSnapshot>[] = [];
   for (const child of stopHere ? [] : (listed ?? [])) {
     const childName = readableName(child);
     if (childName === undefined) unreadable?.add(child.id);
-    else readable.push(sceneSubtreeToSnapshot(child, childName, resolveToken, childSpace, mainComponents, annotationCategories, unreadable, levels - 1));
+    else readable.push(sceneSubtreeToSnapshot(child, childName, resolveToken, childSpace, mainComponents, annotationCategories, unreadable, childLimit));
   }
   const children = await Promise.all(readable);
 
@@ -644,7 +655,7 @@ async function sceneSubtreeToSnapshot(
     // as emptied instead of as untouched. The REST adapter's `raw.children?.map(...)` preserves the
     // same distinction; collapsing `[]` to `undefined` here would split the two producers.
     children: hasChildList && !stopHere ? children : undefined,
-    depthCutCounts: stopHere ? countBelow(node, listed) : undefined,
+    depthCutCounts: stopHere ? countBelow(node, listed, limit.countDescendants) : undefined,
   };
   const variables = variableRefsOf(snapshot);
   if (variables.length) await nameVariables(variables, resolveToken);
@@ -655,15 +666,15 @@ async function sceneSubtreeToSnapshot(
  * What lies under a node the read stopped at, counted without reading it: hidden and unreadable
  * layers included, as Figma lists them. A container Figma cannot list counts as unknown.
  */
-function countBelow(node: SceneNodeLike, listed: ReadonlyArray<SceneNodeLike> | undefined): DepthCutCounts {
+function countBelow(
+  node: SceneNodeLike,
+  listed: ReadonlyArray<SceneNodeLike> | undefined,
+  countDescendants: SceneReadLimit["countDescendants"],
+): DepthCutCounts {
   if (!listed) return { children: null, descendants: null };
-  // A committed fixture is plain data with no native listing; its children are already in hand.
-  const descendants = (below: ReadonlyArray<SceneNodeLike>): number =>
-    below.reduce((total, child) => total + 1 + descendants(readableChildren(child) ?? []), 0);
-  return {
-    children: listed.length,
-    descendants: node.findAllWithCriteria ? node.findAllWithCriteria({ types: [] }).length : descendants(listed),
-  };
+  const walked = (below: ReadonlyArray<SceneNodeLike>): number =>
+    below.reduce((total, child) => total + 1 + walked(readableChildren(child) ?? []), 0);
+  return { children: listed.length, descendants: countDescendants ? countDescendants(node) : walked(listed) };
 }
 
 // ---------------------------------------------------------------------------

@@ -100,7 +100,7 @@ export const SCENE_FIELDS_BY_TYPE = {
 /** Every property the snapshot may read off a node, besides `id`, `name`, `type` and `parent`. */
 export type SceneFieldName = Exclude<
   keyof SceneNodeLike,
-  "id" | "name" | "type" | "parent" | "getStyledTextSegments" | "getMainComponentAsync" | "findAllWithCriteria"
+  "id" | "name" | "type" | "parent" | "getStyledTextSegments" | "getMainComponentAsync"
 >;
 
 /**

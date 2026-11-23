@@ -17,6 +17,7 @@ import {
   scenePlacement,
   type MainComponentSink,
   type SceneNodeLike,
+  type SceneReadLimit,
   type SceneTokenResolver,
   type UnreadableSink,
 } from "./node-to-snapshot.js";
@@ -43,6 +44,8 @@ export interface SceneReadOptions {
    * variants), and counts what lies below that; simplify then cuts. Unset, it reads everything.
    */
   depth?: number;
+  /** How to count what lies under a cut node; see `SceneReadLimit.countDescendants`. */
+  countDescendants?: SceneReadLimit["countDescendants"];
   /** Where each phase's time is added, for a caller that reports it (read-phases.ts). */
   timings?: SceneReadTimings;
 }
@@ -53,21 +56,21 @@ export interface SceneReadOptions {
  */
 export async function readSceneDesign(
   roots: readonly SceneReadRoot[],
-  { resolveToken, annotationCategories, unreadable, comments, depth, timings }: SceneReadOptions,
+  { resolveToken, annotationCategories, unreadable, comments, depth, countDescendants, timings }: SceneReadOptions,
 ): Promise<SimplifyResult> {
-  const levels = depth === undefined ? Infinity : depth + 1;
+  const limit: SceneReadLimit = { levels: depth === undefined ? Infinity : depth + 1, countDescendants };
   const mainComponents: MainComponentSink = new Map();
   const snapshots: NodeSnapshot[] = [];
   const placements = new Map<string, PlacementContext>();
   await timeSceneReadPhase("snapshot", timings, async () => {
     for (const { node, parent } of roots) {
-      const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent, levels);
+      const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent, limit);
       snapshots.push(snapshot);
       if (parent) placements.set(snapshot.id, scenePlacement(parent));
     }
   });
   const componentDefinitions = await timeSceneReadPhase("definitions", timings, () =>
-    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken, levels),
+    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken, limit),
   );
   await timeSceneReadPhase("comments", timings, () => {
     if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
@@ -98,7 +101,7 @@ async function offTreeDefinitions(
   mainComponents: MainComponentSink,
   annotationCategories: ReadonlyMap<string, string>,
   resolveToken: SceneTokenResolver,
-  levels: number,
+  limit: SceneReadLimit,
 ): Promise<NodeSnapshot[]> {
   const definitions: NodeSnapshot[] = [];
   const attempted = new Set<string>();
@@ -119,8 +122,8 @@ async function offTreeDefinitions(
           annotationCategories,
           undefined,
           undefined,
-          // A projection cuts a definition at the same depth as the tree, counting from its root.
-          levels,
+          // Simplify cuts a definition at the same depth as the tree, counting from its root.
+          limit,
         ).catch(
           // The component was deleted mid-read, or the library refused to load it. Donor floor.
           () => undefined,

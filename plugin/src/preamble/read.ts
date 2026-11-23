@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { sceneFigma as figma, invalidateSceneAccess } from "./scene-access.js";
+import { sceneFigma as figma, invalidateSceneAccess, nativeSceneNode } from "./scene-access.js";
 
 import { readAnnotationCategoryNames } from "./annotation-categories.js";
 import { decodeAnnotations } from "./annotations.js";
@@ -63,6 +63,7 @@ async function simplifyScene(
     unreadable,
     comments,
     depth,
+    countDescendants: (node) => (nativeSceneNode(node as SceneNode) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: [] }).length,
     timings,
   });
   await timeSceneReadPhase("register", timings, () => {
