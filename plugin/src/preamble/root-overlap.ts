@@ -2,7 +2,6 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { sceneFigma as figma } from "./scene-access.js";
 import { isReadableSceneNode } from "./scene-readability.js";
 // A render root lands on the PAGE, and a page has no layout — nothing moves aside to make room. With
 // no `left`/`top` a root goes to the page origin, so a second render lands exactly on top of the
@@ -59,7 +58,8 @@ export function describeRootOverlap(root: any): string | null {
   const rootArea = rootBox.width * rootBox.height;
 
   const hits: { text: string; share: number }[] = [];
-  for (const sibling of figma.currentPage.children) {
+  // The root's own page: the call may have switched the current page since the root landed.
+  for (const sibling of root.parent.children) {
     if (sibling.id === root.id || !isReadableSceneNode(sibling) || sibling.visible === false) continue;
     const box = boundsOf(sibling);
     if (!box) continue;
