@@ -651,6 +651,7 @@ export interface PageCreated { created: PageSummary; currentPage: PageSummary; n
 export type DesignTokenVariableValue = string | number | boolean | VariableReference;
 export interface DesignTokenVariable {
   reference: VariableReference;
+  /** By name; also what defineDesignTokens creates the variable in. */
   collection: string;
   /** The enabled library it comes from; absent for a local variable or one from a library Figma doesn't name. */
   library?: string;
@@ -659,14 +660,23 @@ export interface DesignTokenVariable {
   values: Record<string, DesignTokenVariableValue>;
   /** Omitted when the variable may be used everywhere (Figma's ALL_SCOPES). */
   scopes?: string[];
+  /** Its name per code platform, as Figma's Dev Mode shows it; omitted when none is set. */
+  codeSyntax?: DesignTokenCodeSyntax;
+  /** Omitted when empty. */
+  description?: string;
   /** Present (true) when the variable comes from a library rather than this file. */
   remote?: true;
 }
+export type DesignTokenCodeSyntax = { WEB?: string; ANDROID?: string; iOS?: string };
+/** A local variable collection and its modes, in Figma's order; the first is its default mode. */
+export interface DesignTokenCollection { name: string; modes: string[] }
 export interface DesignTokenStyle {
   reference: StyleReference;
   type: "PAINT" | "EFFECT" | "TEXT";
   /** Absent for a style with nothing visible in it (an empty or all-hidden paint or effect stack). */
   value?: SimplifiedFill | SimplifiedFill[] | SimplifiedEffects | SimplifiedTextStyle;
+  /** Omitted when empty. */
+  description?: string;
   remote?: true;
 }
 /** One collection of an enabled library, counted rather than listed: loading it imports every variable. */
@@ -680,7 +690,14 @@ export interface DesignTokenUsedCollection { name: string; library?: string; var
 interface DesignTokenUsedStyles { type: DesignTokenStyle["type"]; styles: number }
 export interface DesignTokensUsed { collections: DesignTokenUsedCollection[]; styles: DesignTokenUsedStyles[] }
 /** The default listing: the file's own tokens in full; used library tokens and enabled libraries counted. */
-export interface DesignTokens { variables: DesignTokenVariable[]; styles: DesignTokenStyle[]; used: DesignTokensUsed; libraries: DesignTokenLibrary[] }
+export interface DesignTokens {
+  /** Every local collection, empty ones included. */
+  collections: DesignTokenCollection[];
+  variables: DesignTokenVariable[];
+  styles: DesignTokenStyle[];
+  used: DesignTokensUsed;
+  libraries: DesignTokenLibrary[];
+}
 /** Which enabled-library variables to load: one library, narrowed to a collection or a type if given. */
 export interface DesignTokenLibraryQuery { library: string; collection?: string; type?: DesignTokenVariable["type"] }
 /** Which used library tokens to load: all of them, or one collection's variables, or one variable or style type. */

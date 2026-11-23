@@ -58,6 +58,7 @@ test("local tokens list in the read's spellings, and a listed reference binds wh
     { reference: { style: "Heading/L" }, type: "TEXT", value: { fontFamily: "Inter", fontWeight: 700, fontSize: 32, fontVariantName: "Bold", lineHeight: "40px" } },
   ]);
   assert.deepEqual(tokens.used, { collections: [], styles: [] });
+  assert.deepEqual(tokens.collections, [{ name: "Brand", modes: ["Light", "Dark"] }]);
 
   const [brandToken] = tokens.variables;
   const surface = tokens.styles[0], headingToken = tokens.styles[2];

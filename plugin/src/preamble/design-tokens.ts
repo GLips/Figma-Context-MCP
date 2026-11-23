@@ -34,7 +34,7 @@ import {
 } from "@framelink/core";
 import type { SnapshotTokenRef } from "@framelink/core/snapshot";
 import type {
-  DesignTokenLibrary, DesignTokenLibraryQuery, DesignTokens, DesignTokensUsed, DesignTokenStyle, DesignTokenUsedCollection,
+  DesignTokenCollection, DesignTokenLibrary, DesignTokenLibraryQuery, DesignTokens, DesignTokensUsed, DesignTokenStyle, DesignTokenUsedCollection,
   DesignTokenUsedQuery, DesignTokenVariable, DesignTokenVariableValue, LibraryDesignTokens, UsedDesignTokens,
 } from "./ir.js";
 
@@ -53,6 +53,7 @@ export async function designTokens(from?: unknown): Promise<DesignTokens | UsedD
 }
 
 async function fileTokens(): Promise<DesignTokens> {
+  const collections = (await figma.variables.getLocalVariableCollectionsAsync()).map(describeCollection);
   const localVariables = await figma.variables.getLocalVariablesAsync();
   const localStyles: BaseStyle[] = [
     ...(await figma.getLocalPaintStylesAsync()),
@@ -63,6 +64,7 @@ async function fileTokens(): Promise<DesignTokens> {
   const describe = new VariableDescriber(listable(localVariables), lookups);
   const catalog = await libraryCatalog();
   return {
+    collections,
     variables: await describe.all(),
     styles: await Promise.all(listableStyles(localStyles).map((s) => describeStyle(s, describe, lookups))),
     used: await countUsed(await usedLibraryTokens(), catalog.libraryOf),
@@ -125,6 +127,10 @@ async function usedTokens(query: DesignTokenUsedQuery): Promise<UsedDesignTokens
   }
   const describe = new VariableDescriber(variables, lookups, (await libraryCatalog()).libraryOf);
   return { variables: await describe.all(), styles: await Promise.all(styles.map((s) => describeStyle(s, describe, lookups))) };
+}
+
+export function describeCollection(collection: VariableCollection): DesignTokenCollection {
+  return { name: collection.name, modes: collection.modes.map((mode) => mode.name) };
 }
 
 function listable(variables: readonly Variable[]): ListedVariable[] {
@@ -282,6 +288,9 @@ class VariableDescriber {
       values,
     };
     if (!(v.scopes.length === 1 && v.scopes[0] === "ALL_SCOPES")) entry.scopes = [...v.scopes];
+    const codeSyntax = { ...v.codeSyntax };
+    if (Object.keys(codeSyntax).length) entry.codeSyntax = codeSyntax;
+    if (v.description) entry.description = v.description;
     if (v.remote) entry.remote = true;
     return entry;
   }
@@ -304,6 +313,7 @@ async function describeStyle(style: ListedStyle, variables: VariableDescriber, l
   };
   const value = await styleValue(style, variables);
   if (value !== undefined) entry.value = value;
+  if (style.description) entry.description = style.description;
   if (style.remote) entry.remote = true;
   return entry;
 }

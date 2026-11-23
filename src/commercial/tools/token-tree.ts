@@ -47,7 +47,7 @@ export function withoutTokenMarks<T>(value: T): T {
 function entryKind(value: unknown): TokenEntryKind | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const mark = (value as TokenEntry)[TOKEN_ENTRY_MARK];
-  return mark === "variable" || mark === "style" ? mark : undefined;
+  return mark === "collection" || mark === "variable" || mark === "style" ? mark : undefined;
 }
 
 function holdsTokenEntry(value: unknown): boolean {
@@ -100,7 +100,9 @@ function renderEntries(entries: TokenEntry[], depth: number, out: string[]): voi
     const header = libraryHeader(run[0]);
     if (headed && header !== library) out.push(`${"  ".repeat(depth)}${header}`);
     library = header;
-    if (entryKind(run[0]) === "style") run.forEach((entry) => out.push(tokenLine(entry, at)));
+    const kind = entryKind(run[0]);
+    if (kind === "style") run.forEach((entry) => out.push(tokenLine(entry, at)));
+    else if (kind === "collection") run.forEach((entry) => out.push(collectionLine(entry, at)));
     else renderCollection(run, at, out);
   }
 }
@@ -130,10 +132,21 @@ function collectionKey(entry: TokenEntry): string {
 // whose modes don't match the header (an unreadable collection keys values by mode id) spells them out.
 function renderCollection(entries: TokenEntry[], depth: number, out: string[]): void {
   const modes = [...new Set(entries.flatMap((entry) => Object.keys(valuesOf(entry) ?? {})))];
-  const name = entries[0].collection;
-  const header = typeof name === "string" ? `[COLLECTION] ${quote(name)}` : "[COLLECTION]";
-  out.push(`${"  ".repeat(depth)}${header} modes=${JSON.stringify(modes)}`);
+  out.push(collectionLine({ name: entries[0].collection, modes }, depth));
   for (const entry of entries) out.push(tokenLine(entry, depth + 1, modes));
+}
+
+// A listed collection and the header over its variables are one line, so the two can't drift apart.
+// A collection entry's fields beyond name and modes trail as key=value, like any entry's.
+function collectionLine(entry: TokenEntry, depth: number): string {
+  const { name, modes, ...rest } = entry;
+  const parts = [
+    typeof name === "string" ? `[COLLECTION] ${quote(name)}` : "[COLLECTION]",
+    `modes=${JSON.stringify(modes)}`,
+  ];
+  for (const [key, value] of Object.entries(rest))
+    if (key !== TOKEN_ENTRY_MARK) parts.push(`${renderKey(key)}=${renderInline(value)}`);
+  return "  ".repeat(depth) + parts.join(" ");
 }
 
 function valuesOf(entry: TokenEntry): Record<string, unknown> | undefined {

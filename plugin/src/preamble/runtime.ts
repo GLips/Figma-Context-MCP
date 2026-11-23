@@ -47,19 +47,24 @@ const page = {
   new: publicVerb("flcm.page.new", pages.page.new),
 };
 
+interface TokenListing { collections?: object[]; variables: object[]; styles?: object[] }
+function markTokenListing<T extends TokenListing>(listing: T): T {
+  const mark = (entries: object[] | undefined, kind: TokenEntryKind) => {
+    for (const entry of entries ?? []) registerTokenEntry(entry, kind);
+  };
+  mark(listing.collections, "collection");
+  mark(listing.variables, "variable");
+  mark(listing.styles, "style");
+  return listing;
+}
+
 // Each listed entry is registered by identity, so it leaves the run marked for the server's token
 // renderer wherever the agent returns it: whole, filtered, found, nested or edited in place. A copy the
 // agent built is not registered and stays plain JSON. Identity lasts one run: an entry kept in session
 // and returned by a later call is plain JSON there.
 const designTokens = publicVerb("flcm.designTokens", (async (from?: unknown) => {
   // Every overload's listing has this shape; the cast spares re-deriving it from the overload set.
-  const listing = (await listDesignTokens(from as never)) as { variables: object[]; styles?: object[] };
-  const mark = (entries: object[] | undefined, kind: TokenEntryKind) => {
-    for (const entry of entries ?? []) registerTokenEntry(entry, kind);
-  };
-  mark(listing.variables, "variable");
-  mark(listing.styles, "style");
-  return listing;
+  return markTokenListing((await listDesignTokens(from as never)) as TokenListing);
 }) as typeof listDesignTokens);
 
 export { detach, component, variants, render, image, get, find, findOne, selection, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens };

@@ -10,6 +10,10 @@ import { formatExecuteCodeReply, withoutTokenMarks } from "~/commercial/tools/to
 
 const variable = (entry: Record<string, unknown>) => ({ ...entry, [TOKEN_ENTRY_MARK]: "variable" });
 const style = (entry: Record<string, unknown>) => ({ ...entry, [TOKEN_ENTRY_MARK]: "style" });
+const collection = (entry: Record<string, unknown>) => ({
+  ...entry,
+  [TOKEN_ENTRY_MARK]: "collection",
+});
 
 const brand = variable({
   reference: { variable: "color/brand" },
@@ -25,7 +29,7 @@ const action = variable({
   scopes: ["FRAME_FILL"],
 });
 const label = variable({
-  reference: { variable: { id: "VariableID:1:9", name: "label" } },
+  reference: { variable: { name: "label", collection: "Copy", id: "VariableID:1:9" } },
   collection: "Copy",
   type: "STRING",
   values: { Default: "12" },
@@ -33,9 +37,13 @@ const label = variable({
 });
 
 describe("figma_execute_code reply text", () => {
-  it("renders a token listing as one line per token, grouped by library and collection", () => {
+  it("renders a token listing as one line per collection and token, grouped by library and collection", () => {
     const text = formatExecuteCodeReply({
       result: {
+        collections: [
+          collection({ name: "Brand", modes: ["Light", "Dark"] }),
+          collection({ name: "Empty", modes: ["Mode 1"] }),
+        ],
         variables: [brand, action, label],
         styles: [
           style({ reference: { style: "Heading/L" }, type: "TEXT", value: { fontSize: 32 } }),
@@ -48,6 +56,9 @@ describe("figma_execute_code reply text", () => {
     expect(text).toBe(
       [
         "result:",
+        "  collections:",
+        '    [COLLECTION] "Brand" modes=["Light","Dark"]',
+        '    [COLLECTION] "Empty" modes=["Mode 1"]',
         "  variables:",
         "    [LOCAL]",
         '      [COLLECTION] "Brand" modes=["Light","Dark"]',
@@ -56,7 +67,7 @@ describe("figma_execute_code reply text", () => {
         "    [REMOTE]",
         '      [COLLECTION] "Copy" modes=["Default"]',
         // A string that would read as a number stays quoted.
-        '        [STRING] "label" #VariableID:1:9 "12"',
+        '        [STRING] "label" collection=Copy #VariableID:1:9 "12"',
         "  styles:",
         '    [TEXT] "Heading/L" value={"fontSize":32}',
         '  libraries: [{"name":"Brand Kit","collections":[{"name":"Colors","variables":120}]}]',

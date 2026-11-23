@@ -12,4 +12,4 @@
 // merely looks like an entry. Inside the script the entries stay plain data.
 
 export const TOKEN_ENTRY_MARK = "__flcmToken";
-export type TokenEntryKind = "variable" | "style";
+export type TokenEntryKind = "collection" | "variable" | "style";
