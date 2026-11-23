@@ -35,7 +35,7 @@ beforeEach(() => {
 const hostSlot = (): Record<string, unknown> => {
   const g = globalThis as Record<string, unknown>;
   if (!g.__flcmHost) {
-    g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async () => ({}), runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true };
+    g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async () => ({}), runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)) };
   }
   return g.__flcmHost as Record<string, unknown>;
 };

@@ -128,7 +128,7 @@ test("a long read's reply pauses as it is built, and carries what an unpaused on
   const unpaced = await serializeForWire(projectForEgress(read, "result"), isFigmaNode, "result");
   // A pause every thousandth ask, so even the mock's quick copy pauses; asked again before it ends,
   // the same pause, as the real pacer answers.
-  const pace = createThreadPacer({ isFigmaShowing: () => true });
+  const pace = createThreadPacer({ isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)) });
   let asked = 0;
   let pending: Promise<void> | undefined;
   const due = (): Promise<void> | undefined => {

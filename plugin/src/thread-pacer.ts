@@ -5,7 +5,7 @@
 // Long plugin work hands Figma its thread back now and then, so the canvas keeps repainting and
 // taking input while it runs. Only a task boundary does that: awaiting a resolved or native promise
 // is a microtask and keeps the thread. So the work asks `due()` per item, and once its stretch has gone
-// by since the last pause, everything waits on one setTimeout(0).
+// by since the last pause, everything waits on one `yieldThread` (ui-yield.ts).
 //
 // One pause at a time, shared: work that reads siblings concurrently asks from many branches, and a
 // branch that didn't wait would keep the thread busy on microtasks while the others paused.
@@ -18,8 +18,8 @@
  */
 const SHOWING_WORK_MS = 100;
 /**
- * Hidden, nobody watches Figma repaint, and its timers slow to a tick a second or more
- * (figma-pause.ts): work this many times the last pause, so pausing costs a tenth of the work.
+ * Hidden, nobody watches Figma repaint, and a pause can take longer while Figma catches up: work
+ * this many times the last pause, so pausing costs at most a tenth of the work.
  */
 const HIDDEN_WORK_PER_PAUSE = 10;
 
@@ -49,6 +49,8 @@ export interface ThreadPacer {
 export interface ThreadPacerOptions {
   /** Whether Figma is showing this plugin's window or tab; asked as each stretch ends. */
   isFigmaShowing: () => boolean;
+  /** Resolves once Figma has had its thread: a task boundary, never a microtask. */
+  yieldThread: () => Promise<void>;
   /**
    * Wraps each pause, for work that must stop at a pause (a cancelled run): a rejection rejects
    * every branch waiting on it.
@@ -57,7 +59,7 @@ export interface ThreadPacerOptions {
 }
 
 /** A pacer for one piece of work. */
-export function createThreadPacer({ isFigmaShowing, interrupt }: ThreadPacerOptions): ThreadPacer {
+export function createThreadPacer({ isFigmaShowing, yieldThread, interrupt }: ThreadPacerOptions): ThreadPacer {
   let resumedAt = Date.now();
   let pending: Promise<void> | undefined;
   let lastPauseStartedAt: number | undefined;
@@ -67,8 +69,8 @@ export function createThreadPacer({ isFigmaShowing, interrupt }: ThreadPacerOpti
     if (pending) return pending;
     const pausedAt = Date.now();
     stats.longestStretchMs = Math.max(stats.longestStretchMs, pausedAt - resumedAt);
-    const timer = new Promise<void>((resolve) => setTimeout(resolve, 0));
-    pending = (interrupt ? interrupt(timer) : timer).finally(() => {
+    const yielded = yieldThread();
+    pending = (interrupt ? interrupt(yielded) : yielded).finally(() => {
       resumedAt = Date.now();
       lastPauseStartedAt = pausedAt;
       lastPauseMs = resumedAt - pausedAt;

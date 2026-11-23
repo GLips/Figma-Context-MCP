@@ -17,7 +17,7 @@ function cancellableHost(events: string[] = []) {
     getSession: (initialize) => initialize(),
     callServer: async () => ({}),
     runCancellation: () => null,
-    isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true,
+    isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
     callStarted: (operation) => (events.push(`start:${operation}`), ++next),
     callSettled: (token) => void events.push(`settled:${token}`),
     onCancelled: (listener) => {

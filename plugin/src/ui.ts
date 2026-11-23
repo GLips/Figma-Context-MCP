@@ -113,6 +113,10 @@ window.onmessage = (event: MessageEvent<{ pluginMessage?: HostOutbound }>) => {
     render(outbound.render);
     return;
   }
+  if (outbound.to === "yield") {
+    toSandbox({ type: "UI_YIELD_ECHO", id: outbound.id });
+    return;
+  }
   // Only on the socket generation the frame belongs to: a reply for a closed socket is dropped, never
   // sent on whatever replaced it.
   const ws = routes.get(outbound.connKey);

@@ -73,6 +73,7 @@ export function createRunExecutor({
   sessions,
   activity,
   isFigmaShowing,
+  yieldThread,
 }: {
   /** Named on a CANCEL's answer: a run Figma paused is stuck, not slow. */
   figmaPause: FigmaPauseWatch;
@@ -84,6 +85,8 @@ export function createRunExecutor({
   activity: ActivityFeed;
   /** Whether Figma is showing the plugin's window or tab, as its panel last reported. */
   isFigmaShowing: () => boolean;
+  /** Hands Figma its thread for one pause of a long read or reply (ui-yield.ts). */
+  yieldThread: () => Promise<void>;
 }) {
   const serverCalls = createServerCallTable(isConnected);
   // Every run's row, and what its status and cancellation are read from (run-registry.ts).
@@ -285,6 +288,7 @@ export function createRunExecutor({
           onCancelled: (listener) => runs.onCancelled(to, listener),
           isRunFinished: () => settled,
           isFigmaShowing,
+          yieldThread,
           scratchNodeCreated: noteScratchNodeCreated,
           scratchNodeRemoved: noteScratchNodeRemoved,
         };
@@ -348,7 +352,7 @@ export function createRunExecutor({
       // pacer from the result's copy to the session's measure. A cancel no longer stops anything here:
       // the run's code is done, and its reply goes out. Agent code left running past its return can
       // change the returned value at a pause; the copy then mixes states, as a logged value does.
-      const replyPace = createThreadPacer({ isFigmaShowing });
+      const replyPace = createThreadPacer({ isFigmaShowing, yieldThread });
       if (returned && runtime) {
         try {
           // A live node anywhere in the result is refused here, with its path (serialize.ts).

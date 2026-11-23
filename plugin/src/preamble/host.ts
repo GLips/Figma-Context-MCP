@@ -77,6 +77,8 @@ export interface FlcmHost {
   scratchNodeRemoved(id: string): void;
   /** Whether Figma is showing this plugin's window or tab: a long read paces itself by it (thread-pacer.ts). */
   isFigmaShowing(): boolean;
+  /** One pause of a long read: resolves once Figma has had its thread (ui-yield.ts). */
+  yieldThread(): Promise<void>;
 }
 
 // run-executor.ts passes the host as the PARAMETER of the eval'd async wrapper the preamble runs inside, so

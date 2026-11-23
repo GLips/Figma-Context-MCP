@@ -135,6 +135,7 @@ async function runRead<T>(verb: string, read: (run: ReadRun, closeWindow: () => 
     // A read stops at its next pause once its run is cancelled: a pause is when the CANCEL can arrive.
     pace: createThreadPacer({
       isFigmaShowing: () => currentHost()?.isFigmaShowing() ?? true,
+      yieldThread: () => currentHost()?.yieldThread() ?? new Promise((resolve) => setTimeout(resolve, 0)),
       interrupt: (pause) => untilCancelled(`flcm.${verb}`, pause),
     }),
     unreadable: new Set(),

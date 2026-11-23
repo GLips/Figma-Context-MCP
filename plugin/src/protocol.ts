@@ -105,7 +105,8 @@ export const PROTOCOL_VERSION = 28;
  *     metering ignores.
  * v28: a long reply hands Figma its thread back as it is built. The preamble's factory exports
  *     projectResultForEgress, an async, pausing projectForEgress for the result channel, and
- *     FlcmHost.isFigmaShowing tells a long read whether Figma is showing, which sets how it paces.
+ *     FlcmHost.isFigmaShowing tells a long read whether Figma is showing, which sets how it paces,
+ *     and FlcmHost.yieldThread is its pause, a round trip through the relay iframe.
  */
 
 // ---- Transport ----

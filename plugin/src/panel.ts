@@ -127,6 +127,8 @@ export type PanelControl =
   | { type: "UI_HEIGHT"; height: number }
   // The iframe's document.visibilityState: whether this plugin's tab or window is showing.
   | { type: "UI_VISIBILITY"; visible: boolean }
+  // A long read's pause coming back (ui-yield.ts).
+  | { type: "UI_YIELD_ECHO"; id: number }
   // Only for a socket that actually opened, never for the empty block ports the relay also dials.
   | { type: "WS_CONNECTED"; connKey: ConnKey }
   | { type: "WS_CLOSED"; connKey: ConnKey }
@@ -150,4 +152,6 @@ export type HostInbound =
 /** Host → relay. */
 export type HostOutbound =
   | { to: "server"; connKey: ConnKey; frame: PluginFrame }
-  | { to: "panel"; render: PanelRender };
+  | { to: "panel"; render: PanelRender }
+  // Echoed at once as UI_YIELD_ECHO: a long read's pause (ui-yield.ts).
+  | { to: "yield"; id: number };
