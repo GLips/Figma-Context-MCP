@@ -44,7 +44,7 @@ import type {
 } from "./ir.js";
 // The read verbs return the canonical read shape the shared simplify core emits. Relative (not ~/) so the
 // root toolchain, which imports this module for docs generation, resolves it without the plugin's paths.
-import type { CssEffectsInput, SimplifiedNode } from "@framelink/core";
+import type { CssEffectsInput, PrototypeFlow, SimplifiedNode } from "@framelink/core";
 import { CSS_FONT_WEIGHT_NAMES } from "@framelink/core";
 
 // ---- Author leaf-input types the schema references but can't structurally model in zod (they're loose
@@ -815,6 +815,9 @@ export interface Flcm {
   findOne(query?: FindQuery, predicate?: ReadPredicate): Promise<SlimHandle>;
   // The user's current selection, as slim handles (same shape as find) — the on-ramp for "edit the selected …".
   selection(): Promise<SlimHandle[]>;
+  // The prototype of a page or section (the current page when omitted): each screen's links in web
+  // words, its starting points, dead ends, unreachable screens and broken links. Computed data.
+  flow(target?: Target): Promise<PrototypeFlow>;
   // The variables and styles a write can bind: the file's own in full, plus counts of the library tokens
   // it uses and of its enabled libraries. Each entry's `reference` is what a read emits for a prop bound to it.
   designTokens(): Promise<DesignTokens>;
@@ -875,6 +878,7 @@ export const VERBS: VerbDoc[] = [
   {"category": "read", "signature": "await flcm.find(query?, predicate?)", "builds": "slim handles[]", "args": "Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it."},
   {"category": "read", "signature": "await flcm.findOne(query?, predicate?)", "builds": "one slim handle", "args": "Like find; throws unless exactly one matches."},
   {"category": "read", "signature": "await flcm.selection()", "builds": "slim handles[]", "args": "The current selection."},
+  {"category": "read", "signature": "await flcm.flow(target?)", "quickStart": "await flcm.flow(page?)", "builds": "{ scope, starts, screens, components?, elsewhere?, deadEnds, unreachable?, broken, note? }", "args": "The prototype of a page or section, the current page when omitted. Each screen lists its links, such as { from, on: \"click\", go: id, transition: \"push from-right\" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken links name a deleted node. See Prototype flow."},
   {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height, lines?, oneLineWidth? }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line."},
   {"category": "tokens", "signature": "await flcm.designTokens(from?)", "builds": "{ variables, styles, used, libraries }, { variables, styles } or { variables }", "args": "With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles."},
   {"category": "tokens", "signature": "await flcm.defineDesignTokens(definition)", "builds": "{ collections, variables, styles, removed }", "args": "Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles."},

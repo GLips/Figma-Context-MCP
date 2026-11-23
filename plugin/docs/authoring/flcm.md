@@ -51,7 +51,7 @@ Assigning into session copies plain objects and arrays, so mutate the stored val
 
 ### Fidelity and scope
 
-flcm refuses what it can't write as authored rather than guess. A value outside the CSS subset, a layout word the node can't realize, and a concept with no create path, such as prototype interactions, all throw an error naming the value and the fix, never a guess or a silent no-op. Errors name the verb and the path to the node, such as `spec.children[3].children[1]`.
+flcm refuses what it can't write as authored rather than guess. A value outside the CSS subset, a layout word the node can't realize, and a concept with no create path, such as prototype links (read them with `flcm.flow`; write them with raw `setReactionsAsync`), all throw an error naming the value and the fix, never a guess or a silent no-op. Errors name the verb and the path to the node, such as `spec.children[3].children[1]`.
 
 Some departures render without an error. A font family Figma doesn't have falls back, and a weight or italic the family lacks snaps to its nearest style; each comes back in the returned handle's `warnings`, as does a size the layout resolved differently from what you wrote. A character the font can't draw renders as nothing, with no warning at all (see unrenderable glyphs under the TEXT props). So a run without errors means the script was valid, not that the canvas looks right: check it with a screenshot (see "Check what you built" in the recipes).
 
@@ -180,7 +180,7 @@ To orient in a large or unfamiliar file, list the pages (`flcm.page.current()` r
 
 `readOnlySource` records what the producer decoded before converting to CSS: exact measurements, disabled paints and effects, paint stacks, resolved text runs, the literal values behind token references, constraints, blend modes, clipping and component metadata. The ordinary fields stay the authoring vocabulary; writing `readOnlySource` changes nothing, and `clone` is how to keep live state a spec can't express.
 
-Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. Prototype interactions, vector networks, video paints, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Being able to read a node type doesn't mean a verb can create it.
+Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. Vector networks, video paints, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Prototype links are read with `flcm.flow` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
 
 ### Warnings
 
@@ -189,6 +189,27 @@ A warning is `{ id, message, prop?, authored?, realized? }`: a divergence names 
 Warnings on nodes you neither returned nor logged appear as `[warn]` lines in the reply's summary; logging a node prints its warnings with it and drops them from the summary, and a later warning appears even for a node already logged. Writes that land after your code returns are reported only in the summary.
 
 Warnings about how the canvas stands (overflow, a text cut off or spilling out of its box, a new root landing on top of other work) describe the canvas as the call leaves it: one a later write in the same call fixes is not reported. Each sits on the node it describes: the container, the text, or the root. Everything else is a warning about one write. Warnings describe this run, not the document.
+
+### Prototype flow
+
+`await flcm.flow(target?)` reads the prototype of a page or a section, the current page when omitted, as a graph. Screenshots can't show a link and `get` carries none, so read it back after wiring links:
+
+```js
+{ scope: { id, name, type },
+  starts: [{ name: "Main flow", screen: "1:2" }],
+  screens: [
+    { id: "1:2", name: "Onboarding 1", links: [{ from: { id: "I1:9;5:3", name: "Continue" }, on: "click", go: "1:3", transition: "push from-right" }] },
+    { id: "1:7", name: "Loading", links: [{ after: 1800, go: "1:8" }] },
+    { id: "1:9", name: "History", inherits: ["4:40"] } ],
+  components: [{ id: "4:40", name: "Tab Bar", links: [{ from: { id: "4:44", name: "Tab/Home" }, on: "click", go: "1:5" }] }],
+  deadEnds: ["1:12"], unreachable: ["1:14"], broken: [{ screen: "1:6", from: { id: "1:20", name: "Back" }, go: "9:99" }] }
+```
+
+Screens are the frames directly on the page or in a section, plus anything there a link or start names. Each link sits under the screen holding its source; `from` names the source and is absent when it is the screen itself. A link a component carries is listed once under `components`, and each screen holding an unchanged instance names it in `inherits`; an instance that changes a link lists it on its screen.
+
+The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`, `mouseleave`, `mousedown`, `mouseup` (with `delay` in ms), `keydown` (with `keys` as KeyboardEvent.key names), `ended` or `timeupdate` (with `at` in ms); a timer is `after: ms`. `go` navigates (`replace: true` for a swap), `open` shows an overlay, `back`, `close`, `url` (`target: "_blank"` for a new tab), `scrollTo`, and `variant: { Axis: "Value" }` changes the component's variant. Variable, conditional and media actions keep Figma's type in `action`. A reaction with several actions lists them in `actions`. `transition` is one shorthand: kind, the edge the incoming screen comes from (`from-bottom` for a sheet) or the outgoing one leaves by (`to-left`), then duration and easing when they differ from Figma's defaults. An instant link has none.
+
+`deadEnds` are screens with no way out (no go, open, back, close or url). `unreachable` are screens no start reaches through go and open links; with no start in scope it is absent and a `note` says so. `broken` links name a node that no longer exists. A link to a screen outside the scope keeps its `go`, and `elsewhere` names that screen. Writing links has no flcm word yet: use raw `node.setReactionsAsync`.
 
 ## The verbs
 
@@ -213,6 +234,7 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 | `await flcm.find(query?, predicate?)` | slim handles[] | Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it. |
 | `await flcm.findOne(query?, predicate?)` | one slim handle | Like find; throws unless exactly one matches. |
 | `await flcm.selection()` | slim handles[] | The current selection. |
+| `await flcm.flow(target?)` | { scope, starts, screens, components?, elsewhere?, deadEnds, unreachable?, broken, note? } | The prototype of a page or section, the current page when omitted. Each screen lists its links, such as { from, on: "click", go: id, transition: "push from-right" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken links name a deleted node. See Prototype flow. |
 | `await flcm.measure(target)` | { x, y, width, height, lines?, oneLineWidth? } | Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line. |
 | `await flcm.designTokens(from?)` | { variables, styles, used, libraries }, { variables, styles } or { variables } | With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles. |
 | `await flcm.defineDesignTokens(definition)` | { collections, variables, styles, removed } | Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles. |

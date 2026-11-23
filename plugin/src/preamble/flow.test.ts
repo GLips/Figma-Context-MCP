@@ -1,0 +1,163 @@
+/*!
+ * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
+ * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
+ */
+// flcm.flow — what's worth pinning is what an agent checks its wiring against: a component's links
+// listed once with an override kept apart, the dead-end and reachability verdicts, the plugin's
+// seconds read as ms with defaults left out, broken links, and how a section scopes the graph.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createFigmaMock } from "../../harness/figma-mock.mjs";
+import * as flcm from "./runtime.js";
+import { installIdleFlcmHost } from "./test-support/paste-back.js";
+
+function setup() {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  return figma;
+}
+
+function screen(figma: any, name: string, parent = figma.currentPage) {
+  const frame = figma.createFrame();
+  frame.name = name;
+  parent.appendChild(frame);
+  return frame;
+}
+
+function child(figma: any, parent: any, name: string) {
+  const frame = figma.createFrame();
+  frame.name = name;
+  parent.appendChild(frame);
+  return frame;
+}
+
+// The plugin API's own shapes: durations and timers in seconds.
+const EASE_OUT = { type: "EASE_OUT" };
+const click = (destinationId: string, transition: object | null = null) => ({
+  trigger: { type: "ON_CLICK" },
+  actions: [{ type: "NODE", destinationId, navigation: "NAVIGATE", transition }],
+});
+
+test("a component's links list once, every screen holding it inherits them, and an instance's override stays on its screen", async () => {
+  const figma = setup();
+  const home = screen(figma, "Home");
+  const settings = screen(figma, "Settings");
+  const history = screen(figma, "History");
+  const firstRun = screen(figma, "Home / First run");
+
+  const tabBar = figma.createComponent();
+  tabBar.name = "Tab Bar";
+  figma.currentPage.appendChild(tabBar);
+  const tabHome = child(figma, tabBar, "Tab/Home");
+  await tabHome.setReactionsAsync([click(home.id)]);
+
+  for (const holder of [home, settings, history, firstRun]) holder.appendChild(tabBar.createInstance());
+  const overridden = firstRun.children[0].children[0];
+  await overridden.setReactionsAsync([click(settings.id)]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: firstRun.id, name: "App" }];
+
+  const result = await flcm.flow();
+
+  assert.deepEqual(result.components, [{ id: tabBar.id, name: "Tab Bar", links: [{ from: { id: tabHome.id, name: "Tab/Home" }, on: "click", go: home.id }] }]);
+  assert.deepEqual(result.screens, [
+    { id: home.id, name: "Home", inherits: [tabBar.id] },
+    { id: settings.id, name: "Settings", inherits: [tabBar.id] },
+    { id: history.id, name: "History", inherits: [tabBar.id] },
+    { id: firstRun.id, name: "Home / First run", links: [{ from: { id: overridden.id, name: "Tab/Home" }, on: "click", go: settings.id }] },
+  ]);
+  // The inherited tab counts as a way out on every screen holding it; the tab bar component is no screen.
+  assert.deepEqual(result.deadEnds, []);
+  // Only Settings links back to Home here, and nothing links to History.
+  assert.deepEqual(result.unreachable, [history.id]);
+});
+
+test("dead ends and unreachable screens are named together, with links on the screen itself carrying no from", async () => {
+  const figma = setup();
+  const start = screen(figma, "Start");
+  const loading = screen(figma, "Loading");
+  const result = screen(figma, "Result");
+  const orphan = screen(figma, "Orphan");
+  await child(figma, start, "Continue").setReactionsAsync([click(loading.id)]);
+  await loading.setReactionsAsync([{ trigger: { type: "AFTER_TIMEOUT", timeout: 1.8 }, actions: [{ type: "NODE", destinationId: result.id, navigation: "NAVIGATE", transition: null }] }]);
+  await orphan.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: start.id, name: "Main" }];
+
+  const flow = await flcm.flow(figma.currentPage.id);
+
+  assert.deepEqual(flow.starts, [{ name: "Main", screen: start.id }]);
+  assert.deepEqual(flow.screens[1], { id: loading.id, name: "Loading", links: [{ after: 1800, go: result.id }] });
+  assert.deepEqual(flow.deadEnds, [result.id]);
+  assert.deepEqual(flow.unreachable, [orphan.id]);
+});
+
+test("transitions read in ms as one shorthand, leaving out what a new transition has by default", async () => {
+  const figma = setup();
+  const a = screen(figma, "A");
+  const b = screen(figma, "B");
+  const directional = (type: string, direction: string, duration: number, easing: object) => ({ type, direction, matchLayers: false, duration, easing });
+  await child(figma, a, "Dissolve").setReactionsAsync([click(b.id, { type: "DISSOLVE", duration: 0.30000001192092896, easing: EASE_OUT })]);
+  await child(figma, a, "Push").setReactionsAsync([click(b.id, directional("PUSH", "LEFT", 0.3, EASE_OUT))]);
+  await child(figma, a, "Sheet").setReactionsAsync([{
+    trigger: { type: "ON_CLICK" },
+    actions: [{ type: "NODE", destinationId: b.id, navigation: "OVERLAY", transition: directional("MOVE_IN", "TOP", 0.25, { type: "EASE_IN_AND_OUT" }) }],
+  }]);
+  await child(figma, a, "Smart").setReactionsAsync([{
+    trigger: { type: "MOUSE_ENTER", delay: 0.1, deprecatedVersion: false },
+    actions: [{ type: "NODE", destinationId: b.id, navigation: "SWAP", transition: { type: "SMART_ANIMATE", duration: 0.5, easing: { type: "GENTLE" } } }],
+  }]);
+
+  const links = (await flcm.flow()).screens[0].links!.map(({ from: _from, ...link }) => link);
+
+  assert.deepEqual(links, [
+    { on: "click", go: b.id, transition: "dissolve" },
+    { on: "click", go: b.id, transition: "push from-right" },
+    { on: "click", open: b.id, transition: "move-in from-bottom 250ms ease-in-out" },
+    { on: "mouseenter", delay: 100, go: b.id, replace: true, transition: "smart-animate 500ms gentle" },
+  ]);
+});
+
+test("a link to a deleted node is broken, and is no way out", async () => {
+  const figma = setup();
+  const a = screen(figma, "A");
+  const back = child(figma, a, "Back");
+  await back.setReactionsAsync([click("9:99")]);
+
+  const flow = await flcm.flow();
+
+  assert.deepEqual(flow.broken, [{ screen: a.id, from: { id: back.id, name: "Back" }, on: "click", go: "9:99" }]);
+  assert.deepEqual(flow.screens, [{ id: a.id, name: "A" }]);
+  assert.deepEqual(flow.deadEnds, [a.id]);
+  // No start on the page: reachability isn't judged, and the result says why.
+  assert.equal(flow.unreachable, undefined);
+  assert.match(flow.note!, /No flow starts here/);
+});
+
+test("a section scopes screens and starts, names a screen outside it, and anything else is refused with the fix", async () => {
+  const figma = setup();
+  const signup = figma.createSection();
+  signup.name = "Signup";
+  const app = figma.createSection();
+  app.name = "App";
+  figma.currentPage.appendChild(signup);
+  figma.currentPage.appendChild(app);
+  const welcome = screen(figma, "Welcome", signup);
+  const home = screen(figma, "Home", app);
+  await child(figma, welcome, "Done").setReactionsAsync([click(home.id)]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: home.id, name: "App" }];
+
+  const flow = await flcm.flow(signup.id);
+
+  assert.deepEqual(flow.scope, { id: signup.id, name: "Signup", type: "SECTION" });
+  assert.deepEqual(flow.screens.map((s) => s.id), [welcome.id]);
+  assert.deepEqual(flow.elsewhere, [{ id: home.id, name: "Home" }]);
+  assert.deepEqual(flow.starts, []);
+
+  await assert.rejects(flcm.flow(welcome.id), /not a FRAME .*Pass its section or page/);
+});
+
+test("a spec carrying prototype links is refused, pointing at flcm.flow to read them", async () => {
+  setup();
+  await assert.rejects(flcm.render({ type: "FRAME", interactions: [{ on: "click", go: "1:2" }] } as never), /flcm\.flow/);
+  const frame = await flcm.render({ type: "FRAME" });
+  await assert.rejects(flcm.edit(frame.id!, { reactions: [] } as never), /flcm\.flow/);
+});

@@ -1437,6 +1437,7 @@ function cloneSubtree(src) {
   n._fontName = JSON.parse(JSON.stringify(src._fontName));
   n._rangeFonts = JSON.parse(JSON.stringify(src._rangeFonts || []));
   n._plugin = { ...src._plugin };
+  n._reactions = JSON.parse(JSON.stringify(src._reactions));
   // A duplicate carries the source's notes, pinned properties and all — live clone() does, which is
   // how a pending task ends up on the copy too. Deep-copied so the two nodes' notes don't alias.
   if (src.annotations) n.annotations = JSON.parse(JSON.stringify(src.annotations));
@@ -1469,6 +1470,9 @@ function cloneInto(mainNode, instId, isRoot) {
   copyTokenState(mainNode, n);
   n.fontName = JSON.parse(JSON.stringify(mainNode._fontName));
   n._rangeFonts = JSON.parse(JSON.stringify(mainNode._rangeFonts || []));
+  // An instance sublayer reads its definition's prototype links until overridden, as live does. Copied
+  // at instancing: links set on the main afterwards don't reach existing instances here.
+  n._reactions = JSON.parse(JSON.stringify(mainNode._reactions));
   // A nested INSTANCE stays an instance inside the clone: it keeps its own main component and its
   // own property values, which is what makes swapComponent/setProperties on it legal in Figma.
   if (mainNode.type === "INSTANCE") {
@@ -1680,6 +1684,9 @@ export function createFigmaMock() {
   // The user's current selection — what flcm.selection() reads. A plain array a scenario sets directly
   // (figma.currentPage.selection = [node, …]); empty by default, like a fresh page.
   page.selection = [];
+  // Prototype starting points live on the page; prototypeStartNode is their deprecated single form.
+  page.flowStartingPoints = [];
+  page.prototypeStartNode = null;
   // Under `documentAccess: dynamic-page` a PageNode must be loadAsync'd before exportAsync reads it.
   // The current page is always loaded in live Figma, so this resolves immediately — it exists so a
   // caller that correctly awaits it isn't punished by the mock for doing the right thing.
@@ -1731,6 +1738,8 @@ export function createFigmaMock() {
       const created = new Node("PAGE");
       created.name = "Page " + (this.root.children.length + 1);
       created.selection = [];
+      created.flowStartingPoints = [];
+      created.prototypeStartNode = null;
       created.loadAsync = async () => {};
       created.on = created.off = () => {};
       created.parent = this.root;
@@ -1739,6 +1748,7 @@ export function createFigmaMock() {
     },
     async setCurrentPageAsync(target) { this.currentPage = target; },
     createFrame() { return new Node("FRAME"); },
+    createSection() { return new Node("SECTION"); },
     // Live createText seeds a default black fill — buildText's present-empty fills clear ("none")
     // only means something against it.
     createText() {

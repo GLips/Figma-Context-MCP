@@ -51,6 +51,7 @@ import {
   RAW_FIGMA,
   PAGES,
   READS,
+  PROTOTYPE_FLOW,
   annotationsReference,
   CSS_SUBSET,
   FIDELITY_AND_SCOPE,
@@ -343,8 +344,8 @@ const SECTION_CONTENT: Record<FlcmReferenceSection, SectionContent> = {
   reads: {
     title: "Reads and returned data",
     blurb:
-      "what reads and returns hand back: get/find shape, using a read as a spec, elided, session.last, readOnlySource, warnings",
-    body: () => READS,
+      "what reads and returns hand back: get/find shape, using a read as a spec, elided, session.last, readOnlySource, warnings, and the prototype flow",
+    body: () => `${READS}\n\n### Prototype flow\n\n${PROTOTYPE_FLOW}`,
   },
   verbs: {
     title: "The verbs",
