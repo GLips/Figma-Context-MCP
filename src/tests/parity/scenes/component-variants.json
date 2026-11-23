@@ -446,6 +446,7 @@
               "x": 0,
               "y": 0,
               "clipsContent": true,
+              "cornerRadius": 6,
               "fills": [
                 {
                   "type": "SOLID",
@@ -596,6 +597,7 @@
               "x": 0,
               "y": 0,
               "clipsContent": true,
+              "cornerRadius": 6,
               "fills": [
                 {
                   "type": "SOLID",

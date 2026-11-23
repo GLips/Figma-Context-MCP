@@ -68,7 +68,7 @@
           },
           "overrides": {
             "11:9": {
-              "fill": "fill_93e41386",
+              "name": "Icon",
               "componentId": "11:5"
             },
             "11:10": {
@@ -227,6 +227,7 @@
           "width": 120,
           "height": 40,
           "fill": "fill_1288b06a",
+          "borderRadius": "6px",
           "componentId": "11:3",
           "componentPropertyReferences": {
             "componentId": "Icon"

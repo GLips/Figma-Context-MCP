@@ -112,7 +112,7 @@ export async function simplify(
     context,
   );
   const components = componentCatalog(nodes, notes, context.definitions);
-  describeInstanceChanges(nodes, components);
+  describeInstanceChanges(nodes, components, context.definitions);
   const result = { nodes, styles: {}, templates: {}, components };
   rememberRead(result, context);
   for (const node of context.snapshots.keys()) {
