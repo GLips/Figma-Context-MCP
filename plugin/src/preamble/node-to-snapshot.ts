@@ -556,7 +556,7 @@ async function sceneSubtreeToSnapshot(
   // A page's own mode is left out on purpose (variable-modes.ts); a mode on a frame awaits its names.
   const modes = type !== "PAGE" && fields.explicitVariableModes && Object.keys(fields.explicitVariableModes).length
     ? await decodeVariableModes(fields.explicitVariableModes, resolveToken) : undefined;
-  const snapshot: NodeSnapshot = {
+  const snapshot: NodeSnapshot = withoutAbsentFields({
     annotations: decodeAnnotations(fields.annotations, annotationCategories),
     variableModes: modes,
     id: node.id,
@@ -663,10 +663,21 @@ async function sceneSubtreeToSnapshot(
     // same distinction; collapsing `[]` to `undefined` here would split the two producers.
     children: hasChildList && !stopHere ? children : undefined,
     depthCutCounts: stopHere ? countBelow(node, listed, limit.countDescendants) : undefined,
-  };
+  });
   const variables = variableRefsOf(snapshot);
   if (variables.length) await nameVariables(variables, resolveToken);
   return snapshot;
+}
+
+/**
+ * The snapshot without the fields its node lacks. An `undefined` key is invisible to JSON but not
+ * to the sandbox: the read's egress capture walks it and a session store counts it, and across a
+ * 40,000-node page the literal above leaves about thirty on every node.
+ */
+function withoutAbsentFields<T extends object>(fields: T): T {
+  const present: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) present[key] = value;
+  return present as T;
 }
 
 /**
