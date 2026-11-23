@@ -10,7 +10,7 @@
  * Its document lookups arrive as arguments, so this module never touches the `figma` global: the
  * read verbs pass live lookups, and the REST↔plugin parity harness passes a fixture's.
  */
-import { offTreeComponentIds, simplify, type SimplifyResult } from "@framelink/core";
+import { offTreeComponentIds, simplify, type PlacementContext, type SimplifyResult } from "@framelink/core";
 import type { NodeSnapshot } from "@framelink/core/snapshot";
 import {
   sceneNodeToSnapshot,
@@ -24,9 +24,13 @@ import {
 /** Unresolved comment threads per node id — the `comments: n` on read results. */
 export type CommentCounts = ReadonlyMap<string, number>;
 
-export interface SceneReadOptions {
-  /** The roots' live parent, for a read that keeps the sizing and position they have as its children. */
+/** One root of a read, with its live parent when it should keep the sizing and position it has there. */
+export interface SceneReadRoot {
+  node: SceneNodeLike;
   parent?: SceneNodeLike;
+}
+
+export interface SceneReadOptions {
   resolveToken: SceneTokenResolver;
   annotationCategories: ReadonlyMap<string, string>;
   /** Collects the ids the walk had to omit; the caller reports them. */
@@ -34,17 +38,21 @@ export interface SceneReadOptions {
   comments?: CommentCounts;
 }
 
-/** Every root read together, as siblings: one component catalog, one compression pass. */
+/**
+ * Every root read together: one component catalog, one pass over off-tree definitions. Each root
+ * reads under its own parent, so roots from different places in the document share a read.
+ */
 export async function readSceneDesign(
-  roots: readonly SceneNodeLike[],
-  { parent, resolveToken, annotationCategories, unreadable, comments }: SceneReadOptions,
+  roots: readonly SceneReadRoot[],
+  { resolveToken, annotationCategories, unreadable, comments }: SceneReadOptions,
 ): Promise<SimplifyResult> {
   const mainComponents: MainComponentSink = new Map();
   const snapshots: NodeSnapshot[] = [];
-  for (const root of roots) {
-    snapshots.push(
-      await sceneNodeToSnapshot(root, resolveToken, mainComponents, annotationCategories, unreadable, parent),
-    );
+  const placements = new Map<string, PlacementContext>();
+  for (const { node, parent } of roots) {
+    const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent);
+    snapshots.push(snapshot);
+    if (parent) placements.set(snapshot.id, scenePlacement(parent));
   }
   const componentDefinitions = await offTreeDefinitions(
     snapshots,
@@ -55,7 +63,7 @@ export async function readSceneDesign(
   if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
   return simplify(snapshots, {
     componentDefinitions,
-    placement: parent && scenePlacement(parent),
+    placements,
   });
 }
 

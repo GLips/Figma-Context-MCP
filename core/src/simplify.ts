@@ -38,7 +38,8 @@ export interface SimplifyOptions {
   nodeCounter?: NodeCounter;
   /** Definitions for components the snapshots instantiate but don't contain (`offTreeComponentIds`). */
   componentDefinitions?: NodeSnapshot[];
-  placement?: PlacementContext;
+  /** Each targeted root's placement, keyed by the root's id; a root without one reads with no parent. */
+  placements?: ReadonlyMap<string, PlacementContext>;
 }
 
 /**
@@ -90,7 +91,7 @@ export async function simplify(
 ): Promise<SimplifyResult> {
   const notes = createComponentNotes();
   const context: ReadContext = { notes, snapshots: new Map(), definitions: [] };
-  const nodes = await walkNodes(snapshots, options, notes, context, options.placement);
+  const nodes = await walkNodes(snapshots, options, notes, context, options.placements);
   context.definitions = await walkNodes(
     options.componentDefinitions ?? [],
     options,
@@ -155,7 +156,7 @@ async function walkNodes(
   options: SimplifyOptions,
   notes: ComponentNotes,
   read: ReadContext,
-  placement?: PlacementContext,
+  placements?: ReadonlyMap<string, PlacementContext>,
 ): Promise<SimplifiedNode[]> {
   const context: SimplifyContext = {
     components: notes,
@@ -164,8 +165,9 @@ async function walkNodes(
   };
 
   const processedNodes: SimplifiedNode[] = [];
-  const canvasLevelParent = !!placement && CANVAS_LEVEL_PARENT_TYPES.has(placement.parent.type);
   for (const node of nodes) {
+    const placement = placements?.get(node.id);
+    const canvasLevelParent = !!placement && CANVAS_LEVEL_PARENT_TYPES.has(placement.parent.type);
     const parent = placement && !canvasLevelParent ? rootParent(node, placement) : undefined;
     processedNodes.push(
       await extractNode(

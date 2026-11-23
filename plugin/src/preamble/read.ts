@@ -73,8 +73,10 @@ async function simplifyLive(
   comments?: CommentCounts,
 ): Promise<import("@framelink/core").SimplifyResult> {
   const parent = node.parent;
-  return readSceneDesign([sceneView(node)], {
+  return readSceneDesign([{
+    node: sceneView(node),
     parent: inContext && parent && parent.type !== "DOCUMENT" ? sceneView(parent) : undefined,
+  }], {
     resolveToken: liveTokenResolver(),
     annotationCategories: categories ?? await readAnnotationCategoryNames(),
     unreadable,

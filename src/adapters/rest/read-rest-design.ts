@@ -87,7 +87,8 @@ export async function readRestDesign(
   const design = await phase("simplify", async (): Promise<SimplifiedDesign> => {
     const full = await simplify(parsed.snapshots, {
       componentDefinitions,
-      placement,
+      // A targeted read decodes its one root; a whole-file read has no placement.
+      placements: placement && new Map([[parsed.snapshots[0].id, placement]]),
       nodeCounter: options.nodeCounter,
       scheduler: eventLoopYield,
     });

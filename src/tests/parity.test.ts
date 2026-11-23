@@ -47,11 +47,10 @@ describe("parity harness", () => {
     for (const parityCase of PARITY_CASES) {
       it(`REST and scene decode "${parityCase.name}" alike`, async () => {
         const rest = parseRestResponse(parityCase.rest, parityCase.nodeId).snapshots;
-        const { roots, parent } = sceneRootsOf(parityCase);
         const scene = await Promise.all(
-          roots.map((root) =>
+          sceneRootsOf(parityCase).map(({ node, parent }) =>
             sceneNodeToSnapshot(
-              root,
+              node,
               parityCase.scene.resolveToken,
               undefined,
               undefined,
