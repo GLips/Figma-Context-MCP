@@ -186,6 +186,23 @@ describe("the CSS effects codec", () => {
     expect(reprint(printed)).toEqual(printed);
   });
 
+  // Live Figma holds effect fields as float32; a read of glass {} must print the defaults as
+  // written, or the written-value check refuses its own write.
+  it("prints a float32-stored glass as the values written", () => {
+    const f = Math.fround;
+    const stored = {
+      type: "GLASS",
+      lightIntensity: f(0.5),
+      lightAngle: f(130),
+      refraction: f(0.25),
+      depth: f(12),
+      dispersion: f(0.08),
+      radius: f(4),
+    } as const;
+    expect(read([stored]).glass).toEqual(reprint({ glass: {} }).glass);
+    expect(read([stored]).glass?.dispersion).toBe(0.08);
+  });
+
   it("checks a pasted native effect's values as it checks a written one", () => {
     const glass = {
       type: "GLASS",
