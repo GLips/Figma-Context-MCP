@@ -162,6 +162,26 @@ describe("buildFormattedText — run-tuple overrides", () => {
     expect(styles[ref]).toEqual({ fontSize: 24 });
   });
 
+  it("a run back on the font's own line height, or unspaced, says so over a set base", async () => {
+    const { nodes, styles } = await extract([
+      makeText({
+        characters: "tall",
+        style: {
+          fontFamily: "Inter",
+          fontWeight: 400,
+          fontSize: 16,
+          lineHeightPx: 24,
+          lineHeightUnit: "PIXELS",
+          letterSpacing: 1.6,
+        },
+        characterStyleOverrides: [1, 1, 1, 1],
+        styleOverrideTable: { "1": { lineHeightUnit: "INTRINSIC_%", letterSpacing: 0 } },
+      }),
+    ]);
+    const [, ref] = asTuple((nodes[0].text as TextRun[])[0]);
+    expect(styles[ref]).toEqual({ lineHeight: "normal", letterSpacing: "0em" });
+  });
+
   it("mixed bold + color renders markdown inside the tuple text", async () => {
     const { nodes, styles } = await extract([
       makeText({
