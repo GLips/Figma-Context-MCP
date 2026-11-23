@@ -8,14 +8,14 @@
 // (ADR 0015: accepted, never documented).
 
 import {
-  CSS_GRADIENT_LEAF_KEYS, CSS_SOLID_LEAF_KEYS, cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, CssValueError, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
+  CSS_GRADIENT_LEAF_KEYS, CSS_SOLID_LEAF_KEYS, cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
   type GradientType,
 } from "@framelink/core";
 import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint } from "./ir.js";
 import { isVariableInput, isStyleInput, compileVariableRef } from "./tokens.js";
 import { rejectUnknownKeys } from "./validate.js";
 import { NESTED_WORDS } from "./vocabulary.js";
-import { FlcmError, locateFailure } from "./flcm-error.js";
+import { FlcmError, locatedParse } from "./flcm-error.js";
 import { decodeScenePaint, type ScenePaint } from "./node-to-snapshot.js";
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -46,32 +46,21 @@ export function parseFill(value: unknown, field: string): WritePaint {
     const opacity = value.opacity ?? 1;
     if (typeof opacity !== "number" || !(opacity >= 0 && opacity <= 1)) throw new FlcmError("authoring", "must be a number 0–1 — got " + JSON.stringify(value.opacity) + ".", { path: field + ".opacity" });
     const ref = compileVariableRef(value.color, field + ".color", "COLOR");
-    return boundSolid(ref, opacity, value.blendMode == null ? undefined : located(() => parseFigmaBlendMode(value.blendMode), field + ".blendMode"));
+    return boundSolid(ref, opacity, value.blendMode == null ? undefined : locatedParse(() => parseFigmaBlendMode(value.blendMode), field + ".blendMode"));
   }
   if (value.type === "SOLID") return cssPaintLeaf(value, SOLID_LEAF_KEYS, field);
   if (typeof value.type === "string" && value.type.startsWith("GRADIENT_")) return cssPaintLeaf(value, GRADIENT_LEAF_KEYS, field);
   throw badFill(field, value);
 }
 
-// The codec tags a refusal with the leaf field it came from, so the error names that field's path.
 function cssPaintLeaf(leaf: Record<string, unknown>, keys: ReadonlySet<string>, field: string): WritePaint {
   rejectUnknownKeys(leaf, keys, field, { reference: "values" });
-  try {
-    return parseCssPaintLeaf(leaf);
-  } catch (cause) {
-    throw locateFailure(cause, { path: cause instanceof CssValueError && cause.field ? field + "." + cause.field : field });
-  }
+  return locatedParse(() => parseCssPaintLeaf(leaf), field);
 }
 
 const SOLID_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_SOLID_LEAF_KEYS);
 const GRADIENT_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_GRADIENT_LEAF_KEYS);
 const BOUND_SOLID_KEYS: ReadonlySet<string> = new Set(["type", "color", "opacity", "blendMode"]);
-
-function located<T>(parse: () => T, path: string): T {
-  try {
-    return parse();
-  } catch (cause) { throw locateFailure(cause, { path }); }
-}
 
 // What flcm.image() returns. Its fields were checked there; only the shape is recognised here.
 function isAuthoredImage(value: Record<string, unknown>): value is WriteImageUrl & Record<string, unknown> {
@@ -96,7 +85,7 @@ export function parseImageAdjustments(
   where: string,
 ): WriteImageAdjustments {
   const out: WriteImageAdjustments = {};
-  if (o.blendMode != null) out.blendMode = located(() => parseFigmaBlendMode(o.blendMode), where + ".blendMode");
+  if (o.blendMode != null) out.blendMode = locatedParse(() => parseFigmaBlendMode(o.blendMode), where + ".blendMode");
   if (o.opacity != null) out.opacity = unitInterval(o.opacity, where + ".opacity");
   if (o.rotation != null && o.rotation !== 0) {
     if (o.rotation !== 90 && o.rotation !== 180 && o.rotation !== 270) {

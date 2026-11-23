@@ -18,7 +18,8 @@ import { FlcmError } from "./flcm-error.js";
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 import type { FrameProps, TextProps, TextRunInput, StyleDeltaInput } from "./schema.js";
-import { mapCssWord, assertScalarType, base, compileEffectsSlot, compilePaintSlot, buildLayout, compilePaintWord, locatedParse } from "./compile-nodes.js";
+import { mapCssWord, assertScalarType, base, compileEffectsSlot, compilePaintSlot, buildLayout, compilePaintWord } from "./compile-nodes.js";
+import { locatedParse } from "./flcm-error.js";
 import { compileBindings } from "./compile-component-words.js";
 
 // CSS text-transform / font-variant-caps -> Figma's ONE textCase enum. Two author words, one slot,

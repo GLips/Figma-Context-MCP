@@ -25,7 +25,7 @@ import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js"
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { normalizeEffects } from "./effects-input.js";
-import { FlcmError, locateFailure } from "./flcm-error.js";
+import { FlcmError, locateFailure, locatedParse } from "./flcm-error.js";
 import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag, compileOverrideBag, compileSlotsBag } from "./compile-component-words.js";
 
 // The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
@@ -371,13 +371,6 @@ export function base(wn: WriteProps, props: BaseProps & { annotations?: unknown 
   if (props.locked != null) { assertScalarType(props.locked, "boolean", at + ".locked"); wn.locked = props.locked; }
 }
 
-// The shared parsers (css.ts, markdown.ts, path.ts) don't know which property they read, so the
-// compiler names it.
-export function locatedParse<T>(parse: () => T, path: string): T {
-  try {
-    return parse();
-  } catch (cause) { throw locateFailure(cause, { path }); }
-}
 
 // Appearance props shared by frame/rect/ellipse (and edit's delta compile), on top of base(). Every
 // CSS-shaped leaf is normalized to the typed currency through css.ts here — presence-preserving by

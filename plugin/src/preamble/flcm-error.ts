@@ -108,10 +108,23 @@ type WritableFlcmFields = { -readonly [K in "reason" | "call" | "path" | "node"]
 export function locateFailure(cause: unknown, site: FlcmErrorSite): FlcmError {
   const error = asFlcmError(cause);
   const fields = error as WritableFlcmFields;
-  fields.path ??= site.path;
+  fields.path ??= codecFieldPath(cause, site.path);
   fields.node ??= site.node;
   error.message = composeMessage(error);
   return error;
+}
+
+// A codec names the field of a structured value it refused (a paint leaf's `color`), relative to
+// the value the site parsed, so the site's path takes it as a suffix.
+function codecFieldPath(cause: unknown, path: string | undefined): string | undefined {
+  return cause instanceof CssValueError && cause.field && path !== undefined ? path + "." + cause.field : path;
+}
+
+/** Runs a parse the site knows the path of but the parser doesn't, locating what it throws there. */
+export function locatedParse<T>(parse: () => T, path: string): T {
+  try {
+    return parse();
+  } catch (cause) { throw locateFailure(cause, { path }); }
 }
 
 // A reason that lists lines under a header sentence (editMany's entries, a call's unmet values)

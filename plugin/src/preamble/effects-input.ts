@@ -6,24 +6,15 @@
 // belong to the core codec; this module only routes the bag to it, and owns Figma-native effect
 // arrays pasted as input aliases (ADR 0015: accepted, never documented).
 
-import { CSS_EFFECTS_BAG_KEYS, cssEffectFromNativeAlias, CssValueError, parseCssEffectsBag, type CssEffect } from "@framelink/core";
+import { CSS_EFFECTS_BAG_KEYS, cssEffectFromNativeAlias, parseCssEffectsBag, type CssEffect } from "@framelink/core";
 import type { SnapshotEffect } from "@framelink/core/snapshot";
 import type { WriteEffect } from "./ir.js";
-import { FlcmError, locateFailure } from "./flcm-error.js";
+import { FlcmError, locatedParse } from "./flcm-error.js";
 import { rejectUnknownKeys } from "./validate.js";
 
 const EFFECTS_BAG_KEYS: ReadonlySet<string> = new Set(CSS_EFFECTS_BAG_KEYS);
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-// The codec tags a refusal with the field it came from, so the error names that field's path.
-function located<T>(read: () => T, at: string): T {
-  try {
-    return read();
-  } catch (cause) {
-    throw locateFailure(cause, { path: cause instanceof CssValueError && cause.field ? at + "." + cause.field : at });
-  }
-}
 
 /**
  * The `effects` word: the bag a read prints, or a Figma `effects` array. "none" and `{ style }` are
@@ -35,7 +26,7 @@ export function normalizeEffects(value: unknown, at: string, nodeType: string): 
     throw new FlcmError("authoring", 'must be an object like { boxShadow: "0px 4px 8px rgba(0, 0, 0, 0.25)" } or { glass: {} }, or "none" — got ' + JSON.stringify(value) + ".", { path: at });
   }
   rejectUnknownKeys(value, EFFECTS_BAG_KEYS, at, { reference: "values" });
-  return located(() => parseCssEffectsBag(value, { text: nodeType === "TEXT" }), at);
+  return locatedParse(() => parseCssEffectsBag(value, { text: nodeType === "TEXT" }), at);
 }
 
 // ---- Figma-native effect arrays (input-only aliases) ----
@@ -98,7 +89,7 @@ function nativeEffect(input: unknown, at: string): WriteEffect {
   if (type === "NOISE") checkNoise(effect, at);
   if (type === "LAYER_BLUR" || type === "BACKGROUND_BLUR") checkBlur(effect, at);
   // Undecoded on purpose: the codec refuses a field the effect's type ignores, which decoding drops.
-  const css: CssEffect = located(() => cssEffectFromNativeAlias(effect as unknown as SnapshotEffect), at);
+  const css: CssEffect = locatedParse(() => cssEffectFromNativeAlias(effect as unknown as SnapshotEffect), at);
   return effect.visible === false ? { kind: "hidden", effect: css } : css;
 }
 
