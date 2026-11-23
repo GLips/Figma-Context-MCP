@@ -58,6 +58,11 @@ test("wrap and unequal CSS gaps create, edit, inherit and round-trip", async () 
   const wrapped = await figma.getNodeByIdAsync(cards.id);
   assert.equal(wrapped.counterAxisSpacing, 12);
   assert.equal((await get(cards.id)).node.layout.gap, "12px");
+  // Only the gap: a restated alignItems the row holds isn't written, so a child's own stretch survives.
+  const centered = await render({ type: "FRAME", width: 340, height: 100, layout: { mode: "row", alignItems: "center" },
+    children: [{ type: "RECTANGLE", width: 40, layout: { alignSelf: "stretch" } }, { type: "RECTANGLE", width: 40, height: 20 }] });
+  await edit(centered.id, { layout: { wrap: true, alignItems: "center" } });
+  assert.equal((await figma.getNodeByIdAsync(centered.children![0].id)).layoutAlign, "STRETCH");
   const comp = await component({
     type: "FRAME",
     width: 200,
