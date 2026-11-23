@@ -46,8 +46,13 @@ export interface ReadChangeWatch {
   stop(): void;
 }
 
-/** Start a read's window: before its first document access. */
-export function watchReadChanges(): ReadChangeWatch {
+/**
+ * Start a read's window: before its first document access. A run that has already written first
+ * pauses once, so the events Figma still owes for those writes, already awaited, go out before
+ * anyone listens; caught in the window they would name the agent's own finished edit as a change.
+ */
+export async function watchReadChanges(pace: ThreadPacer): Promise<ReadChangeWatch> {
+  if (committedVerbCount() > 0) await pace.pauseNow();
   // Below scene access, like the host's observer: a subscription is no scene read. Every page, since
   // a read's definitions can live on any of them; what counts is filtered by what the read took.
   const pages = [...figma.root.children];

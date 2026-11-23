@@ -145,3 +145,17 @@ test("a long read's reply pauses as it is built, and carries what an unpaused on
   assert.deepEqual(paced, unpaced);
   assert.ok(ranMidReply > 1, `a timer ran ${ranMidReply} time(s) while the reply was built`);
 });
+
+test("a write the run awaited before reading, its event late, is not named as a change", async () => {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  const deliver = captureNodeChanges(figma);
+  const id = buildLargeFrame(figma);
+  const card = (await figma.getNodeByIdAsync(id)).children[3];
+  await edit(card.id, { width: 321 });
+  // Figma delivers the edit's event at a later task, as the read starts.
+  setTimeout(() => deliver([{ id: card.id, node: card }]), 0);
+  const before = warnings.events.length;
+  await get(id);
+  assert.deepEqual(warnings.events.slice(before), []);
+});

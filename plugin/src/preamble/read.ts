@@ -140,7 +140,7 @@ async function runRead<T>(verb: string, read: (run: ReadRun, closeWindow: () => 
     tookFields: [],
     tookLists: [],
   };
-  const watch = watchReadChanges();
+  const watch = await watchReadChanges(run.pace);
   let changes: ReadChanges | undefined;
   const closeWindow = async (): Promise<void> => {
     changes ??= await watch.close(run.pace, () => ({
