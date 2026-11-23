@@ -30,7 +30,9 @@ const find = publicVerb("flcm.find", read.find);
 const findOne = publicVerb("flcm.findOne", read.findOne);
 const selection = publicVerb("flcm.selection", read.selection);
 const component = publicVerb("flcm.component", components.component);
-const variants = publicVerb("flcm.variants", components.variants);
+const variants = Object.assign(publicVerb("flcm.variants", components.variants), {
+  add: publicVerb("flcm.variants.add", components.addVariants),
+});
 const edit = publicVerb("flcm.edit", editVerb.edit);
 const editMany = publicVerb("flcm.editMany", editManyVerb.editMany);
 const render = publicVerb("flcm.render", structure.render);

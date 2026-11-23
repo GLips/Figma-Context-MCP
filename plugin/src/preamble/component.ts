@@ -27,7 +27,7 @@ import { sceneFigma as figma } from "./scene-access.js";
 // layout in the definition and appears in every instance as a fillable `type: "SLOT"` [verified in
 // a live file during the design spike].
 
-import { WriteNode, BuiltNode, Handle, Target, ComponentPropertyBinding, VariantEntryInput } from "./ir.js";
+import { WriteNode, BuiltNode, Handle, Target, ComponentPropertyBinding, VariantEntryInput, VariantAddEntryInput } from "./ir.js";
 import { applyExposures } from "./instance-exposure.js";
 import { resolveTarget, isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { mintHandle, BoundLiveNode, InstancePlans, beginRenderWalk, RenderResources } from "./bridge.js";
@@ -44,13 +44,15 @@ import { enterMutatingVerb, retargetReplacedNode, type VerbResultBuilder } from 
 import type { ApplySpan } from "./apply-span.js";
 import { assertNodeStillOnCanvas, createLoadedPages, loadPageForWrite, assertPageLoaded } from "./freshness.js";
 import { beginMutatingApply } from "./verb-error.js";
-import { FlcmError, describeNodeIdentity } from "./flcm-error.js";
+import { FlcmError, describeNodeIdentity, errorNodeOf } from "./flcm-error.js";
 import { recordObligations, supersedeObligations } from "./obligation.js";
 import { deriveDeclarationObligations, obligationsOnTarget } from "./obligation-derivation.js";
-import { instanceAncestorOf, editableComponentOwnerOf, isComponentDefinition, variantSetOf, readKey, writeKey, propertyDefinitionsOf } from "./identity.js";
+import { instanceAncestorOf, editableComponentOwnerOf, isComponentDefinition, variantSetOf, readKey, writeKey, propertyDefinitionsOf, clearKeysDeep } from "./identity.js";
+import { captureCloneBindings, restoreCloneBindings } from "./clone-bindings.js";
+import { spellVariantName, variantKeyOf, variantPairsOf } from "./variant-name.js";
 import { own, rejectUnknownKeys } from "./validate.js";
 
-import type { ComponentOptions, VariantsOptions } from "./schema.js";
+import type { ComponentOptions, VariantsOptions, VariantsAddOptions } from "./schema.js";
 import { wordsOf } from "./vocabulary.js";
 
 const SUBJECT = "flcm.component";
@@ -268,7 +270,7 @@ function assertPromotable(node: any): void {
   if (isComponentDefinition(node)) {
     throw new FlcmError("authoring",
       "this is already a component — there is nothing to promote. Edit it with flcm.edit, stamp it with INSTANCE, or " +
-        (node.type === "COMPONENT" ? "make it a variant with flcm.variants." : "add to the set with flcm.variants."), site,
+        (node.type === "COMPONENT" ? "make it a variant with flcm.variants." : "add variants to the set with flcm.variants.add."), site,
     );
   }
   if (node.type === "INSTANCE") {
@@ -538,7 +540,7 @@ function assertCombinable(node: any, at: string): void {
   if (set) {
     throw new FlcmError("authoring",
       "this component is already a variant of " + describeNodeIdentity(set) +
-        " — a component belongs to one set. Combine components that stand on their own, or edit the set it is in.", site,
+        " — a component belongs to one set. Combine components that stand on their own, or grow the set it is in with flcm.variants.add.", site,
     );
   }
   if (node.type !== "COMPONENT") {
@@ -643,6 +645,209 @@ export function variants(entries: VariantEntryInput[], options: VariantsOptions)
         if (opts.description != null) set.description = opts.description;
         recordObligations(obligationsOnTarget(deriveDeclarationObligations(opts), { node: set }, VARIANTS_SUBJECT));
         return () => mintHandle(set);
+      } catch (cause) {
+        throw fail(cause);
+      }
+    },
+  );
+}
+
+// ---- flcm.variants.add ----
+
+const VARIANTS_ADD_SUBJECT = "flcm.variants.add";
+const VARIANT_ADD_ENTRY_KEYS = wordsOf(["variantAddEntry"]);
+const VARIANTS_ADD_OPTION_KEYS = wordsOf(["variantsAddOptions"]);
+
+/** One entry, shape-checked: the member it copies, and the axis values it changes. */
+interface AuthoredVariantAdd {
+  from: Target;
+  variant: Record<string, string>;
+}
+
+interface PreparedVariantsAdd {
+  set: any;
+  entries: { from: any; variant: Record<string, string> }[];
+  newAxes: Record<string, string>;
+}
+
+function compileVariantAxisValues(raw: unknown, at: string, example: string): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new FlcmError("authoring", "must be an object of axis values, e.g. " + example + ". Got " + JSON.stringify(raw) + ".", { path: at });
+  }
+  const values: Record<string, string> = {};
+  for (const axis of Object.keys(raw)) {
+    values[assertAxisWord(axis, "axis name", at)] = assertAxisWord((raw as Record<string, unknown>)[axis], "value", at + "[" + JSON.stringify(axis) + "]");
+  }
+  return values;
+}
+
+function compileVariantAddEntries(raw: unknown): AuthoredVariantAdd[] {
+  if (!Array.isArray(raw) || !raw.length) {
+    throw new FlcmError("authoring",
+      'must be a non-empty array of { from, variant }, e.g. [{ from: small.id, variant: { Size: "Medium" } }] — got ' + JSON.stringify(raw) + ".",
+      { path: VARIANTS_ADD_SUBJECT + ".entries" },
+    );
+  }
+  return raw.map((entry, i) => {
+    const at = VARIANTS_ADD_SUBJECT + ".entries[" + i + "]";
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new FlcmError("authoring", "must be an object like { from, variant } — got " + JSON.stringify(entry) + ".", { path: at });
+    }
+    rejectUnknownKeys(entry, VARIANT_ADD_ENTRY_KEYS, at, { reference: "components" });
+    const { from, variant } = entry as { from?: unknown; variant?: unknown };
+    if (!isTargetShaped(from)) {
+      throw new FlcmError("authoring", "must be a variant of the set: " + COMPONENT_TARGET_HINT + " — got " + JSON.stringify(from) + ".", { path: at + ".from" });
+    }
+    const values = compileVariantAxisValues(variant, at + ".variant", '{ Size: "Medium" }');
+    if (!Object.keys(values).length) {
+      throw new FlcmError("authoring", 'must change at least one axis, or the copy would be a second `from`: { Size: "Medium" }.', { path: at + ".variant" });
+    }
+    return { from, variant: values };
+  });
+}
+
+function compileVariantsAddOptions(raw: unknown): Record<string, string> {
+  if (raw == null) return {};
+  rejectUnknownKeys(raw, VARIANTS_ADD_OPTION_KEYS, VARIANTS_ADD_SUBJECT + ".options", { reference: "components" });
+  const newAxes = (raw as { newAxes?: unknown }).newAxes;
+  return newAxes == null ? {} : compileVariantAxisValues(newAxes, VARIANTS_ADD_SUBJECT + ".options.newAxes", '{ Shape: "Square" }');
+}
+
+/**
+ * Every name the call leaves in the set, decided before any write: each current member's (grown by
+ * `newAxes`) and each copy's (its `from`'s values, the entry's over them). Refuses an entry that
+ * names an axis the set won't have, and any two members that would be one variant.
+ */
+function planVariantNames(set: any, prepared: PreparedVariantsAdd): { renames: Map<any, string>; copies: string[] } {
+  const members: any[] = set.children;
+  const axes = variantPairsOf(members[0].name).map(([axis]) => axis);
+  for (const axis of Object.keys(prepared.newAxes)) {
+    if (axes.indexOf(axis) !== -1) {
+      throw new FlcmError("authoring",
+        JSON.stringify(axis) + " is already an axis of this set. newAxes adds an axis; to vary an existing one, name it in an entry's variant.",
+        { path: VARIANTS_ADD_SUBJECT + ".options.newAxes", node: errorNodeOf(set) },
+      );
+    }
+  }
+  const grown = (name: string) => spellVariantName([...variantPairsOf(name), ...Object.entries(prepared.newAxes)]);
+  const renames = new Map<any, string>();
+  if (Object.keys(prepared.newAxes).length) for (const member of members) renames.set(member, grown(member.name));
+  const all = [...axes, ...Object.keys(prepared.newAxes)];
+  const taken = new Map<string, string>();
+  for (const member of members) taken.set(variantKeyOf(renames.get(member) ?? member.name), "the existing variant " + JSON.stringify(member.name));
+  const copies = prepared.entries.map(({ from, variant }, i) => {
+    const at = VARIANTS_ADD_SUBJECT + ".entries[" + i + "]";
+    const unknown = Object.keys(variant).filter((axis) => all.indexOf(axis) === -1);
+    if (unknown.length) {
+      throw new FlcmError("authoring",
+        "this set's axes are " + quoted(all) + ", and this entry names " + quoted(unknown) + ". " +
+          "To add an axis, give the value every current variant takes: flcm.variants.add(set, entries, { newAxes: { " + JSON.stringify(unknown[0]) + ': "<value>" } }).',
+        { path: at + ".variant" },
+      );
+    }
+    const name = spellVariantName(variantPairsOf(renames.get(from) ?? from.name).map(([axis, value]) => [axis, variant[axis] ?? value]));
+    const twin = taken.get(variantKeyOf(name));
+    if (twin) {
+      throw new FlcmError("authoring",
+        "this copy would be " + JSON.stringify(name) + ", the same combination as " + twin + ", and each variant in a set needs its own. Change another axis in its variant.",
+        { path: at },
+      );
+    }
+    taken.set(variantKeyOf(name), "entries[" + i + "]");
+    return name;
+  });
+  return { renames, copies };
+}
+
+// A free-form set doesn't arrange what joins it: a copy keeps its original's position, exactly on
+// top of it. New variants instead fill rows below the current ones, at the spacing the set's own
+// inset implies, and the set grows to hold them. An auto-layout set arranges them itself.
+const FALLBACK_VARIANT_SPACING = 20;
+function arrangeAddedVariants(set: any, before: readonly any[], copies: readonly any[]): void {
+  if (set.layoutMode && set.layoutMode !== "NONE") return;
+  const inset = Math.min(...before.map((member) => member.x)) || FALLBACK_VARIANT_SPACING;
+  let rowTop = Math.max(...before.map((member) => member.y + member.height)) + inset;
+  let x = inset;
+  let rowHeight = 0;
+  for (const copy of copies) {
+    if (x > inset && x + copy.width > Math.max(set.width - inset, inset + copy.width)) {
+      rowTop += rowHeight + inset; x = inset; rowHeight = 0;
+    }
+    copy.x = x; copy.y = rowTop;
+    x += copy.width + inset;
+    rowHeight = Math.max(rowHeight, copy.height);
+  }
+  const right = Math.max(...set.children.map((member: any) => member.x + member.width)) + inset;
+  const bottom = Math.max(...set.children.map((member: any) => member.y + member.height)) + inset;
+  // Without constraints: resizing a frame moves and stretches children pinned to its right or bottom.
+  if (right > set.width || bottom > set.height) set.resizeWithoutConstraints(Math.max(set.width, right), Math.max(set.height, bottom));
+}
+
+/**
+ * flcm.variants.add(set, entries, options?) — grow a live COMPONENT_SET by copying its own members.
+ * Each copy keeps every binding its `from` has (text, boolean, instance swap, slot), which a raw
+ * `node.clone()` into the set silently drops. `newAxes` adds axes, naming the value each current
+ * member takes. Existing instances stay on the members they show. Returns the new variants' handles
+ * in entry order.
+ */
+export function addVariants(set: Target, entries: VariantAddEntryInput[], options?: VariantsAddOptions): Promise<Handle[]> {
+  return enterMutatingVerb(
+    "variants.add",
+    async () => {
+      const authored = compileVariantAddEntries(entries);
+      const newAxes = compileVariantsAddOptions(options);
+      const setNode: any = await resolveTarget(set);
+      const resolved = [];
+      for (const entry of authored) resolved.push({ from: await resolveTarget(entry.from), variant: entry.variant });
+      return { set: setNode, entries: resolved, newAxes };
+    },
+    (prepared: PreparedVariantsAdd) => {
+      const { set: setNode, entries: resolved } = prepared;
+      assertNodeStillOnCanvas(setNode, VARIANTS_ADD_SUBJECT);
+      if (setNode.type !== "COMPONENT_SET") {
+        throw new FlcmError("authoring",
+          setNode.type === "COMPONENT" && variantSetOf(setNode)
+            ? "this is a variant, not its set. Pass the set (" + JSON.stringify(setNode.parent.id) + ") and name this variant as an entry's from."
+            : "this is a " + setNode.type + ", not a component set. Fold standalone components into a set with flcm.variants.",
+          { node: errorNodeOf(setNode) },
+        );
+      }
+      if (setNode.remote) {
+        throw new FlcmError("figma", "this set comes from a library, so this file only holds a reference to it. Add variants in the library's own file.", { node: errorNodeOf(setNode) });
+      }
+      resolved.forEach(({ from }, i) => {
+        const at = VARIANTS_ADD_SUBJECT + ".entries[" + i + "].from";
+        assertNodeStillOnCanvas(from, at);
+        if (from.parent !== setNode) {
+          throw new FlcmError("authoring",
+            "this isn't a variant of the set, and a new variant is copied from one of its own. To bring in a standalone component, copy it with flcm.clone(component, { name }, set).",
+            { path: at, node: errorNodeOf(from) },
+          );
+        }
+      });
+      const names = planVariantNames(setNode, prepared);
+      // Read while the set is whole: once members are renamed or copied, Figma refuses property reads until every name agrees.
+      const bindings = new Map<any, ReturnType<typeof captureCloneBindings>>();
+      for (const { from } of resolved) if (!bindings.has(from)) bindings.set(from, captureCloneBindings(from));
+      return { set: setNode, entries: resolved, names, bindings };
+    },
+    ({ set: setNode, entries: resolved, names, bindings }) => {
+      const fail = beginMutatingApply(setNode);
+      try {
+        const before: any[] = [...setNode.children];
+        for (const [member, name] of names.renames) member.name = name;
+        const copies = resolved.map(({ from }, i) => {
+          const copy = from.clone();
+          // Named before it lands: a set holding a duplicate refuses every read of its properties.
+          copy.name = names.copies[i];
+          // At the end, so the set's first member, its default variant, stays the same.
+          setNode.appendChild(copy);
+          restoreCloneBindings(copy, bindings.get(from)!);
+          clearKeysDeep(copy);
+          return copy;
+        });
+        arrangeAddedVariants(setNode, before, copies);
+        return () => copies.map((copy) => mintHandle(copy));
       } catch (cause) {
         throw fail(cause);
       }

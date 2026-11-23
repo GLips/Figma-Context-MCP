@@ -534,6 +534,8 @@ export interface ComponentEditWords {
 // in the set's axes. One entry shape — the axes are what a set is made of, so there is no
 // bare-component form to guess a name from.
 export interface VariantEntryInput { component: Target; variant: Record<string, string> }
+// `variant` names only the axes the copy changes; the rest are its `from`'s.
+export interface VariantAddEntryInput { from: Target; variant: Record<string, string> }
 
 // A component property value as authored: the read shape's own scalar (`Record<name, boolean |
 // string>`), plus a Target for an instance-swap property — the read reports a swap value as the

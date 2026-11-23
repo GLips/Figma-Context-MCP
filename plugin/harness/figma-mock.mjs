@@ -478,6 +478,11 @@ class Node {
     figma.currentPage.appendChild(copy);
     return copy;
   }
+  // Live: the box changes and no child follows its constraints.
+  resizeWithoutConstraints(w, h) {
+    this._fixedW = this._bounded(w, "Width");
+    this._fixedH = this._bounded(h, "Height");
+  }
   resize(w, h) {
     if (this.children) this._settleConstraintReflow();
     const before = this.children ? { w: this.width, h: this.height } : null;

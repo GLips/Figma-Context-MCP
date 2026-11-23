@@ -1,0 +1,97 @@
+/*!
+ * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
+ * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
+ */
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { createFigmaMock } from "../../harness/figma-mock.mjs";
+import { addVariants } from "./component.js";
+
+let figma: any;
+beforeEach(() => { figma = createFigmaMock(); });
+
+// A card set as baa-213 had it: each variant's title, badge, image slot and icon bound to the set's
+// properties. Its members' native clone drops every binding, as live does before placement.
+function cardSet() {
+  const icons = [figma.createComponent(), figma.createComponent()];
+  for (const icon of icons) figma.currentPage.appendChild(icon);
+  const member = (state: string, x: number) => {
+    const card = figma.createComponent(); card.name = "State=" + state; card.x = x; card.y = 20;
+    card.resize(100, 80);
+    const title = figma.createText(); title.name = "Title"; title.characters = "Headline";
+    const badge = figma.createRectangle(); badge.name = "Badge";
+    const image = figma.createFrame(); image.name = "Image";
+    const icon = icons[0].createInstance(); icon.name = "Icon";
+    for (const layer of [title, badge, image, icon]) card.appendChild(layer);
+    return card;
+  };
+  const members = [member("Default", 20), member("Hover", 140)];
+  const set = figma.combineAsVariants(members, figma.currentPage);
+  set.resize(260, 120);
+  const ids = {
+    text: set.addComponentProperty("Title", "TEXT", "Headline"),
+    visible: set.addComponentProperty("Badge", "BOOLEAN", true),
+    slot: set.addComponentProperty("Image", "SLOT", ""),
+    swap: set.addComponentProperty("Icon", "INSTANCE_SWAP", icons[0].id),
+  };
+  for (const card of members) {
+    card.children[0].componentPropertyReferences = { characters: ids.text };
+    card.children[1].componentPropertyReferences = { visible: ids.visible };
+    card.children[2].componentPropertyReferences = { slotContentId: ids.slot };
+    card.children[3].componentPropertyReferences = { mainComponent: ids.swap };
+    const nativeClone = card.clone.bind(card);
+    card.clone = () => {
+      const copy = nativeClone();
+      for (const layer of copy.findAll()) layer.componentPropertyReferences = {};
+      return copy;
+    };
+  }
+  return { set, members, ids, icons };
+}
+
+test("a set grows a new axis by copying its own variants, every binding kept and nothing overlapping", async () => {
+  const { set, members, ids, icons } = cardSet();
+  const placed = members[1].createInstance();
+  const added = await addVariants(set.id, [
+    { from: members[0].id, variant: { Shape: "Round" } },
+    { from: members[1].id, variant: { Shape: "Round" } },
+  ], { newAxes: { Shape: "Square" } });
+
+  assert.deepEqual(set.children.map((n: any) => n.name), [
+    "State=Default, Shape=Square", "State=Hover, Shape=Square", "State=Default, Shape=Round", "State=Hover, Shape=Round",
+  ]);
+  const copies = await Promise.all(added.map((handle) => figma.getNodeByIdAsync(handle.id)));
+  for (const copy of copies) {
+    assert.deepEqual(copy.children.map((n: any) => n.componentPropertyReferences), [
+      { characters: ids.text }, { visible: ids.visible }, { slotContentId: ids.slot }, { mainComponent: ids.swap },
+    ]);
+    // The properties drive the copy's instances, not just its references.
+    const instance = copy.createInstance();
+    instance.setProperties({ [ids.text]: "Sale", [ids.visible]: false, [ids.swap]: icons[1].id });
+    assert.equal(instance.children[0].characters, "Sale");
+    assert.equal(instance.children[1].visible, false);
+    assert.equal(instance.children[3].mainComponent.id, icons[1].id);
+    assert.equal(instance.children[2].type, "SLOT");
+  }
+  // A row below the originals, inside a set grown to hold it.
+  assert.ok(copies.every((copy) => copy.y >= 120));
+  assert.notEqual(copies[0].x, copies[1].x);
+  assert.ok(set.height >= Math.max(...copies.map((copy) => copy.y + copy.height)));
+  assert.equal(placed.mainComponent, members[1]);
+});
+
+test("an entry the set can't hold is refused before anything is written", async () => {
+  const { set, members } = cardSet();
+  const before = set.children.map((n: any) => n.name);
+  await assert.rejects(addVariants(set.id, [{ from: members[0].id, variant: { Shape: "Round" } }]),
+    { kind: "authoring", message: /names "Shape".*newAxes: \{ "Shape": "<value>" \}/ });
+  await assert.rejects(addVariants(set.id, [{ from: members[0].id, variant: { State: "Hover" } }]),
+    { kind: "authoring", message: /"State=Hover", the same combination as the existing variant "State=Hover"/ });
+  await assert.rejects(addVariants(set.id, [
+    { from: members[0].id, variant: { State: "Pressed" } },
+    { from: members[1].id, variant: { State: "Pressed" } },
+  ]), { kind: "authoring", message: /same combination as entries\[0\]/ });
+  const stray = figma.createComponent(); figma.currentPage.appendChild(stray);
+  await assert.rejects(addVariants(set.id, [{ from: stray.id, variant: { State: "Pressed" } }]), { kind: "authoring", message: /flcm\.clone/ });
+  assert.deepEqual(set.children.map((n: any) => n.name), before);
+});

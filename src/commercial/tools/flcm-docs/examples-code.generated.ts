@@ -407,6 +407,15 @@ const set = await flcm.variants(
   ],
   { name: "Button" },
 );`,
+  variantsAdd: `// The set's two sizes become four variants: each gains Tone=Light, and a Dark copy of each joins.
+const [smallDark, largeDark] = await flcm.variants.add(
+  set,
+  [
+    { from: small.id, variant: { Tone: "Dark" } },
+    { from: large.id, variant: { Tone: "Dark" } },
+  ],
+  { newAxes: { Tone: "Light" } },
+);`,
   propertyDefinitionEdits: `await flcm.edit(comp, {
   propertyDefinitions: {
     Icon: { name: "Leading" },                   // a known name → renames

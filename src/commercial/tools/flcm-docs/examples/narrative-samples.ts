@@ -259,7 +259,19 @@ export async function componentSamples(flcm: Flcm, icon: string, comp: { id: str
     { name: "Button" },
   );
   // sample:end
-  void set;
+
+  // sample:start variantsAdd
+  // The set's two sizes become four variants: each gains Tone=Light, and a Dark copy of each joins.
+  const [smallDark, largeDark] = await flcm.variants.add(
+    set,
+    [
+      { from: small.id, variant: { Tone: "Dark" } },
+      { from: large.id, variant: { Tone: "Dark" } },
+    ],
+    { newAxes: { Tone: "Light" } },
+  );
+  // sample:end
+  void set; void smallDark; void largeDark;
 
   // sample:start propertyDefinitionEdits
   await flcm.edit(comp, {
