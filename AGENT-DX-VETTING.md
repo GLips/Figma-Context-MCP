@@ -295,7 +295,7 @@ All are settled scope per REMAINING §2.
 
 ### A-36. Unpositioned render roots land at 0,0 🟡
 
-**Status:** partly. The overlap note is good (`root-overlap.ts`). T36 settled "measurement plus ordinary positioning, no placement helper".
+**Status:** solved (fig-177). A root or copy with no `left`/`top` lands clear of page content; an authored overlap is kept and noted (`page-root-landing.ts`). No placement helper, per T36.
 
 **Problem:** It hit about 8 times in one design session. Comparison boards are the core loop of design work, and your "stop deleting versions" instruction makes it worse.
 

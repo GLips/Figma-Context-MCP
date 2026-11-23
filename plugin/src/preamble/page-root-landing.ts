@@ -38,12 +38,13 @@ export type PageRootPlacement = "authored" | "default";
 interface PageNeighbour { name: string; box: SnapshotRect }
 
 // absoluteBoundingBox rather than x/y/width/height: it is the ROTATED bounds, and a rotated node's
-// raw width/height describe a box that isn't where the pixels are. Null for a node with no geometry
-// (and on some degenerate vectors), which is why every caller here treats absence as "skip", not 0.
+// raw width/height describe a box that isn't where the pixels are. Null for a node with no geometry,
+// which every caller treats as "skip". At least 1px per axis: a straight LINE's box has zero height,
+// and two of them stacked must still count as covering.
 function boundsOf(node: any): SnapshotRect | null {
   const box = node.absoluteBoundingBox;
-  if (!box || !(box.width > 0) || !(box.height > 0)) return null;
-  return { x: box.x, y: box.y, width: box.width, height: box.height };
+  if (!box) return null;
+  return { x: box.x, y: box.y, width: Math.max(box.width, 1), height: Math.max(box.height, 1) };
 }
 
 // Figma can list a page-level node it cannot read (inherited slot content moved onto the page);

@@ -77,6 +77,12 @@ test("a copy on its own page lands beside the original; on an empty page it keep
   assert.match(said.join("\n"), /^flcm\.clone: "V1" at 100,0/m);
 });
 
+test("a straight line root, with no area of its own, still lands clear", async () => {
+  await nodeOf(await render({ type: "LINE", name: "rule", width: 200 }));
+  const second = await nodeOf(await render({ type: "LINE", name: "rule 2", width: 200 }));
+  assert.deepEqual(spot(second), [300, 0]);
+});
+
 // Figma can list a page-level node it cannot read (inherited slot content moved onto the page).
 // The landing reads every page child, so it must not turn that node into a failed render.
 test("an unreadable page-level node does not fail the next render", async () => {
