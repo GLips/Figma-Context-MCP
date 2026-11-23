@@ -42,13 +42,13 @@ import { warnBackgroundBlurWithoutFill } from "./background-blur-diagnostics.js"
 import { applyAnnotations } from "./annotation-categories.js";
 import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns } from "./ir.js";
 import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, type ResolvedTokens } from "./tokens.js";
-import { queueStyleLink, settlePivot, type ApplySpan } from "./apply-span.js";
+import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
 import { own } from "./validate.js";
 import {
   assertLayoutRealizableForType, assertGridSizing, assertPercentResolvable, assertSizingResolvesAgainstParentFrame, foldDesignedSizeForPage, ParentFlowFacts,
   assertTextFillHeightInFlow, assertLineSizingInFlow, assertLineFillUnrotated,
 } from "./layout-legality.js";
-import { toFigmaPaint, imagePaintAdjustments } from "./paint.js";
+import { toFigmaPaint, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import { toFigmaEffects } from "./effects.js";
 import { resolveFont, resolveFontStrict, fontDivergences, textStyleFont, FontMap } from "./fonts.js";
 import { writeKey, identityOf, type InstanceContextFacts } from "./identity.js";
@@ -217,14 +217,14 @@ function stampKey(node: any, wn: BuiltNode, ctx: RenderCtx): void {
 // Resolve one WritePaint to a plugin Paint. An image paint needs raster BYTES (prefetched from the
 // server into ctx.images, keyed by url) turned into an imageHash via figma.createImage — a figma.*
 // call, so it lives HERE in the bridge, not in the figma-free paint.ts. Every other paint maps purely.
-function paintOf(paint: WritePaint, ctx: RenderResources): Paint {
+function paintOf(paint: WritePaint, box: PaintBox, ctx: RenderResources): Paint {
   if (paint.kind === "image") return imagePaint(paint, ctx);
   // A bound solid is bound on the PAINT, before the stack is assigned: a literal paint written over a
   // bound one drops the binding, so the bound paint has to be the one that lands.
   if (paint.kind === "solid" && paint.colorVariable) {
-    return figma.variables.setBoundVariableForPaint(toFigmaPaint(paint) as SolidPaint, "color", variableFor(paint.colorVariable, ctx.tokens));
+    return figma.variables.setBoundVariableForPaint(toFigmaPaint(paint, box) as SolidPaint, "color", variableFor(paint.colorVariable, ctx.tokens));
   }
-  return toFigmaPaint(paint);
+  return toFigmaPaint(paint, box);
 }
 
 // THE order flip, and the only place either side of it is known. An authored stack is TOP FIRST (CSS
@@ -232,9 +232,9 @@ function paintOf(paint: WritePaint, ctx: RenderResources): Paint {
 // element is what you see on top. Walking backwards is that reversal. An empty stack maps to `[]` — the
 // compiled removal word — with no branch of its own. It takes a SITE, never a bare stack: only a
 // stack paintSitesOf yields was image-prefetched.
-function toFigmaPaintStack({ stack }: PaintSite, ctx: RenderResources): Paint[] {
+function toFigmaPaintStack({ stack }: PaintSite, box: PaintBox, ctx: RenderResources): Paint[] {
   const paints: Paint[] = [];
-  for (let i = stack.length - 1; i >= 0; i--) paints.push(paintOf(stack[i], ctx));
+  for (let i = stack.length - 1; i >= 0; i--) paints.push(paintOf(stack[i], box, ctx));
   return paints;
 }
 
@@ -279,13 +279,26 @@ function stampImageData(node: any, wn: WriteProps): void {
   node.setPluginData("flcm/image", JSON.stringify({ url: fill.url, placeholder: fill.placeholder }));
 }
 
+/**
+ * Write the node's own fill and stroke stacks, and the image provenance they carry, against the box
+ * it has now. Run it only once that box is final: applyPaint queues it on the span, and an edit
+ * queues its own write point that calls it.
+ */
+export function writeNodePaintStacks(node: any, wn: WriteProps, ctx: ApplyResources): void {
+  const box = paintBoxOf(node);
+  // A PRESENT-but-empty stack is the compiled removal word ("none") — write the clear; skipping
+  // empties would make removal an unspeakable intent (the ADR-0003 silent no-op).
+  for (const site of paintSitesOf(wn)) if (site.at !== "runFills") node[site.at] = toFigmaPaintStack(site, box, ctx);
+  stampImageData(node, wn);
+  if (wn.fills) ctx.span.paintDiagnostics.add(node);
+}
+
 // Additive appearance: only fields present on the WriteNode are touched. Property guards skip what a node
 // kind lacks (an ellipse has no cornerRadius). Creation defaults (omitted fill -> transparent) live in
 // the builders, NOT here — so an edit patch through this applier can never turn key-absence into a write.
-export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources): void {
-  // A PRESENT-but-empty stack is the compiled removal word ("none") — write the clear; skipping
-  // empties would make removal an unspeakable intent (the ADR-0003 silent no-op).
-  for (const site of paintSitesOf(wn)) if (site.at !== "runFills") node[site.at] = toFigmaPaintStack(site, ctx);
+// The fill and stroke stacks wait on the span for the node's final box; everything else lands now.
+export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources, fail?: (cause: unknown) => unknown): void {
+  if (wn.fills || wn.strokes) queuePaintWrite(ctx.span, node, (target) => writeNodePaintStacks(target, wn, ctx), fail);
   if (wn.strokeWeight != null) applyStrokeWeight(node, wn.strokeWeight, ctx.tokens);
   if (wn.strokeAlign != null && "strokeAlign" in node) node.strokeAlign = wn.strokeAlign;
   if (wn.borderRadius) applyCornerRadii(node, wn.borderRadius, ctx.tokens);
@@ -294,12 +307,11 @@ export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources): void
   // The `in` guard matters for edit targets: a SliceNode carries no MinimalBlendMixin at all.
   if (wn.opacity !== undefined && "opacity" in node) writeBindable(node, "opacity", wn.opacity, ctx.tokens);
   if (typeof wn.clip === "boolean" && "clipsContent" in node) node.clipsContent = wn.clip;
-  stampImageData(node, wn);
-  // AFTER the writes, and only when this write was about appearance: the diagnostic asks the LIVE node
-  // whether blur and fill ended up contradicting each other, so an edit naming one of them is judged
-  // against the other's existing value. Gated on presence so a layout-only edit doesn't re-report a
-  // node's standing state on every touch.
-  if (wn.fills || wn.effects) warnBackgroundBlurWithoutFill(node);
+  // Judged after the paints land, and only when this write was about appearance: the diagnostic asks
+  // the LIVE node whether blur and fill ended up contradicting each other, so an edit naming one of
+  // them is judged against the other's existing value. Gated on presence so a layout-only edit doesn't
+  // re-report a node's standing state on every touch. A fill marks it when written.
+  if (wn.effects) ctx.span.paintDiagnostics.add(node);
 }
 
 // Strokes split like corners: `strokeWeight` sets every side at once, the four per-side properties
@@ -617,6 +629,16 @@ export function settleApplySpan(span: ApplySpan): void {
   ].map((entry, order) => ({ ...entry, order, depth: depthOf(entry.node) }));
   for (const s of sizes.sort((a, b) => a.depth - b.depth || a.order - b.order)) s.settle();
   for (const p of span.pivots.splice(0)) settlePivot(span, p.node, p.layout);
+  // Last: nothing after this moves a box, so every paint resolves against the one its node keeps.
+  for (const p of span.paints.splice(0)) {
+    try {
+      p.write(p.node);
+    } catch (cause) {
+      throw p.fail ? p.fail(cause) : cause;
+    }
+  }
+  for (const node of span.paintDiagnostics) warnBackgroundBlurWithoutFill(node);
+  span.paintDiagnostics.clear();
 }
 
 function depthOf(node: any): number {
@@ -1162,7 +1184,7 @@ function buildFrame(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout, enc
   const words = layout.child.layout;
   applyContainer(f, layout, ctx.tokens);
   if (!wn.fills) f.fills = []; // omitted fill -> transparent, not a surprise white box
-  applyPaint(f, wn, ctx);
+  applyPaint(f, wn, ctx, builtNodeFailure(wn));
 
   const flow = childFlowFactsFromPlan(layout.sizing, words);
   const width = layout.sizing.horizontal;
@@ -1205,7 +1227,7 @@ function buildInstance(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout):
   const inst = plan.component.createInstance();
   figma.currentPage.appendChild(inst); // enter the doc; reparented when appended to a parent frame
   if (Object.keys(plan.properties).length) inst.setProperties(plan.properties);
-  applyPaint(inst, wn, ctx);
+  applyPaint(inst, wn, ctx, builtNodeFailure(wn));
   if (wn.layout) {
     applyContainer(inst, layout, ctx.tokens);
     applyOwnSizing(inst, layout, ctx.tokens);
@@ -1219,7 +1241,7 @@ function buildInstance(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout):
 // API. Offsets track the concatenation order the runs were joined in (buildText). A run only carries the
 // fields it overrides, so we touch only those ranges — the rest inherit the node's base style. A run's font
 // resolves STRICTLY (resolveFontStrict): an unloaded run font fails loud rather than silently rendering base.
-function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonly PaintSite[], ctx: RenderResources): void {
+function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonly PaintSite[], ctx: ApplyResources, fail?: (cause: unknown) => unknown): void {
   const runFills = new Map(sites.flatMap((site) => site.at === "runFills" ? [[site.run, site] as const] : []));
   // Read once: a literal run write clears a binding only where the node has one, so plain text
   // pays no extra writes. Runs never overlap, so a binding laid by an earlier run is never in the way.
@@ -1267,8 +1289,10 @@ function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonl
         if (typeof s.listSpacing === "number") t.setRangeListSpacing(start, end, s.listSpacing);
       }
       // Present-but-empty is the compiled "none" — a real transparent write over the slice, not a skip.
+      // Queued after the base fill, which the caller queued first, so the run paints over it.
       const fills = runFills.get(i);
-      if (fills) t.setRangeFills(start, end, toFigmaPaintStack(fills, ctx));
+      const from = start;
+      if (fills) queuePaintWrite(ctx.span, t, (text) => text.setRangeFills(from, end, toFigmaPaintStack(fills, paintBoxOf(text), ctx)), fail);
       if (run.hyperlink) t.setRangeHyperlink(start, end, { type: "URL", value: run.hyperlink });
     }
     start = end;
@@ -1293,8 +1317,8 @@ function warnFontDivergences(t: any, where: string, divergences: ReturnType<type
 // the node names none). Order is load-bearing: font before characters (Figma refuses characters on
 // an unloaded font; the caller preloaded exactly this triple), characters before runs (the setRange
 // offsets address slices of them). Node-level fills are applyPaint's — the caller must run it
-// BEFORE this so range fills land over, not under, the base fill.
-export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources): void {
+// BEFORE this so range fills queue after, and land over, the base fill.
+export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources, fail?: (cause: unknown) => unknown): void {
   const ts = wn.textStyle || {};
   const textStyle = ts.style ? (styleFor(ts.style, ctx.tokens) as TextStyle) : undefined;
   if (ts.style) t.fontName = textStyleFont(ctx.fonts, ts.style);
@@ -1327,7 +1351,7 @@ export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources): voi
   // A whole-node link is a range write like a run's — over every character. Guarded on non-empty
   // characters because Figma refuses a zero-width range, and an empty text has nothing to link.
   if (ts.hyperlink && t.characters.length) t.setRangeHyperlink(0, t.characters.length, { type: "URL", value: ts.hyperlink });
-  if (wn.runs) applyRuns(t, wn.runs, paintSitesOf(wn), ctx);
+  if (wn.runs) applyRuns(t, wn.runs, paintSitesOf(wn), ctx, fail);
   if (textStyle) queueStyleLink(ctx.span, t, "text", textStyle);
 }
 
@@ -1368,8 +1392,8 @@ function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
   // word, create writes the resolveFont fallback triple itself (loadFontsForTree preloaded it).
   if (!wn.textStyle?.style && !namesFontIdentity(wn.textStyle)) t.fontName = resolveFont(ctx.fonts, undefined, undefined, false);
   // An omitted fill keeps createText's seeded black — the text default, unlike a shape's transparent one.
-  applyPaint(t, wn, ctx);
-  applyTextProps(t, { ...wn, text: wn.text == null ? "" : wn.text }, ctx);
+  applyPaint(t, wn, ctx, builtNodeFailure(wn));
+  applyTextProps(t, { ...wn, text: wn.text == null ? "" : wn.text }, ctx, builtNodeFailure(wn));
   applyOwnSizing(t, layout, ctx.tokens);
   // TEXT guarantees a bounded width when maxLines is set (the handshake above gave it a
   // wrap), so the truncation always has real lines to bite.
@@ -1381,7 +1405,7 @@ function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
 function buildShape(node: any, wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any {
   figma.currentPage.appendChild(node);
   if (!wn.fills) node.fills = []; // omitted fill -> transparent
-  applyPaint(node, wn, ctx);
+  applyPaint(node, wn, ctx, builtNodeFailure(wn));
   applyOwnSizing(node, layout, ctx.tokens);
   return node;
 }
@@ -1390,7 +1414,7 @@ function buildLine(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
   const l = figma.createLine();
   figma.currentPage.appendChild(l);
   // An omitted stroke keeps createLine's seeded black; the weight's creation default is 1.
-  applyPaint(l, { ...wn, strokeWeight: wn.strokeWeight ?? 1 }, ctx);
+  applyPaint(l, { ...wn, strokeWeight: wn.strokeWeight ?? 1 }, ctx, builtNodeFailure(wn));
   applyOwnSizing(l, layout, ctx.tokens);
   return l;
 }
@@ -1435,11 +1459,16 @@ function buildSvg(wn: BuiltNode, markup: string, ctx: RenderCtx, layout: Authori
 // parent, so nested <g> frames need it too) and `edit(icon, { width: 48, height: 48 })` scales the drawing.
 // Paints: only the vectors, never the containers — painting a <g>'s frame would put a backdrop behind the
 // art instead of recolouring it. A present-but-empty array is the compiled "none", same as applyPaint.
+// Each vector's paint waits on the span and resolves against that vector's own final box.
 function themeImportedArt(frame: any, wn: BuiltNode, ctx: RenderCtx): void {
-  const paints = paintSitesOf(wn).flatMap((site) => site.at === "runFills" ? [] : [{ at: site.at, paints: toFigmaPaintStack(site, ctx) }]);
+  const sites = paintSitesOf(wn).filter((site) => site.at !== "runFills");
+  const fail = builtNodeFailure(wn);
+  const paintVector = (vector: any): void => {
+    for (const site of sites) vector[site.at] = toFigmaPaintStack(site, paintBoxOf(vector), ctx);
+  };
   const walk = (node: any): void => {
     if ("constraints" in node) node.constraints = { horizontal: "SCALE", vertical: "SCALE" };
-    if (node.type === "VECTOR") for (const { at, paints: stack } of paints) node[at] = stack;
+    if (node.type === "VECTOR" && sites.length) queuePaintWrite(ctx.span, node, paintVector, fail);
     if (node.children) for (const child of node.children) walk(child);
   };
   for (const child of frame.children ?? []) walk(child);
@@ -1470,7 +1499,7 @@ function buildPath(wn: BuiltNode, source: { paths: VectorPaths; scale?: number }
       'Figma could not parse the path data "' + source.paths.map(p => p.data).join(" ") + '" (' + describeFailure(e) + "). Fix the path data, or pass the shape as svg markup instead.",
     );
   }
-  applyPaint(v, wn, ctx);
+  applyPaint(v, wn, ctx, builtNodeFailure(wn));
   applyOwnSizing(v, layout, ctx.tokens);
   // AFTER the paths (which set the natural box) and after applyOwnSizing (whose min/max bounds should
   // clamp the scaled size, and be reported when they do). resize, not rescale: strokeWidth/effects are
@@ -1493,6 +1522,11 @@ const BUILDERS: Record<WriteType, (wn: BuiltNode, ctx: RenderCtx, layout: Author
   VECTOR: (wn, ctx, layout) => buildVector(wn, ctx, layout),
   INSTANCE: (wn, ctx, layout) => buildInstance(wn, ctx, layout),
 };
+
+// A queued paint's throw names the built node it was queued for, as buildNode names one it meets.
+function builtNodeFailure(wn: BuiltNode): ((cause: unknown) => unknown) | undefined {
+  return wn.sourcePath ? (cause) => locateBuiltNodeFailure(cause, wn) : undefined;
+}
 
 // Build one node and its subtree. Percent size/position is NOT resolved here — the node is built at a
 // provisional size and attachBuiltChild records it on the span for the post-walk settleApplySpan pass (which

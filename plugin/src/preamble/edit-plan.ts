@@ -54,7 +54,9 @@ import { FlcmError, type FlcmLocation } from "./flcm-error.js";
 //   5. applyEditPlanPhase     the sealed, commit-free span, one phase at a time: appearance, text,
 //                             container, placement, own size, cover, constraints, then what still
 //                             PRODUCES geometry (percent size, aspect ratio, clamp), then what
-//                             CONSUMES it (percent position, pivot)
+//                             CONSUMES it (percent position, pivot). The fill and stroke stacks
+//                             are the exception: their write points wait on the apply span and
+//                             land once every box has settled (apply-span.ts)
 //
 // Every phase is a write point (write-point.ts): the words it serves are observed as the canvas
 // stands then, after every earlier write in the call, and a word the canvas already holds isn't
@@ -83,11 +85,11 @@ import { beginMutatingApply } from "./verb-error.js";
 import { assertNodeStillOnCanvas } from "./freshness.js";
 import { assertLineFillUnrotated } from "./layout-legality.js";
 import { settleAspectRatio } from "./aspect-ratio.js";
-import { holdPivot, settlePivot, type ApplySpan } from "./apply-span.js";
+import { holdPivot, settlePivot, queuePaintWrite, type ApplySpan } from "./apply-span.js";
 import {
   applyPaint, applySceneProps, applyAuthorizedRotation, applyLiveContainer, applyLivePlacement, applyLiveOwnSizing, applyLiveCover,
   applyLiveConstraints, trackLiveSizing, settleLiveNodePercentSize, settleLiveNodePercentPosition, resolveLiveLayoutDelta, applyTextProps,
-  applyTextClamp, ApplyResources, BatchLayoutDeltas, InstancePlan, BecomesContainer,
+  applyTextClamp, writeNodePaintStacks, ApplyResources, BatchLayoutDeltas, InstancePlan, BecomesContainer,
 } from "./bridge.js";
 import { instanceContextOf, type InstanceContextFacts } from "./identity.js";
 import {
@@ -534,6 +536,8 @@ const APPEARANCE_PROPS: readonly (keyof WriteProps)[] = [
 ];
 // A run-styled text's base paint is part of the text write: runs land over it, never under.
 const TEXT_PAINT_PROPS: readonly (keyof WriteProps)[] = ["fills", "styles"];
+// The stacks that resolve against the node's final box, so their write point waits on the span.
+const PAINT_STACK_PROPS: readonly (keyof WriteProps)[] = ["fills", "strokes"];
 const TEXT_PROPS: readonly (keyof WriteProps)[] = ["textStyle", "text", "runs"];
 const CONTAINER_LAYOUT: readonly (keyof WriteLayout)[] = ["mode", "wrap", "gap", "padding", "justifyContent", "alignItems", "gridTemplateColumns", "gridTemplateRows"];
 const PLACEMENT_LAYOUT: readonly (keyof WriteLayout)[] = ["position", "left", "top", "gridColumn", "gridRow", "justifySelf", "alignSelf"];
@@ -644,15 +648,15 @@ export type EditPlanPhase = (typeof EDIT_PLAN_PHASES)[number];
  */
 export function applyEditPlanPhase(fail: EditPlanFailure, plan: AuthorizedEditPlan, phase: EditPlanPhase, resources: ApplyResources): void {
   try {
-    EDIT_PLAN_PHASE_APPLIERS[phase](plan, resources);
+    EDIT_PLAN_PHASE_APPLIERS[phase](plan, resources, fail);
   } catch (cause) {
     throw fail(cause);
   }
 }
 
-const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: AuthorizedEditPlan, resources: ApplyResources) => void } = {
+const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: AuthorizedEditPlan, resources: ApplyResources, fail: EditPlanFailure) => void } = {
   // Paint, effects, the scene props, rotation, annotations.
-  appearance(plan, resources) {
+  appearance(plan, resources, fail) {
     const { node } = plan;
     // First, while the transform is still the one the node arrived with (a no-op once open).
     if (pivots(plan)) holdPivot(resources.span, node);
@@ -660,7 +664,16 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
     // the span's settle, which runs after them.
     if (plan.instanceWords && pivots(plan)) resources.span.pivots.push({ node, layout: plan.layout?.child.layout });
     const fields = runsOnText(plan) ? APPEARANCE_PROPS.filter((key) => !TEXT_PAINT_PROPS.includes(key)) : APPEARANCE_PROPS;
-    const at = writePoint(plan, props(fields));
+    // The whole write point waits, observation included, so a definition's paint the schedule
+    // landed first (also queued) is held, not pinned as an override.
+    const stacks = fields.filter((key) => PAINT_STACK_PROPS.includes(key));
+    queuePaintWrite(resources.span, node, (target) => {
+      const paint = writePoint(plan, props(stacks));
+      if (!paint) return;
+      writeNodePaintStacks(target, paint.plan.patch, resources);
+      paint.landed();
+    }, fail);
+    const at = writePoint(plan, props(fields.filter((key) => !PAINT_STACK_PROPS.includes(key))));
     if (!at) return;
     applyPaint(node, at.plan.patch, resources);
     applySceneProps(node, at.plan.patch);
@@ -671,7 +684,7 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
   // Before layout, create's own order (buildText: characters, then applyOwnSizing), so the layout
   // words size the reflowed text rather than the text it replaces. Runs over a base style are one
   // write: a base word written without its runs would flatten them.
-  text(plan, resources) {
+  text(plan, resources, fail) {
     if (plan.node.type !== "TEXT") return;
     const node = plan.node as TextNode;
     const composite = runsOnText(plan);
@@ -679,10 +692,11 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
     const at = writePoint(plan, fields, { together: composite ? [{ when: fields, write: fields }] : [] });
     if (!at) return;
     assertTextFontsAvailable(node, at.plan.patch, plan.subject);
-    // The base paint before the runs, which land over it.
-    if (composite) applyPaint(node, at.plan.patch, resources);
-    applyTextProps(node, at.plan.patch, resources);
-    at.landed();
+    // The base paint before the runs, which land over it. Both wait on the span, so the write lands with them.
+    if (composite) applyPaint(node, at.plan.patch, resources, fail);
+    applyTextProps(node, at.plan.patch, resources, fail);
+    if (composite) queuePaintWrite(resources.span, node, () => at.landed());
+    else at.landed();
   },
   container(plan, resources) {
     const container = layoutKeys(CONTAINER_LAYOUT);

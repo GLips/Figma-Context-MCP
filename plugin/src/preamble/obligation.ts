@@ -10,7 +10,7 @@
 
 import { liveSublayerId } from "@framelink/core";
 import { describeNodeIdentity } from "./flcm-error.js";
-import type { Align, CornerRadii, Edges, Justify, WriteLayout, WriteProps } from "./ir.js";
+import type { Align, CornerRadii, Edges, Justify, WriteLayout, WritePaint, WriteProps, WriteSolid } from "./ir.js";
 import type { GridTrack } from "./grid-tracks.js";
 import type { Axis } from "./layout-mode.js";
 import type { ScenePaint } from "./node-to-snapshot.js";
@@ -42,15 +42,20 @@ export type TextFieldRequest =
   }
   | { field: TextMetricField; value: TextMetricValue | { variableId: string } }
   | { field: "textDecoration" | "textCase"; value: string }
-  | { field: "fills"; paints: readonly ScenePaint[]; hashKnown: readonly boolean[] }
+  | { field: "fills"; paints: readonly ObligedPaint[] }
   | { field: "hyperlink"; url: string };
 
 export interface TextRunRequest { start: number; end: number; fields: readonly TextFieldRequest[] }
 
-/** A paint stack in Figma's bottom-first order. A url image's hash only exists once it is written. */
+/**
+ * One authored paint as the canvas must hold it, with a bound solid's variable resolved to its id at
+ * the gate. It becomes a native paint only when observed, against the box of the node holding it.
+ */
+export type ObligedPaint = Exclude<WritePaint, WriteSolid> | (Omit<WriteSolid, "colorVariable"> & { variableId?: string });
+
+/** A paint stack in Figma's bottom-first order. */
 export interface PaintStackRequest {
-  paints: readonly ScenePaint[];
-  hashKnown: readonly boolean[];
+  paints: readonly ObligedPaint[];
   spelled: string;
 }
 
