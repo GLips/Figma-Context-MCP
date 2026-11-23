@@ -646,7 +646,7 @@ function compilePath(accepted: Accepted<PathProps>, at: string): BuiltNode {
 
 /**
  * The geometry a vector's `d` or `vectorPaths` draws, at the `scale` it names: one compile for render
- * and edit alike, so the same words draw the same path (bridge.ts writePathGeometry lands it).
+ * and edit alike, so the same words draw the same path (bridge.ts lands it: buildPath on render, writeLivePathGeometry on edit).
  */
 export function compilePathSource(words: { d?: unknown; vectorPaths?: unknown; scale?: unknown }, at: string): PathVectorSource {
   const { d, vectorPaths } = words;
