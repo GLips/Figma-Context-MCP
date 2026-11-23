@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { reserveFreeLoopbackPort } from "~/tests/fixtures/free-ports.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -79,14 +79,7 @@ beforeEach(async () => {
     return true;
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const reservation = createServer();
-  await new Promise<void>((resolve) => reservation.listen(0, "127.0.0.1", resolve));
-  const address = reservation.address();
-  if (!address || typeof address === "string") throw new Error("Expected TCP address");
-  ports.splice(0, ports.length, address.port);
-  await new Promise<void>((resolve, reject) =>
-    reservation.close((error) => (error ? reject(error) : resolve())),
-  );
+  ports.splice(0, ports.length, await reserveFreeLoopbackPort());
 });
 
 afterEach(async () => {

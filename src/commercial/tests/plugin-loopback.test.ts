@@ -7,7 +7,7 @@
 // place a change made on one side of plugin/src/protocol.ts alone fails.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { createServer } from "node:net";
+import { reserveFreeLoopbackPort, reserveFreeLoopbackPorts } from "~/tests/fixtures/free-ports.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -55,19 +55,10 @@ vi.mock("@framelink/plugin/protocol", async (actual) => ({
 let dir: string;
 const cleanups: (() => void)[] = [];
 
-async function reservePort(): Promise<number> {
-  const reservation = createServer();
-  await new Promise<void>((resolve) => reservation.listen(0, "127.0.0.1", resolve));
-  const address = reservation.address();
-  if (!address || typeof address === "string") throw new Error("Expected TCP address");
-  await new Promise<void>((resolve) => reservation.close(() => resolve()));
-  return address.port;
-}
-
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "flcm-loopback-"));
   vi.stubEnv("FRAMELINK_STATE_DIR", dir);
-  ports.splice(0, ports.length, await reservePort());
+  ports.splice(0, ports.length, await reserveFreeLoopbackPort());
 });
 
 afterEach(async () => {
@@ -293,7 +284,7 @@ it("the pair command confirms at its terminal what the panel shows, and pairs ev
 });
 
 it("servers sharing a state dir need one confirmation; pairing another state dir leaves the first working", async () => {
-  ports.push(await reservePort(), await reservePort());
+  ports.splice(0, ports.length, ...(await reserveFreeLoopbackPorts(3)));
   const otherDir = await mkdtemp(join(tmpdir(), "flcm-loopback-other-"));
   cleanups.push(() => void rm(otherDir, { recursive: true, force: true }));
   const first = startBridge(dir, ports[0]);
@@ -311,7 +302,7 @@ it("servers sharing a state dir need one confirmation; pairing another state dir
 });
 
 it("servers in one project share one grant from one click; a server in another project must name the file", async () => {
-  ports.push(await reservePort(), await reservePort());
+  ports.splice(0, ports.length, ...(await reserveFreeLoopbackPorts(3)));
   const first = startBridge(dir, ports[0], "/work/app");
   const sibling = startBridge(dir, ports[1], "/work/app");
   const elsewhere = startBridge(dir, ports[2], "/work/other");

@@ -268,7 +268,6 @@ describe("Server lifecycle", () => {
 });
 
 describe("Process-level HTTP startup", () => {
-  const TEST_PORT = 19876;
   let child: ChildProcess;
 
   afterEach(() => {
@@ -277,10 +276,13 @@ describe("Process-level HTTP startup", () => {
     }
   });
 
-  /** Spawn bin.ts and resolve once the server logs that it's listening. */
-  function spawnAndWaitForReady(): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      child = spawn("tsx", ["src/bin.ts", `--figma-api-key=test-key`, `--port=${TEST_PORT}`], {
+  /**
+   * Spawn bin.ts on an OS-chosen port and resolve with the port it logs once listening. A fixed
+   * port collides when several worktrees run the suite at once.
+   */
+  function spawnAndWaitForReady(): Promise<number> {
+    return new Promise<number>((resolve, reject) => {
+      child = spawn("tsx", ["src/bin.ts", `--figma-api-key=test-key`, `--port=0`], {
         stdio: ["pipe", "pipe", "pipe"],
       });
 
@@ -291,9 +293,10 @@ describe("Process-level HTTP startup", () => {
       // Logger writes to stdout in HTTP mode and stderr otherwise; the config block logs to
       // stdout via console.log. Watch both streams to catch the "listening" message regardless.
       const onData = (chunk: Buffer) => {
-        if (chunk.toString().includes(`HTTP server listening on port ${TEST_PORT}`)) {
+        const listening = /HTTP server listening on port (\d+)/.exec(chunk.toString());
+        if (listening) {
           clearTimeout(timeout);
-          resolve();
+          resolve(Number(listening[1]));
         }
       };
       child.stdout?.on("data", onData);
@@ -312,9 +315,10 @@ describe("Process-level HTTP startup", () => {
   }
 
   it("starts HTTP server and accepts MCP initialize request", async () => {
-    await spawnAndWaitForReady();
+    const port = await spawnAndWaitForReady();
+    expect(port).toBeGreaterThan(0);
 
-    const res = await fetch(`http://127.0.0.1:${TEST_PORT}/mcp`, {
+    const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
