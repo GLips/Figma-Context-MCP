@@ -46,6 +46,9 @@ export function referenceCheckout(): ReferenceCheckout {
 /** One difference between two values, at a JSON path. */
 export interface ValueDifference {
   path: string;
+  /** The last path step, and the current side's object holding it (for allow-listing by node id). */
+  key?: string;
+  holder?: unknown;
   reference: unknown;
   current: unknown;
 }
@@ -53,7 +56,12 @@ export interface ValueDifference {
 const MISSING = Symbol("missing");
 
 /** Every leaf where the two values differ; keys present on one side only show the other as missing. */
-export function diffValues(reference: unknown, current: unknown, path = "$"): ValueDifference[] {
+export function diffValues(
+  reference: unknown,
+  current: unknown,
+  path = "$",
+  step?: { key: string; holder: unknown },
+): ValueDifference[] {
   if (isDeepStrictEqual(reference, current)) return [];
   const bothObjects =
     reference !== null &&
@@ -61,7 +69,7 @@ export function diffValues(reference: unknown, current: unknown, path = "$"): Va
     typeof reference === "object" &&
     typeof current === "object" &&
     Array.isArray(reference) === Array.isArray(current);
-  if (!bothObjects) return [{ path, reference, current }];
+  if (!bothObjects) return [{ path, ...step, reference, current }];
   const left = reference as Record<string, unknown>;
   const right = current as Record<string, unknown>;
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
@@ -70,8 +78,34 @@ export function diffValues(reference: unknown, current: unknown, path = "$"): Va
       key in left ? left[key] : MISSING,
       key in right ? right[key] : MISSING,
       Array.isArray(reference) ? `${path}[${key}]` : `${path}.${key}`,
+      { key, holder: current },
     ),
   );
+}
+
+/**
+ * The listed fig-176 change: a SECTION is a layout parent, so its direct child now reads with
+ * `left`/`top` against it wherever it is read alone. Only that pair, only added (never changed or
+ * removed), and only on a node object whose id names a section's direct child in this document.
+ */
+export function isExpectedSectionChildPlacement(
+  difference: ValueDifference,
+  sectionChildIds: ReadonlySet<string>,
+): boolean {
+  const { key, holder, reference, current } = difference;
+  if (reference !== MISSING || current === MISSING || (key !== "left" && key !== "top"))
+    return false;
+  const id = (holder as { id?: unknown } | null)?.id;
+  return typeof id === "string" && sectionChildIds.has(id);
+}
+
+/** Splits differences into the expected (listed) ones and the rest, which fail the gate. */
+export function partitionDifferences(
+  differences: ValueDifference[],
+  sectionChildIds: ReadonlySet<string>,
+): { expected: ValueDifference[]; unexpected: ValueDifference[] } {
+  const expected = differences.filter((d) => isExpectedSectionChildPlacement(d, sectionChildIds));
+  return { expected, unexpected: differences.filter((d) => !expected.includes(d)) };
 }
 
 const shown = (value: unknown) =>

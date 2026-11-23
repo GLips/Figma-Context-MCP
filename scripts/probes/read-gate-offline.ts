@@ -12,7 +12,12 @@
 
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { diffValues, formatDifferences, referenceCheckout } from "./read-gate-support.js";
+import {
+  diffValues,
+  formatDifferences,
+  partitionDifferences,
+  referenceCheckout,
+} from "./read-gate-support.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the graphs load by runtime path, untyped */
 type Flcm = Record<string, (...args: any[]) => Promise<any>>;
@@ -451,24 +456,41 @@ export async function runOfflineReadGate(): Promise<void> {
   // run. Only the current graph wrote; the reads being compared start from no warnings on both.
   currentGraph.warnings.discardFrom({ events: 0, conditions: new Map() });
 
+  // Read off the document itself, so the allow-list can't drift from the scenes.
+  const sectionChildIds = new Set<string>(
+    figma.root.children.flatMap((page: any) =>
+      page
+        .findAllWithCriteria({ types: ["SECTION"] })
+        .flatMap((section: any) => section.children.map((child: any) => child.id)),
+    ),
+  );
+
   let failed = 0;
+  let expectedCount = 0;
   const cases = gateCases(ids, figma);
   for (const gateCase of cases) {
     await gateCase.arrange?.();
     const before = await readWith(referenceGraph, figma, gateCase.read);
     await gateCase.arrange?.();
     const after = await readWith(currentGraph, figma, gateCase.read);
-    const differences = diffValues(before, after);
+    const { expected, unexpected } = partitionDifferences(
+      diffValues(before, after),
+      sectionChildIds,
+    );
     if (process.env.READ_GATE_DUMP === gateCase.name) console.log(JSON.stringify(after, null, 1));
-    if (!differences.length) {
-      console.log(`PASS ${gateCase.name} — ${outcomeSize(after)}`);
-      continue;
-    }
-    failed++;
-    console.log(`FAIL ${gateCase.name}\n${formatDifferences(differences)}`);
+    if (unexpected.length) {
+      failed++;
+      console.log(`FAIL ${gateCase.name}\n${formatDifferences(unexpected)}`);
+    } else if (expected.length) {
+      expectedCount++;
+      console.log(
+        `EXPECTED ${gateCase.name} — ${expected.length} listed difference(s): section child placement\n${formatDifferences(expected)}`,
+      );
+    } else console.log(`PASS ${gateCase.name} — ${outcomeSize(after)}`);
   }
   console.log(
-    `\n${cases.length - failed}/${cases.length} cases match ${reference.ref} (${reference.sha.slice(0, 12)}).`,
+    `\n${cases.length - failed}/${cases.length} cases match ${reference.ref} (${reference.sha.slice(0, 12)}), ` +
+      `${expectedCount} of them only by listed differences.`,
   );
   process.exitCode = failed ? 1 : 0;
 }

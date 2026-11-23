@@ -28,6 +28,7 @@ import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 import {
   diffValues,
   formatDifferences,
+  partitionDifferences,
   referenceCheckout,
   type ReferenceCheckout,
 } from "./read-gate-support.js";
@@ -97,6 +98,16 @@ const PAGE = await figma.getNodeByIdAsync(${JSON.stringify(pageId)});
 if (!PAGE || PAGE.type !== "PAGE") throw new Error("no page " + ${JSON.stringify(pageId)});
 await PAGE.loadAsync();
 globalThis.__flcmReadPhases = undefined;
+// Section children, for the gate's one listed difference (read-gate-support.ts). Their left/top are
+// left out of the raw hash; the egress copy still compares them, against the allow-list.
+const SECTION_CHILDREN = new Set(
+  PAGE.findAllWithCriteria({ types: ["SECTION"] }).flatMap((section) => section.children.map((child) => child.id)),
+);
+const withoutSectionPlacement = (key, v) => {
+  if (!v || typeof v !== "object" || !SECTION_CHILDREN.has(v.id)) return v;
+  const { left, top, ...rest } = v;
+  return rest;
+};
 async function timed(read) {
   const started = Date.now();
   const value = await read();
@@ -105,12 +116,12 @@ async function timed(read) {
   globalThis.__flcmReadPhases = undefined;
   let raw = null;
   if (${HASH_RAW}) {
-    const text = JSON.stringify(value);
+    const text = JSON.stringify(value, withoutSectionPlacement);
     let hash = 0x811c9dc5;
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
     raw = { length: text.length, hash: (hash >>> 0).toString(16) };
   }
-  return { ms, phases, raw, value };
+  return { ms, phases, raw, value, sectionChildIds: [...SECTION_CHILDREN] };
 }
 ${scenario.body}`;
 }
@@ -118,6 +129,7 @@ ${scenario.body}`;
 interface ScenarioAnswer {
   ms: number | null;
   phases: unknown;
+  sectionChildIds: string[];
   /** What is compared: the read's egress copy, the raw hash, the console and any error. */
   compared: { value: unknown; raw: unknown; console: string[]; errors: string | null };
 }
@@ -128,10 +140,12 @@ function answerOf(reply: ExecuteCodeResult): ScenarioAnswer {
     phases?: unknown;
     raw?: unknown;
     value?: unknown;
+    sectionChildIds?: string[];
   } | null;
   return {
     ms: result?.ms ?? null,
     phases: result?.phases ?? null,
+    sectionChildIds: result?.sectionChildIds ?? [],
     compared: {
       value: result?.value ?? null,
       raw: result?.raw ?? null,
@@ -160,6 +174,7 @@ async function runGate(
   mkdirSync(out, { recursive: true });
   const rows: string[] = [];
   let failed = 0;
+  let expectedCount = 0;
   for (const pageId of PAGES) {
     for (const scenario of SCENARIOS) {
       const label = `${pageId} ${scenario.name}`;
@@ -171,13 +186,20 @@ async function runGate(
       const file = `${pageId.replace(":", "-")}-${scenario.name.replace(/\s+/g, "-")}`;
       writeFileSync(join(out, `${file}.reference.json`), JSON.stringify(before, null, 1));
       writeFileSync(join(out, `${file}.current.json`), JSON.stringify(after, null, 1));
-      const differences = diffValues(before.compared, after.compared);
-      if (differences.length) failed++;
+      const { expected, unexpected } = partitionDifferences(
+        diffValues(before.compared, after.compared),
+        new Set(after.sectionChildIds),
+      );
+      if (unexpected.length) failed++;
+      else if (expected.length) expectedCount++;
+      const verdict = unexpected.length ? "FAIL" : expected.length ? "EXPECTED" : "PASS";
       const speedup = before.ms && after.ms ? `${(before.ms / after.ms).toFixed(1)}×` : "—";
       rows.push(
-        `${differences.length ? "FAIL" : "PASS"}  ${label.padEnd(40)} ${seconds(before.ms).padStart(8)} → ${seconds(after.ms).padStart(8)}  ${speedup}`,
+        `${verdict.padEnd(8)}  ${label.padEnd(40)} ${seconds(before.ms).padStart(8)} → ${seconds(after.ms).padStart(8)}  ${speedup}`,
       );
-      if (differences.length) rows.push(formatDifferences(differences));
+      if (unexpected.length) rows.push(formatDifferences(unexpected));
+      else if (expected.length)
+        rows.push(`      ${expected.length} listed difference(s): section child placement`);
       if (after.phases) rows.push(`      phases: ${JSON.stringify(after.phases)}`);
     }
   }
@@ -190,7 +212,7 @@ async function runGate(
   for (const row of rows) console.log(row);
   const total = PAGES.length * SCENARIOS.length;
   if (failed) probe.fail(`${failed} of ${total} live scenarios differ from ${reference.ref}.`);
-  return `all ${total} live scenarios match ${reference.ref}.`;
+  return `all ${total} live scenarios match ${reference.ref}, ${expectedCount} only by listed differences.`;
 }
 
 export async function runLiveReadGate(): Promise<void> {
