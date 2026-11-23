@@ -239,7 +239,9 @@ export function mergeLiftedChildEdits(
     if (!explicit || typeof explicit !== "object" || Array.isArray(explicit)) {
       throw new FlcmError("authoring", "must be an object of props to change — got " + showValue(explicit) + ".", { path: at + ".overrides[" + JSON.stringify(path) + "]" });
     }
-    const delta = explicit as Record<string, unknown>;
+    // A copy: the authored bag is merged again by every pass that plans it.
+    const delta = { ...(explicit as Record<string, unknown>) };
+    merged[path] = delta;
     for (const [word, value] of Object.entries(lifted[path])) {
       if (Object.prototype.hasOwnProperty.call(delta, word) && !sameAuthoredData(delta[word], value)) {
         throw new FlcmError(

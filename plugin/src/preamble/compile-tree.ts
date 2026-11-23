@@ -104,8 +104,14 @@ export function compileTree(input: unknown, subject: string): WriteNode {
     // A template (an instance read, its root id removed) still lists the source's own placeholder
     // sublayers among its slot content. The new instance shows its own copy of each, so they are
     // echoes, not content to move; content with a plain id still moves.
-    const template = type === "INSTANCE" && id === undefined ? templateSourceId(readChildren, props) : undefined;
+    const template = type === "INSTANCE" && id === undefined ? templateSourceId(readChildren) : undefined;
     const inherited = template === undefined ? () => false : (child: unknown) => isBagWithId(child) && child.id.startsWith(sublayerPrefix(template));
+    // Their words are still the author's: lifted to the copy's own placeholder, as an echoed child's are.
+    if (template !== undefined) {
+      const placeholders = statedSlotContentLists(props).flat().filter(inherited);
+      const lifted = liftInheritedChildEdits(template, placeholders, at);
+      if (lifted) props.overrides = mergeLiftedChildEdits(props.overrides, lifted, at);
+    }
     Object.assign(props, compileStatedSlotContent(props, at, (child, where) => {
       const compiled = visit(child, where);
       assertNoComponentPropertyBindings(compiled, where);
@@ -223,19 +229,18 @@ const ECHO_IDENTITY_WORDS = ["componentPropertyReferences", "exposed"];
  */
 const isBagWithId = (value: unknown): value is { id: string } => !!value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";
 
-// The instance a template was read from: its echoed children's, else its composite slot content's.
-function templateSourceId(children: unknown, words: Record<string, unknown>): string | undefined {
+// The instance a template was read from, named by its echoed children. Slot content alone names
+// none: a composite id there may be another instance's placeholder this one is given.
+function templateSourceId(children: unknown): string | undefined {
   const echo = Array.isArray(children) ? children.find((child) => !isElision(child) && isBagWithId(child)) : undefined;
-  if (echo) return outermostInstanceId(echo.id);
-  const content = statedSlotContentLists(words).flat().find((child) => isBagWithId(child) && child.id.startsWith("I"));
-  return content ? outermostInstanceId((content as { id: string }).id) : undefined;
+  return echo ? outermostInstanceId(echo.id) : undefined;
 }
 
 function liftInheritedChildEdits(id: unknown, children: unknown, at: string): Record<string, Record<string, unknown>> | undefined {
   if (children === undefined) return undefined;
   if (!Array.isArray(children)) throw new FlcmError("authoring", "must be an array of node specs — got " + showValue(children) + ".", { path: at + ".children" });
   // Removing an instance's root id makes a template; its echo still names one source instance.
-  const sourceId = id ?? templateSourceId(children, {});
+  const sourceId = id ?? templateSourceId(children);
   const prefix = typeof sourceId === "string" ? sublayerPrefix(sourceId) : undefined;
   const lifted: Record<string, Record<string, unknown>> = {};
   const owned = (child: unknown, where: string): boolean => {
