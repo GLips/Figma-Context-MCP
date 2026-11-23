@@ -9,10 +9,11 @@
 import { keySet, WORD_GROUPS, EDIT_WORDS, BINDING_VOCABULARY, aNodeOfType, bindableFieldsOf, wordsOf } from "./vocabulary.js";
 import {
   WriteProps, WriteChild, WriteType, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyBinding,
-  ComponentPropertyDefinitionEdit,
+  ComponentPropertyDefinitionEdit, InstanceEditWords,
 } from "./ir.js";
-import { rejectUnknownKeys, rejectNonDeltaWords, own, words } from "./validate.js";
-import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
+import type { EditDelta } from "./schema.js";
+import { rejectUnknownKeys, rejectNonDeltaWords, own, showValue, words } from "./validate.js";
+import { isTargetShaped, compileSwapTarget, COMPONENT_TARGET_HINT } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 
 // The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
@@ -159,6 +160,96 @@ export function compileOverrideBag(raw: unknown, subject: string): Record<string
     out[path] = delta as OverrideDeltaInput;
   }
   return out;
+}
+
+// Split an INSTANCE delta's three component words off the delta: they are LIVE-DOCUMENT questions
+// (which component a target names, which definition owns a property, which sublayer a path reaches),
+// so the sync compile can only judge their SHAPE — the same shape gates INSTANCE runs, called
+// here so the create and edit surfaces can't drift on what a property value or an override delta is.
+// Returns undefined when the delta names none, so a plain recolor stays exactly what it was.
+// (The per-type gate already rejected these words on every non-INSTANCE target.)
+//
+// A bag's CONTENT decides, not its presence: `componentProperties: {}` resolves to zero writes, so
+// counting it as named would carry the delta past the compiled-to-nothing guard below and mint an
+// undo step for nothing. The bags still compile — an empty one is legal shape, a non-object isn't.
+export function takeInstanceEditWords(changes: EditDelta, subject: string): InstanceEditWords | undefined {
+  const words: InstanceEditWords = {};
+  if (changes.exposed !== undefined) {
+    if (typeof changes.exposed !== "boolean") throw new FlcmError("authoring", "must be a boolean (true or false) — got " + JSON.stringify(changes.exposed) + ".", { path: subject + ".exposed" });
+    words.exposed = changes.exposed;
+  }
+  let named = changes.exposed !== undefined;
+  const properties = own(changes as Record<string, unknown>, "componentProperties");
+  if (properties != null) {
+    const bag = compileComponentPropertyBag(properties, subject);
+    if (Object.keys(bag).length) {
+      words.componentProperties = bag;
+      named = true;
+    }
+  }
+  const overrides = own(changes as Record<string, unknown>, "overrides");
+  if (overrides != null) {
+    const bag = compileOverrideBag(overrides, subject);
+    if (Object.keys(bag).length) {
+      words.overrides = bag;
+      named = true;
+    }
+  }
+  const slots = own(changes as Record<string, unknown>, "slots");
+  if (slots != null) {
+    const bag = compileSlotsBag(slots, subject);
+    if (Object.keys(bag).length) {
+      words.slots = bag;
+      named = true;
+    }
+  }
+  const componentId = own(changes as Record<string, unknown>, "componentId");
+  if (componentId != null) {
+    words.componentId = compileSwapTarget(componentId, subject);
+    named = true;
+  }
+  return named ? words : undefined;
+}
+
+// A read states an instance's differences BOTH ways — as `overrides` and in the echoed child — so
+// the two agreeing on a word is the ordinary case and merges silently. Two DIFFERENT values for one
+// word are two answers to the same question, and neither is obviously the author's: refuse naming
+// the path and the word. The explicit override wins nothing; there is nothing to win.
+export function mergeLiftedChildEdits(authored: unknown, lifted: Record<string, Record<string, unknown>>, at: string): unknown {
+  const paths = Object.keys(lifted);
+  if (!paths.length) return authored;
+  if (authored !== undefined && (typeof authored !== "object" || authored === null || Array.isArray(authored))) {
+    throw new FlcmError("authoring", "must be an object keyed by component-relative sublayer path — got " + showValue(authored) + ".", { path: at + ".overrides" });
+  }
+  const merged: Record<string, unknown> = { ...(authored as Record<string, unknown> | undefined) };
+  for (const path of paths) {
+    const explicit = merged[path];
+    if (explicit === undefined) { merged[path] = lifted[path]; continue; }
+    if (!explicit || typeof explicit !== "object" || Array.isArray(explicit)) {
+      throw new FlcmError("authoring", "must be an object of props to change — got " + showValue(explicit) + ".", { path: at + ".overrides[" + JSON.stringify(path) + "]" });
+    }
+    const delta = explicit as Record<string, unknown>;
+    for (const [word, value] of Object.entries(lifted[path])) {
+      if (Object.prototype.hasOwnProperty.call(delta, word) && !sameAuthoredData(delta[word], value)) {
+        throw new FlcmError(
+          "authoring",
+          "this override and the inherited child at that sublayer path give different values for " + word + ". Keep one of them — the child's value, or the override.",
+          { path: at + ".overrides[" + JSON.stringify(path) + "]." + word },
+        );
+      }
+      delta[word] = value;
+    }
+  }
+  return merged;
+}
+
+/** Structural equality over the plain data copySpec guarantees; key order is not a difference. */
+function sameAuthoredData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const [ka, kb] = [Object.keys(a), Object.keys(b)];
+  return ka.length === kb.length && ka.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameAuthoredData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
 function assertSlotContentShape(raw: unknown, at: string): void {

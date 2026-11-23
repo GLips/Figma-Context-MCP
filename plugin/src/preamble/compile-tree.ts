@@ -6,7 +6,7 @@
 import type { WriteNode, WriteChild, WriteType, BuiltNode } from "./ir.js";
 import type { NodeSpec, AuthoredTree, FrameProps, TextProps, ShapeProps, EllipseProps, LineProps, PathProps, SvgProps, InstanceProps } from "./schema.js";
 import { isElision, outermostInstanceId, sublayerPrefix } from "@framelink/core";
-import { assertNoComponentPropertyBindings, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
+import { assertNoComponentPropertyBindings, mergeLiftedChildEdits, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
 import { compileFrame, compileRectangle, compileEllipse, compileLine, compileInstance, compileSvg, compilePath } from "./compile-nodes.js";
 import { compileText } from "./compile-text.js";
 import { acceptAuthoringProps, withoutReadRecords, type Accepted } from "./authoring-input.js";
@@ -246,45 +246,4 @@ function liftInheritedChildEdits(id: unknown, children: unknown, at: string): Re
     );
   }
   return lifted;
-}
-
-// A read states an instance's differences BOTH ways — as `overrides` and in the echoed child — so
-// the two agreeing on a word is the ordinary case and merges silently. Two DIFFERENT values for one
-// word are two answers to the same question, and neither is obviously the author's: refuse naming
-// the path and the word. The explicit override wins nothing; there is nothing to win.
-function mergeLiftedChildEdits(authored: unknown, lifted: Record<string, Record<string, unknown>>, at: string): unknown {
-  const paths = Object.keys(lifted);
-  if (!paths.length) return authored;
-  if (authored !== undefined && (typeof authored !== "object" || authored === null || Array.isArray(authored))) {
-    throw new FlcmError("authoring", "must be an object keyed by component-relative sublayer path — got " + showValue(authored) + ".", { path: at + ".overrides" });
-  }
-  const merged: Record<string, unknown> = { ...(authored as Record<string, unknown> | undefined) };
-  for (const path of paths) {
-    const explicit = merged[path];
-    if (explicit === undefined) { merged[path] = lifted[path]; continue; }
-    if (!explicit || typeof explicit !== "object" || Array.isArray(explicit)) {
-      throw new FlcmError("authoring", "must be an object of props to change — got " + showValue(explicit) + ".", { path: at + ".overrides[" + JSON.stringify(path) + "]" });
-    }
-    const delta = explicit as Record<string, unknown>;
-    for (const [word, value] of Object.entries(lifted[path])) {
-      if (Object.prototype.hasOwnProperty.call(delta, word) && !sameAuthoredData(delta[word], value)) {
-        throw new FlcmError(
-          "authoring",
-          "this override and the inherited child at that sublayer path give different values for " + word + ". Keep one of them — the child's value, or the override.",
-          { path: at + ".overrides[" + JSON.stringify(path) + "]." + word },
-        );
-      }
-      delta[word] = value;
-    }
-  }
-  return merged;
-}
-
-/** Structural equality over the plain data copySpec guarantees; key order is not a difference. */
-function sameAuthoredData(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const [ka, kb] = [Object.keys(a), Object.keys(b)];
-  return ka.length === kb.length && ka.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameAuthoredData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
