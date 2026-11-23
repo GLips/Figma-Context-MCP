@@ -38,6 +38,7 @@ import {
   assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, foldBuiltRootForDestination, attachLiveNode, resettleMovedNode,
 } from "./bridge.js";
 import { landTree } from "./land-tree.js";
+import { settlePageRootLanding } from "./page-root-landing.js";
 import { loadTreeResources, gateTreeResources, loadEditResources, gateEditResources } from "./verb-resources.js";
 import { recordObligations } from "./obligation.js";
 import { deriveConcurrentEditObligations, deriveEditPlanObligations, liveObligationSite, obligationsOnTarget, realizeOnlyChecksOf } from "./obligation-derivation.js";
@@ -200,19 +201,19 @@ function containerHandle(parent: any): Handle | undefined {
   return parent && parent.type !== "PAGE" ? mintHandle(parent) : undefined;
 }
 
-// `noteOverlap`: render's root lands on the page unseen, so it is told when it buried something (root-overlap.ts).
-interface PreparedInsert { kind: "insert"; dest: Destination; tree: WriteNode; resources: RenderResources; bindings?: InsertBindingPlan[]; noteOverlap: boolean }
+// `inheritsPlacement`: replace's root takes its target's spot, so the page-root rule (page-root-landing.ts) is not its.
+interface PreparedInsert { kind: "insert"; dest: Destination; tree: WriteNode; resources: RenderResources; bindings?: InsertBindingPlan[]; inheritsPlacement: boolean }
 // `layout` is the subject's parent-relative intent read BEFORE the reparent — under the OLD parent's
 // axes, the frame of reference the words were written in — authorized where it lands.
 interface PreparedPlacement { kind: "placement"; dest: Destination; layout: AuthorizedLiveLayout }
 
-function applyInsert(verb: string, { dest, tree, resources, bindings, noteOverlap }: PreparedInsert, span: ApplySpan): VerbResultBuilder<AuthoredTree> {
+function applyInsert(verb: string, { dest, tree, resources, bindings, inheritsPlacement }: PreparedInsert, span: ApplySpan): VerbResultBuilder<AuthoredTree> {
   // `bindings` is opted into ONLY for an insert landing inside a component (see RenderCtx.bindings):
   // without the list, buildNode throws on a bound node rather than dropping the authoring word.
   const ctx = beginRenderWalk({ ...resources, span }, { bindings: !!bindings });
   const fail = beginMutatingApply(dest.parent);
   try {
-    landTree(dest.parent, dest.place, tree, ctx, "flcm." + verb + ".spec", noteOverlap);
+    landTree(dest.parent, dest.place, tree, ctx, "flcm." + verb + ".spec", inheritsPlacement ? undefined : "flcm." + verb);
     // After the tree is attached and settled: the property references (and the slot properties this
     // insert declares) land in the same sealed span, so a bound layer is never on the canvas unbound.
     if (bindings) applyInsertBindings(bindings, ctx.bindings!);
@@ -279,7 +280,7 @@ function placeVerb(verb: string, anchor: PlacementAnchor, spec: NodeSpec, placem
       assertLiveNodeLandsUnderParent(liveRoot.node, dest.parent, subject, liveRoot.layout);
     }
     const bindings = prepareInsertBindings(subject, dest.parent, tree, resources);
-    return { kind: "insert", dest, tree, resources, bindings, noteOverlap: verb === "render" };
+    return { kind: "insert", dest, tree, resources, bindings, inheritsPlacement: false };
   }, (prepared, span) => applyInsert(verb, prepared, span));
 }
 
@@ -342,9 +343,10 @@ export function remove(target: Target): Promise<RemoveResult> {
  * original's `flcm/key` and quietly mints a duplicate address (see clearKeysDeep). The copy comes
  * back key-less; key it yourself if you want to address it later.
  *
- * In an auto-layout destination the copy lands after the original; in a FREE-FORM one it lands at
- * the original's exact coordinates — directly on top of it. That's the faithful-duplicate contract,
- * not an oversight: `edit` the copy's left/top to separate them.
+ * In an auto-layout destination the copy lands after the original; in a free-form frame it lands at
+ * the original's exact coordinates, directly on top of it (overlap inside a frame is ordinary
+ * design). On a PAGE it takes the page-root rule (page-root-landing.ts): with no `left`/`top` in
+ * its props it moves clear of what it would cover, as Figma's Duplicate does.
  */
 export function clone(target: Target, parent?: Target): Promise<Handle>;
 export function clone(target: Target, props: EditDelta, parent?: Target): Promise<Handle>;
@@ -434,6 +436,9 @@ export function clone(target: Target, propsOrParent?: EditDelta | Target, parent
           const entry: EditApplyEntry = { node: copy, plan, site: {}, tag: "flcm.clone", fail };
           runEditOperations([entry], scheduleEditEntries([entry], "flcm.clone"), beginRenderWalk({ ...resources, span }));
         }
+        // Last, so the copy's own edits (a resize, a move) decide what it covers.
+        const authored = edit?.patch.layout?.left !== undefined || edit?.patch.layout?.top !== undefined;
+        try { settlePageRootLanding(copy, "flcm.clone", authored ? "authored" : "default"); } catch (cause) { throw fail(cause); }
         // The cleanup reaches only this span. A failure after it (the lock's settle, a style link,
         // the finalizer) takes the ordinary rollback, which undoes the copy with the rest.
         return () => mintHandle(copy);
@@ -546,7 +551,7 @@ export function replace(target: Target, spec: NodeSpec): Promise<AuthoredTree> {
       }
       return false;
     };
-    return { kind: "insert", original: node, dest, tree, resources, bindings: prepareInsertBindings("flcm.replace", dest.parent, tree, resources, removes), noteOverlap: false };
+    return { kind: "insert", original: node, dest, tree, resources, bindings: prepareInsertBindings("flcm.replace", dest.parent, tree, resources, removes), inheritsPlacement: true };
   }, (prepared, span) => {
     const build = applyInsert("replace", prepared, span);
     if (!treeNodes(prepared.tree).some(node => node.liveId === prepared.original.id)) {
