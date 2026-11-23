@@ -65,6 +65,7 @@ export const WORD_GROUPS = {
   propertyDefinition: ["type", "name"],
   variantEntry: ["component", "variant"],
   variantsOptions: ["name", "description"],
+  variantAddEntry: ["from", "variant"],
   image: ["scaleMode", "placeholder", "opacity", "rotation", "filters", "blendMode"],
   // The bag a read prints, as the core codec lists it: CSS text, then the effects CSS has no word for.
   effects: CSS_EFFECTS_BAG_KEYS,
@@ -267,12 +268,15 @@ export function isNodeWord(word: string): boolean {
 // "unknown prop" would misdiagnose them, and no spelling near them is the word they mean.
 const POSITION_SPELLING = "position is not spelled with bare x/y — use `left`/`top` (naming either also lifts the node out of an auto-layout flow; `position: \"none\"` returns it), and `constraints` for how it responds to a parent resize";
 const FILL_SPELLING = "a node's color, text included, is its `fill`";
+const PROTOTYPE_SPELLING = "prototype links have no write word yet — read them with `flcm.flow(page or section)`, and write them with raw `node.setReactionsAsync(...)`";
 const NODE_FOREIGN_SPELLINGS: Readonly<Record<string, string>> = {
   x: POSITION_SPELLING,
   y: POSITION_SPELLING,
   color: FILL_SPELLING,
   background: FILL_SPELLING,
   backgroundColor: FILL_SPELLING,
+  reactions: PROTOTYPE_SPELLING,
+  interactions: PROTOTYPE_SPELLING,
 };
 // Built once: every props-taking entry asks for one, and the gate's happy path allocates nothing.
 const nodeBag = (layout: ReadonlySet<string>, why?: WordVocabulary["why"]): WordVocabulary => ({ every: NODE_BAG_WORDS, nested: { textStyle: TEXT_STYLE_WORDS, layout }, why, foreign: NODE_FOREIGN_SPELLINGS });

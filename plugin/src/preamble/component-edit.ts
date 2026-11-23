@@ -25,17 +25,16 @@
 // own words (a rename must be part of the same step as whatever else the delta says), bindings land
 // AFTER them (the node has to be what this delta makes it before it is wired to a property).
 
+import { spellVariantName, variantPairsOf } from "./variant-name.js";
 import { WriteNode, LiveRef, textOfRuns, ComponentEditWords, ComponentPropertyBinding, ComponentPropertyDefinitionEdit, ComponentPropertyDefinitionEdits } from "./ir.js";
 import { BoundLiveNode, RenderResources } from "./bridge.js";
 import { EditPlan, EditPlanFailure } from "./edit-plan.js";
 import {
-  PROPERTY_TYPES, PROPERTY_TYPE_WORD_FOR, BINDING_FIELD_WIRE_KEYS, FIELD_FOR_TYPE, PreparedDefinition,
-  compilePropertyDefinition, writeBindingReferences, quoted, agreedDefault, FRESH_LAYER_SHOWS, writeInheritedDefault, readableComponentOf, describeBinder, boundLayerValue, bindingsOf, matchPropertyNames, bareName, type LiveBindings,
-} from "./component-properties.js";
+  PROPERTY_TYPES, PROPERTY_TYPE_WORD_FOR, BINDING_FIELD_WIRE_KEYS, FIELD_FOR_TYPE, PreparedDefinition, compilePropertyDefinition, writeBindingReferences, quoted, agreedDefault, FRESH_LAYER_SHOWS, writeInheritedDefault, readableComponentOf, describeBinder, boundLayerValue, bindingsOf, matchPropertyNames, type LiveBindings } from "./component-properties.js";
 import { resolvePropertyName, InstanceEditPlan } from "./instance.js";
 import { compileBindingEditBag, noDeclaringComponentError } from "./compile-component-words.js";
 import { aNodeOfType, bindableFieldsOf } from "./vocabulary.js";
-import { instanceAncestorOf, editableComponentOwnerOf, variantSetOf, definitionOwnerOf, propertyDefinitionsOf } from "./identity.js";
+import { instanceAncestorOf, editableComponentOwnerOf, variantSetOf, definitionOwnerOf, propertyDefinitionsOf, bareName } from "./identity.js";
 import { own } from "./validate.js";
 import { FlcmError, describeNodeIdentity } from "./flcm-error.js";
 import { realizeAtWritePoint } from "./write-point.js";
@@ -56,6 +55,8 @@ interface ComponentDefinitionEditPlan {
   renames: { full: string; rename: string; name: string }[];
   /** Each add with the default its binders settled — what one addComponentProperty call takes. */
   adds: { add: AddedDefinition; defaultValue: PreparedDefinition["defaultValue"] }[];
+  /** A set axis's values renamed through `variantOptions`: each variant spelling `from` is renamed to `to`. */
+  variantValueRenames: { axis: string; from: string; to: string }[];
 }
 
 /**
@@ -148,7 +149,7 @@ function survivingDefinitions(
 export function planComponentDefinitionEdit(
   node: any, words: ComponentEditWords, subject: string, adds: ReadonlyMap<string, AddedDefinition>, bindersOf: (add: AddedDefinition) => PropertyBinder[],
 ): ComponentDefinitionEditPlan {
-  const plan: ComponentDefinitionEditPlan = { deletes: [], renames: [], adds: [] };
+  const plan: ComponentDefinitionEditPlan = { deletes: [], renames: [], adds: [], variantValueRenames: [] };
   if (words.description !== undefined) plan.description = words.description;
   const authored = words.propertyDefinitions;
   if (!authored) return plan;
@@ -174,6 +175,10 @@ export function planComponentDefinitionEdit(
     const twin = changed.get(full);
     if (twin !== undefined) throw new FlcmError("authoring", "the entry at " + twin + " already names " + JSON.stringify(bareName(full)) + " — name each property once. Merge the two entries.", { path: at });
     changed.set(full, at);
+    if (definitions[full].type === "VARIANT" && entry.name == null && (entry.type == null || entry.type === "variant") && entry.variantOptions != null) {
+      plan.variantValueRenames.push(...planVariantValueRenames(full, definitions[full], entry, at));
+      continue;
+    }
     const rename = planChangedDefinition(full, definitions[full], entry, at, node);
     if (rename === undefined) continue; // restates what the property already is: nothing to write
     plan.renames.push({ full, rename, name });
@@ -211,8 +216,8 @@ function assertNotVariantAxis(definition: any, full: string, at: string, node: a
   throw new FlcmError(
     "authoring",
     JSON.stringify(bareName(full)) + " is a VARIANT axis, and a set's axes ARE its member components' names — " +
-      "there is no definition to change. Rename this set's members" +
-      ' (flcm.edit(variantId, { name: "Size=Huge, State=Default" })) to change the axis, or remove the variants you don\'t want.',
+      "there is no definition to change. Rename an axis's values with variantOptions" +
+      ' ({ Size: { variantOptions: ["S", "M", "L"] } }), rename one member (flcm.edit(variantId, { name: "Size=Huge" })), or remove the variants you don\'t want.',
     { path: at, node: { type: node.type, name: node.name, id: node.id } },
   );
 }
@@ -291,6 +296,38 @@ function restatesVariantAxis(definition: any, entry: ComponentPropertyDefinition
 }
 
 /**
+ * A set axis's `variantOptions` written with new values renames them. Values match by name first, so
+ * a reordered list renames nothing: a value in both lists keeps its variants. Only the old values
+ * the list drops pair with the new values it adds, in order; two values can't swap names in one call.
+ * Figma derives the values' order from the variants, so the order itself isn't written.
+ */
+function planVariantValueRenames(full: string, definition: any, entry: ComponentPropertyDefinitionEdit, at: string): { axis: string; from: string; to: string }[] {
+  const raw = entry.variantOptions;
+  const where = at + ".variantOptions";
+  if (!Array.isArray(raw)) throw new FlcmError("authoring", "must be an array of the axis's values — got " + JSON.stringify(raw) + ".", { path: where });
+  const values = raw.map((value, i) => {
+    if (typeof value !== "string" || !value.trim() || /[=,]/.test(value)) {
+      throw new FlcmError("authoring", "a variant value is a non-empty string without \"=\" or \",\" (Figma spells a variant's axes in its layer name) — got " + JSON.stringify(value) + ".", { path: where + "[" + i + "]" });
+    }
+    return value.trim();
+  });
+  const twin = values.find((value, i) => values.indexOf(value) !== i);
+  if (twin !== undefined) throw new FlcmError("authoring", JSON.stringify(twin) + " is listed twice, and an axis's values are distinct.", { path: where });
+  const live: readonly string[] = definition.variantOptions || [];
+  const dropped = live.filter((value) => values.indexOf(value) === -1);
+  const added = values.filter((value) => live.indexOf(value) === -1);
+  if (dropped.length !== added.length) {
+    throw new FlcmError("authoring",
+      "renaming " + JSON.stringify(bareName(full)) + "'s values pairs each value the list drops with one it adds, and they don't pair up: it drops " +
+        (dropped.length ? quoted(dropped) : "none") + " and adds " + (added.length ? quoted(added) : "none") + ". " +
+        "List every current value (" + quoted(live) + "), each renamed in place; to remove a value, remove its variants.",
+      { path: where },
+    );
+  }
+  return dropped.map((from, i) => ({ axis: bareName(full), from, to: added[i] }));
+}
+
+/**
  * The definition writes — FIRST in the node's sealed span, so a rename and whatever else the same
  * delta says are one undo step. Deletes before renames before adds: that is the order the bag reads
  * in, and the only order under which freeing a name and re-declaring it can both land.
@@ -301,6 +338,7 @@ export function applyComponentDefinitionEdit(fail: EditPlanFailure, node: any, p
     const at = realizeAtWritePoint(node, [
       ...(plan.description === undefined ? [] : ["word:description" as const]),
       ...[...plan.deletes, ...plan.renames, ...plan.adds.map(({ add }) => add)].map(({ name }) => word(name)),
+      ...plan.variantValueRenames.map(({ axis }) => word(axis)),
     ]);
     if (plan.description !== undefined && at.writes.has("word:description")) node.description = plan.description;
     for (const { full, name } of plan.deletes) if (at.writes.has(word(name))) node.deleteComponentProperty(full);
@@ -313,6 +351,14 @@ export function applyComponentDefinitionEdit(fail: EditPlanFailure, node: any, p
       // didn't. A stale reference is wrong pixels with no error, which this surface never allows.
       const renamed = node.editComponentProperty(change.full, { name: change.rename });
       if (typeof renamed === "string" && renamed !== change.full) repointBoundSublayers(node, change.full, renamed);
+    }
+    // One variant at a time stays a whole set: each new value is one no variant spells yet.
+    for (const { axis, from, to } of plan.variantValueRenames) {
+      if (!at.writes.has(word(axis))) continue;
+      for (const member of node.children) {
+        const pairs = variantPairsOf(member.name);
+        if (pairs.some(([name, value]) => name === axis && value === from)) member.name = spellVariantName(pairs.map(([name, value]) => [name, name === axis && value === from ? to : value]));
+      }
     }
     const minted = new Map(plan.adds.filter(({ add }) => at.writes.has(word(add.name))).map(({ add, defaultValue }) => [add, node.addComponentProperty(add.name, add.figmaType, defaultValue) as string]));
     at.landed();

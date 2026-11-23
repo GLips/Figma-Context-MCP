@@ -451,7 +451,7 @@ function assertNoDefinitionBindingCrossReference(
     if (!definitions || !declarerPlan || ledger.failed(declarer)) continue;
     // Adds alone are no hazard: a new name resolves to nothing on the canvas, so a binding to it has
     // one reading (planEntryComponents), and every other name it could bind is one adds don't touch.
-    if (!definitions.deletes.length && !definitions.renames.length) continue;
+    if (!definitions.deletes.length && !definitions.renames.length && !definitions.variantValueRenames.length) continue;
     for (let namer = 0; namer < plans.length; namer++) {
       const namerPlan = plans[namer];
       if (namer === declarer || !namerPlan || ledger.failed(namer)) continue;

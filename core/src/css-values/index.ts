@@ -127,3 +127,5 @@ export type {
   PrintedCssStringEffects,
   PrintedCssTexture,
 } from "./effects.js";
+export { cssTransitionFromSnapshot, parseCssTransition, printCssTransition } from "./transition.js";
+export type { CssTransition } from "./transition.js";

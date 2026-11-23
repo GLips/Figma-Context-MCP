@@ -671,3 +671,46 @@ export interface NodeSnapshot {
    */
   overrides?: SnapshotOverride[];
 }
+
+/** The edge a directional prototype transition names, as Figma's enum spells it. */
+export type SnapshotTransitionDirection = "LEFT" | "RIGHT" | "TOP" | "BOTTOM";
+
+/** A prototype transition's curve: Figma's named curves and springs, or its custom ones with their numbers. */
+export type SnapshotEasing =
+  | {
+      type:
+        | "EASE_IN"
+        | "EASE_OUT"
+        | "EASE_IN_AND_OUT"
+        | "LINEAR"
+        | "EASE_IN_BACK"
+        | "EASE_OUT_BACK"
+        | "EASE_IN_AND_OUT_BACK"
+        | "GENTLE"
+        | "QUICK"
+        | "BOUNCY"
+        | "SLOW";
+    }
+  | { type: "CUSTOM_CUBIC_BEZIER"; bezier: { x1: number; y1: number; x2: number; y2: number } }
+  | {
+      type: "CUSTOM_SPRING";
+      spring: { mass: number; stiffness: number; damping: number; initialVelocity: number };
+    };
+
+/**
+ * A prototype transition (Figma `Transition`, decoupled), its duration in ms whatever the wire
+ * used. Only the directional kinds carry a direction and matchLayers.
+ */
+export type SnapshotTransition =
+  | {
+      type: "DISSOLVE" | "SMART_ANIMATE" | "SCROLL_ANIMATE";
+      durationMs: number;
+      easing: SnapshotEasing;
+    }
+  | {
+      type: "MOVE_IN" | "MOVE_OUT" | "PUSH" | "SLIDE_IN" | "SLIDE_OUT";
+      direction: SnapshotTransitionDirection;
+      matchLayers: boolean;
+      durationMs: number;
+      easing: SnapshotEasing;
+    };

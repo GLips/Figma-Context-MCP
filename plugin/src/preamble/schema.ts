@@ -38,13 +38,13 @@ export { INPUT_ALIASES };
 import type {
   FillInput, WriteImageUrl, Handle,
   ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetOptions, GetResult, ReadNode,
-  PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput,
+  PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput, VariantAddEntryInput,
   ComponentPropertyDefinitionEdits, ComponentPropertyBindingEdit,
   VariableInput, StyleInput, TokenIdentityInput, DesignTokens, DesignTokenLibraryQuery, LibraryDesignTokens, DesignTokenUsedQuery, UsedDesignTokens, DesignTokenDefinition, DefinedDesignTokens,
 } from "./ir.js";
 // The read verbs return the canonical read shape the shared simplify core emits. Relative (not ~/) so the
 // root toolchain, which imports this module for docs generation, resolves it without the plugin's paths.
-import type { CssEffectsInput, SimplifiedNode } from "@framelink/core";
+import type { CssEffectsInput, PrototypeFlow, SimplifiedNode } from "@framelink/core";
 import { CSS_FONT_WEIGHT_NAMES } from "@framelink/core";
 
 // ---- Author leaf-input types the schema references but can't structurally model in zod (they're loose
@@ -286,7 +286,7 @@ const FRAME_FIELDS = fieldsFor(WORD_GROUPS.frame)({
   clip: prop(z.boolean(), "Default false."),
   overflow: prop(
     z.enum(WORD_VALUES.overflow),
-    'Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn\'t (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`, and "scroll" in favour of "auto". A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`.',
+    'Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn\'t (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`. A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`.',
   ),
   overflowX: prop(z.enum(WORD_VALUES.overflow), "As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins."),
   overflowY: prop(z.enum(WORD_VALUES.overflow), "As `overflowX`, for the vertical axis."),
@@ -560,7 +560,7 @@ const COMPONENT_DEFINITION_FIELDS = fieldsFor(WORD_GROUPS.componentDefinition)({
   description: prop(z.string(), "Shown beside the component in Figma's assets panel."),
   propertyDefinitions: prop(
     z.custom<ComponentPropertyDefinitionEdits>(),
-    "COMPONENT / COMPONENT_SET, under edit: add (bound in the same editMany), rename or delete a property; a read's own entry restates as a no-op. See Changing a component.",
+    "COMPONENT / COMPONENT_SET, under edit: add (bound in the same editMany), rename or delete a property, or rename a set axis's values through variantOptions; a read's own entry restates as a no-op. See Changing a component.",
     "{ [name]: { type?, name?, variantOptions? } | null }",
   ),
 });
@@ -683,6 +683,19 @@ const VARIANTS_FIELDS = fieldsFor(WORD_GROUPS.variantsOptions)({
   description: COMPONENT_FIELDS.description,
 });
 
+// One entry of flcm.variants.add — both fields required, as for flcm.variants.
+const VARIANT_ADD_ENTRY_FIELDS = fieldsFor(WORD_GROUPS.variantAddEntry)({
+  from: z
+    .custom<Target>()
+    .describe("The variant of this set the new one is copied from, bindings and all.")
+    .meta({ type: "component target" }),
+  variant: z
+    .custom<Record<string, string>>()
+    .describe('The axes the copy changes: { Size: "Medium" }. Every other axis keeps from\'s value.')
+    .meta({ type: "{ [axis]: value }" }),
+});
+
+
 const ComponentOptionsSchema = z.object(COMPONENT_FIELDS);
 export type ComponentOptions = z.infer<typeof ComponentOptionsSchema>;
 const VariantsOptionsSchema = z.object(VARIANTS_FIELDS);
@@ -798,7 +811,12 @@ export interface Flcm {
   // component IS, in the set's axes. The set lands where the first component sat, and the variant
   // axes become the set's own `variant` properties — the ones INSTANCE's `componentProperties`
   // then select by.
-  variants(entries: VariantEntryInput[], options: VariantsOptions): Promise<Handle>;
+  // `add` grows a live set by copying its own members with every binding kept, the path a raw
+  // node.clone() + appendChild silently loses slot, text and boolean bindings on.
+  variants: {
+    (entries: VariantEntryInput[], options: VariantsOptions): Promise<Handle>;
+    add(set: Target, entries: VariantAddEntryInput[]): Promise<Handle[]>;
+  };
   // A raster image fill value — a paint you pass to any node's `fill`. The bytes are fetched
   // server-side (the sandbox reaches nothing); an unfetchable/blocked/invalid url fails loud.
   image(url: string, opts?: ImageOpts): WriteImageUrl;
@@ -840,6 +858,9 @@ export interface Flcm {
   findOne(query?: FindQuery, predicate?: ReadPredicate): Promise<SlimHandle>;
   // The user's current selection, as slim handles (same shape as find) — the on-ramp for "edit the selected …".
   selection(): Promise<SlimHandle[]>;
+  // The prototype of a page or section (the current page when omitted): each screen's links in web
+  // words, its starting points, dead ends, unreachable screens and broken links. Computed data.
+  flow(target?: Target): Promise<PrototypeFlow>;
   // The variables and styles a write can bind: the file's own in full, plus counts of the library tokens
   // it uses and of its enabled libraries. Each entry's `reference` is what a read emits for a prop bound to it.
   designTokens(): Promise<DesignTokens>;
@@ -886,13 +907,14 @@ export const VERBS: VerbDoc[] = [
   {"category": "render", "signature": "await flcm.render(spec)", "builds": "the spec copied with ids on every node", "args": "Place on the current page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call."},
   {"category": "structure", "signature": "await flcm.append(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the last child. Unmentioned live children remain."},
   {"category": "structure", "signature": "await flcm.prepend(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the first child."},
-  {"category": "structure", "signature": "await flcm.insertBefore(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately before the sibling."},
-  {"category": "structure", "signature": "await flcm.insertAfter(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately after the sibling."},
+  {"category": "structure", "signature": "await flcm.insertBefore(sibling, spec)", "quickStart": "await flcm.insertBefore/After(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately before the sibling."},
+  {"category": "structure", "signature": "await flcm.insertAfter(sibling, spec)", "quickStart": null, "builds": "the spec copied with ids on every node", "args": "Place immediately after the sibling."},
   {"category": "structure", "signature": "await flcm.replace(target, spec)", "builds": "the spec copied with ids on every node", "args": "Place in the target position, then remove the target. New roots inherit omitted placement and size; explicit props win."},
   {"category": "structure", "signature": "await flcm.remove(target)", "builds": "{ removedId, from? } or { absentId }", "args": "Delete the node and subtree. from is the former parent handle, absent for pages. An id or handle naming no live node changes nothing and returns { absentId }, so `for (const id of ids) await flcm.remove(id)` needs no try/catch. A key that matches nothing still throws."},
   {"category": "structure", "signature": "await flcm.clone(target, props?, parent?)", "builds": "the copy's handle", "args": "Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover."},
   {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions."},
   {"category": "component", "signature": "await flcm.variants(entries, options)", "builds": "a COMPONENT_SET handle", "args": "Each entry is { component: target, variant: { axis: value } }. options names the set."},
+  {"category": "component", "signature": "await flcm.variants.add(set, entries)", "builds": "the new variants' handles, in entry order", "args": "Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. An axis the set lacks is added; existing variants take \"Default\", and the reply names the call that renames it."},
   {"category": "component", "signature": "await flcm.detach(target)", "builds": "a FRAME handle", "args": "Detach an instance. Root and descendant ids change."},
   {"category": "edit", "signature": "await flcm.edit(target, changes)", "builds": "an updated handle", "args": "Apply only the named props. Structure changes use placement verbs."},
   {"category": "edit", "signature": "await flcm.editMany(entries)", "builds": "updated handles in entry order", "args": "One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes."},
@@ -900,6 +922,7 @@ export const VERBS: VerbDoc[] = [
   {"category": "read", "signature": "await flcm.find(query?, predicate?)", "builds": "slim handles[]", "args": "Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it."},
   {"category": "read", "signature": "await flcm.findOne(query?, predicate?)", "builds": "one slim handle", "args": "Like find; throws unless exactly one matches."},
   {"category": "read", "signature": "await flcm.selection()", "builds": "slim handles[]", "args": "The current selection."},
+  {"category": "read", "signature": "await flcm.flow(target?)", "quickStart": "await flcm.flow(page?)", "builds": "{ scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? }", "args": "The prototype of a page or section, the current page when omitted. Each screen lists its links, such as { from, on: \"click\", go: id, transition: \"push from-right 300ms ease-out\" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow."},
   {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height, lines?, oneLineWidth? }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line."},
   {"category": "tokens", "signature": "await flcm.designTokens(from?)", "builds": "{ variables, styles, used, libraries }, { variables, styles } or { variables }", "args": "With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles."},
   {"category": "tokens", "signature": "await flcm.defineDesignTokens(definition)", "builds": "{ collections, variables, styles, removed }", "args": "Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles."},
@@ -957,6 +980,7 @@ export const FIELD_GROUPS = {
   propertyDefinition: PROPERTY_DEFINITION_FIELDS,
   variantEntry: VARIANT_ENTRY_FIELDS,
   variantsOptions: VARIANTS_FIELDS,
+  variantAddEntry: VARIANT_ADD_ENTRY_FIELDS,
   image: IMAGE_FIELDS,
   effects: EFFECTS_FIELDS,
 } as const satisfies Record<WordGroup | "edit", Record<string, z.ZodType>>;

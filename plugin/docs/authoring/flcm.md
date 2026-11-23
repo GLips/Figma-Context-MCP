@@ -51,7 +51,7 @@ Assigning into session copies plain objects and arrays, so mutate the stored val
 
 ### Fidelity and scope
 
-flcm refuses what it can't write as authored rather than guess. A value outside the CSS subset, a layout word the node can't realize, and a concept with no create path, such as prototype interactions, all throw an error naming the value and the fix, never a guess or a silent no-op. Errors name the verb and the path to the node, such as `spec.children[3].children[1]`.
+flcm refuses what it can't write as authored rather than guess. A value outside the CSS subset, a layout word the node can't realize, and a concept with no create path, such as prototype links (read them with `flcm.flow`; write them with raw `setReactionsAsync`), all throw an error naming the value and the fix, never a guess or a silent no-op. Errors name the verb and the path to the node, such as `spec.children[3].children[1]`.
 
 Some departures render without an error. A font family Figma doesn't have falls back, and a weight or italic the family lacks snaps to its nearest style; each comes back in the returned handle's `warnings`, as does a size the layout resolved differently from what you wrote. A character the font can't draw renders as nothing, with no warning at all (see unrenderable glyphs under the TEXT props). So a run without errors means the script was valid, not that the canvas looks right: check it with a screenshot (see "Check what you built" in the recipes).
 
@@ -180,7 +180,7 @@ To orient in a large or unfamiliar file, list the pages (`flcm.page.current()` r
 
 `readOnlySource` records what the producer decoded before converting to CSS: exact measurements, disabled paints and effects, paint stacks, resolved text runs, the literal values behind token references, constraints, blend modes, clipping and component metadata. The ordinary fields stay the authoring vocabulary; writing `readOnlySource` changes nothing, and `clone` is how to keep live state a spec can't express.
 
-Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. Prototype interactions, vector networks, video paints, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Being able to read a node type doesn't mean a verb can create it.
+Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. Vector networks, video paints, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Prototype links are read with `flcm.flow` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
 
 ### Warnings
 
@@ -189,6 +189,27 @@ A warning is `{ id, message, prop?, authored?, realized? }`: a divergence names 
 Warnings on nodes you neither returned nor logged appear as `[warn]` lines in the reply's summary; logging a node prints its warnings with it and drops them from the summary, and a later warning appears even for a node already logged. Writes that land after your code returns are reported only in the summary.
 
 Warnings about how the canvas stands (overflow, a text cut off or spilling out of its box, a new root landing on top of other work) describe the canvas as the call leaves it: one a later write in the same call fixes is not reported. Each sits on the node it describes: the container, the text, or the root. Everything else is a warning about one write. Warnings describe this run, not the document.
+
+### Prototype flow
+
+`await flcm.flow(target?)` reads the prototype of a page or a section, the current page when omitted, as a graph. Screenshots can't show a link and `get` carries none, so read it back after wiring links:
+
+```js
+{ scope: { id, name, type },
+  starts: [{ name: "Main flow", screen: "1:2" }],
+  screens: [
+    { id: "1:2", name: "Onboarding 1", links: [{ from: { id: "I1:9;5:3", name: "Continue" }, on: "click", go: "1:3", transition: "push from-right 300ms ease-out" }] },
+    { id: "1:7", name: "Loading", links: [{ after: 1800, go: "1:8" }] },
+    { id: "1:9", name: "History", inherits: ["4:40"] } ],
+  components: [{ id: "4:40", name: "Tab Bar", links: [{ from: { id: "4:44", name: "Tab/Home" }, on: "click", go: "1:5" }] }],
+  deadEnds: ["1:12"], unreachable: ["1:14"], broken: [{ screen: "1:6", from: { id: "1:20", name: "Back" }, missing: ["9:99"] }] }
+```
+
+Screens are the frames directly on the page or in a section, plus anything there a link or start names. Each link sits under the screen holding its source; `from` names the source and is absent when it is the screen itself. A link a component carries is listed once under `components`, and each screen holding an unchanged instance names it in `inherits`; an instance that changes, adds or drops any link lists all of its links on its screen. A variant a link switches to is a state with links of its own: it is listed once under `components` (`"Menu, State=Open"`), and its links count for the screen holding the instance, so a menu whose open state links onward is no dead end. Each instance is followed on its own, and switching back to the variant it showed returns to its own links, overrides kept.
+
+The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`, `mouseleave`, `mousedown`, `mouseup` (with `delay` in ms), `keydown` (with `keys` as KeyboardEvent.key names), `ended` or `timeupdate` (with `at` in ms); a timer is `after: ms`; `on: null` is a link with no trigger, which nothing fires. `go` navigates, `swap` replaces what shows (the screen, or the overlay the link sits in) without a history entry, `open` shows an overlay, `back`, `close`, `url` (`target: "_blank"` for a new tab), `scrollTo`, and `variant: { Axis: "Value" }` changes the variant of the component the link sits in, with `of: setId` when it changes another's (a nested instance changing its parent's). Variable, conditional and media actions keep Figma's type in `action`. A reaction with several actions lists them in `actions`. `transition` is one shorthand: kind, the edge the incoming screen comes from (`from-bottom` for a sheet) or the outgoing one leaves by (`to-left`), then duration and easing (`"move-in from-bottom 250ms ease-in-out"`). An instant link has none. `resetScroll`, `resetVideo` and `resetState` appear only when set.
+
+`deadEnds` are screens with no way out: no back, close or url, and no go, swap or open to another screen. `unreachable` are screens no start reaches through go, swap and open links; with no start in scope it is absent and a `note` says so. A link with no trigger counts for neither. `broken` names each listed link that points at a node no longer there, with those ids in `missing` (null where it names none); only those destinations drop out of the checks, so another branch of the same link still counts. A link to a screen outside the scope keeps its `go`, and `elsewhere` names that screen. A link to a section keeps the section's id, and `sections` names it; a section is never a screen, and Figma opens the frame in it the viewer last visited, so every frame inside counts as one the link may reach. A section holding the scope leads back to every frame in scope. Writing links has no flcm word yet: use raw `node.setReactionsAsync`.
 
 ## The verbs
 
@@ -206,6 +227,7 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 | `await flcm.clone(target, props?, parent?)` | the copy's handle | Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover. |
 | `await flcm.component(specOrTarget, options?)` | the spec copied with ids and root type COMPONENT | Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions. |
 | `await flcm.variants(entries, options)` | a COMPONENT_SET handle | Each entry is { component: target, variant: { axis: value } }. options names the set. |
+| `await flcm.variants.add(set, entries)` | the new variants' handles, in entry order | Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. An axis the set lacks is added; existing variants take "Default", and the reply names the call that renames it. |
 | `await flcm.detach(target)` | a FRAME handle | Detach an instance. Root and descendant ids change. |
 | `await flcm.edit(target, changes)` | an updated handle | Apply only the named props. Structure changes use placement verbs. |
 | `await flcm.editMany(entries)` | updated handles in entry order | One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes. |
@@ -213,6 +235,7 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 | `await flcm.find(query?, predicate?)` | slim handles[] | Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it. |
 | `await flcm.findOne(query?, predicate?)` | one slim handle | Like find; throws unless exactly one matches. |
 | `await flcm.selection()` | slim handles[] | The current selection. |
+| `await flcm.flow(target?)` | { scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? } | The prototype of a page or section, the current page when omitted. Each screen lists its links, such as { from, on: "click", go: id, transition: "push from-right 300ms ease-out" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow. |
 | `await flcm.measure(target)` | { x, y, width, height, lines?, oneLineWidth? } | Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line. |
 | `await flcm.designTokens(from?)` | { variables, styles, used, libraries }, { variables, styles } or { variables } | With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles. |
 | `await flcm.defineDesignTokens(definition)` | { collections, variables, styles, removed } | Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles. |
@@ -331,7 +354,7 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | --- | --- | --- |
 | `layout` | { mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? } | Container settings plus placement under the parent; both tables follow. |
 | `clip` | boolean | Default false. |
-| `overflow` | "auto" \| "visible" | Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn't (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`, and "scroll" in favour of "auto". A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`. |
+| `overflow` | "auto" \| "visible" | Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn't (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`. A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`. |
 | `overflowX` | "auto" \| "visible" | As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins. |
 | `overflowY` | "auto" \| "visible" | As `overflowX`, for the vertical axis. |
 | `variableModes` | { [collection]: mode \| null } | Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones. |
@@ -884,8 +907,27 @@ const set = await flcm.variants(
 
 - Every entry names the same axes, order-free; the first entry's key order is the set's. Names and values are non-empty with no `=` or `,` (Figma's variant-name grammar); no two entries may name the same combination.
 - Each component is renamed to that grammar (`Size=Large, State=Default`) as it joins. `name` is required, or Figma names the set after the first member's axes. The set lands where the first component sat: its parent, its index.
-- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at `flcm.component`, a library component fails loud, and a component already in a set fails loud naming it (there is no add-to-a-set form).
+- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at `flcm.component`, a library component fails loud, and a component already in a set fails loud naming it (grow its set with `flcm.variants.add`).
 - Figma merges members' same-named properties into one set property with a single default, so members whose text properties of one name hold different copy fail loud, naming each value. Make the copy agree, or delete that property from each member (`propertyDefinitions: { Title: null }`) and give each variant its text through instance overrides.
+
+### Growing a set — `flcm.variants.add`
+
+`await flcm.variants.add(set, entries)` adds variants to a live set by copying its own: each entry is `{ from, variant }`, a variant of the set and the axes its copy changes. It returns the new variants' handles in entry order.
+
+```js
+// The set's two sizes gain a Tone axis: each becomes Tone=Default, and a Dark copy of each joins.
+const [smallDark, largeDark] = await flcm.variants.add(set, [
+  { from: small.id, variant: { Tone: "Dark" } },
+  { from: large.id, variant: { Tone: "Dark" } },
+]);
+// Rename the placeholder: values match by name, so only Default → Light changes.
+await flcm.edit(set, { propertyDefinitions: { Tone: { variantOptions: ["Light", "Dark"] } } });
+```
+
+- **Every binding comes along.** A copy's text, boolean, instance-swap and slot layers stay bound to the set's properties. Don't `clone()` a variant and `appendChild` it yourself: Figma drops those bindings, and nothing says so. A `flcm.get` of a set warns about any layer a variant leaves unbound where its siblings bind it, naming each layer to bind.
+- **An entry naming an axis the set lacks adds it.** Every existing variant takes the value `"Default"`, and the reply names the `variantOptions` edit that renames it. A copy matching any variant (or another entry) is refused naming it, and nothing is written until every name checks out.
+- **Existing instances keep showing their variant.** The default variant (the set's first) stays first.
+- In a set without auto-layout, the copies fill rows below the current variants and the set grows to hold them; with auto-layout, the set arranges them. To bring in a standalone component, `flcm.clone(component, { name }, set)`.
 
 ### Changing a component — `flcm.edit`
 
@@ -910,7 +952,7 @@ await flcm.editMany([
 - **A new `slot` can't be declared here**: insert a bound frame instead (below).
 - **Renaming** re-suffixes the property and re-points every bound layer. **Deleting** frees the layers it drove.
 - **A type can't change** (Figma has no such call): delete and re-declare.
-- **A variant axis is not a definition.** A set's axes ARE its members' names, so rename the member components; a `propertyDefinitions` edit aimed at a variant is refused pointing at the set.
+- **A variant axis is not a definition.** A set's axes ARE its members' names. Rename an axis's values on the set with `variantOptions` (`{ Tone: { variantOptions: ["Light", "Dark"] } }`): values match by name, so a reordered list renames nothing, and only the values the list drops are renamed, in order, to the ones it adds. Two values can't swap names in one call. A `propertyDefinitions` edit aimed at a variant is refused pointing at the set.
 
 ### Binding a layer — `componentPropertyReferences` under edit
 

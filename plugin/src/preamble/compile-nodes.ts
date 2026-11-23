@@ -467,15 +467,14 @@ export function compileEffectsSlot(wn: WriteProps, value: unknown, nodeType: str
 
 const OVERFLOW_VALUES: ReadonlySet<WordValue<"overflow">> = new Set(WORD_VALUES.overflow);
 
-// One axis's overflow word. "hidden" is refused because clipping is `clip`'s alone, and "scroll" because
-// "auto" is the one spelling a read prints for a scrolling axis: one spelling per fact.
+// One axis's overflow word. "hidden" is refused because clipping is `clip`'s alone. CSS's "scroll" is a
+// silent input alias of "auto" (ADR 0015): Figma has one scrolling setting per axis, so nothing is lost,
+// and it stays out of the vocabulary so the docs and reads only ever say "auto".
 function scrollsOnAxis(value: unknown, at: string): boolean {
   if (value === "hidden") {
     throw new FlcmError("authoring", 'overflow "hidden" is `clip: true` in flcm; overflow only says whether the frame scrolls ("auto" or "visible").', { path: at });
   }
-  if (value === "scroll") {
-    throw new FlcmError("authoring", 'overflow "scroll" is spelled "auto" in flcm, as reads print it; Figma has one scrolling setting per axis.', { path: at });
-  }
+  if (value === "scroll") return true;
   return assertEnum(at, value, OVERFLOW_VALUES) !== "visible";
 }
 

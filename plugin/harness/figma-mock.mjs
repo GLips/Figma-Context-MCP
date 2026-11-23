@@ -486,6 +486,11 @@ class Node {
     figma.currentPage.appendChild(copy);
     return copy;
   }
+  // Live: the box changes and no child follows its constraints.
+  resizeWithoutConstraints(w, h) {
+    this._fixedW = this._bounded(w, "Width");
+    this._fixedH = this._bounded(h, "Height");
+  }
   resize(w, h) {
     if (this.children) this._settleConstraintReflow();
     const before = this.children ? { w: this.width, h: this.height } : null;
@@ -1070,7 +1075,17 @@ class Node {
       throw new Error("Cannot call componentPropertyDefinitions on a variant — use the parent COMPONENT_SET");
     }
     if (this.type !== "COMPONENT" && this.type !== "COMPONENT_SET") return undefined;
-    return JSON.parse(JSON.stringify(this._defs || {}));
+    const defs = JSON.parse(JSON.stringify(this._defs || {}));
+    if (this.type !== "COMPONENT_SET") return defs;
+    // Live derives a set's axes from its variants' names, in the order they first appear.
+    for (const [name, def] of Object.entries(defs)) if (def.type === "VARIANT") delete defs[name];
+    for (const member of this.children) {
+      for (const [axis, value] of Object.entries(member.variantProperties || {})) {
+        const def = defs[axis] || (defs[axis] = { type: "VARIANT", defaultValue: value, variantOptions: [] });
+        if (!def.variantOptions.includes(value)) def.variantOptions.push(value);
+      }
+    }
+    return defs;
   }
   set componentPropertyDefinitions(v) { this._defs = v; }
   // Returns the suffixed name, like live ("Label#<id>"); a VARIANT axis keeps its bare name.
@@ -1448,6 +1463,7 @@ function cloneSubtree(src) {
   n._fontName = JSON.parse(JSON.stringify(src._fontName));
   n._rangeFonts = JSON.parse(JSON.stringify(src._rangeFonts || []));
   n._plugin = { ...src._plugin };
+  n._reactions = JSON.parse(JSON.stringify(src._reactions));
   // A duplicate carries the source's notes, pinned properties and all — live clone() does, which is
   // how a pending task ends up on the copy too. Deep-copied so the two nodes' notes don't alias.
   if (src.annotations) n.annotations = JSON.parse(JSON.stringify(src.annotations));
@@ -1482,6 +1498,9 @@ function cloneInto(mainNode, instId, isRoot) {
   copyTokenState(mainNode, n);
   n.fontName = JSON.parse(JSON.stringify(mainNode._fontName));
   n._rangeFonts = JSON.parse(JSON.stringify(mainNode._rangeFonts || []));
+  // An instance sublayer reads its definition's prototype links until overridden, as live does. Copied
+  // at instancing: links set on the main afterwards don't reach existing instances here.
+  n._reactions = JSON.parse(JSON.stringify(mainNode._reactions));
   // A nested INSTANCE stays an instance inside the clone: it keeps its own main component and its
   // own property values, which is what makes swapComponent/setProperties on it legal in Figma.
   if (mainNode.type === "INSTANCE") {
@@ -1693,6 +1712,9 @@ export function createFigmaMock() {
   // The user's current selection — what flcm.selection() reads. A plain array a scenario sets directly
   // (figma.currentPage.selection = [node, …]); empty by default, like a fresh page.
   page.selection = [];
+  // Prototype starting points live on the page; prototypeStartNode is their deprecated single form.
+  page.flowStartingPoints = [];
+  page.prototypeStartNode = null;
   // Under `documentAccess: dynamic-page` a PageNode must be loadAsync'd before exportAsync reads it.
   // The current page is always loaded in live Figma, so this resolves immediately — it exists so a
   // caller that correctly awaits it isn't punished by the mock for doing the right thing.
@@ -1744,6 +1766,8 @@ export function createFigmaMock() {
       const created = new Node("PAGE");
       created.name = "Page " + (this.root.children.length + 1);
       created.selection = [];
+      created.flowStartingPoints = [];
+      created.prototypeStartNode = null;
       created.loadAsync = async () => {};
       created.on = created.off = () => {};
       created.parent = this.root;
@@ -1752,6 +1776,7 @@ export function createFigmaMock() {
     },
     async setCurrentPageAsync(target) { this.currentPage = target; },
     createFrame() { return new Node("FRAME"); },
+    createSection() { return new Node("SECTION"); },
     // Live createText seeds a default black fill — buildText's present-empty fills clear ("none")
     // only means something against it.
     createText() {
