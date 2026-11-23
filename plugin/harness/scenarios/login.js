@@ -4,7 +4,7 @@
  */
 // LOGIN WALK (full leaf fidelity) — the Phase-1 tracer for the flcm rebuild. Exercises the whole spine
 // PLUS slice-2's CSS leaves: a linear-gradient background, a radial-gradient corner glow, a card with a
-// box-shadow + background-blur (via flcm.effects sugar), rgba/#hex solids, stroke + radius, a numeric
+// box-shadow + background-blur (an effects bag of CSS strings), rgba/#hex solids, stroke + radius, a numeric
 // fontWeight snapped against the Inter ladder, and letterSpacing/lineHeight coercion.
 
 const field = (key, label, placeholder) => ({
@@ -77,10 +77,7 @@ const screen = {
       fill: "rgba(255,255,255,0.04)",
       stroke: "rgba(255,255,255,0.08)",
       strokeWidth: 1,
-      effects: flcm.effects({
-        shadow: { y: 12, blur: 32, color: "rgba(0,0,0,0.18)" },
-        backgroundBlur: 16,
-      }),
+      effects: { boxShadow: "0px 12px 32px rgba(0,0,0,0.18)", backdropFilter: "blur(16px)" },
       children: [
         field("email", "Email", "you@example.com"),
         field("password", "Password", "••••••••"),
