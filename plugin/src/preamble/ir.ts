@@ -375,9 +375,9 @@ export interface WriteLayout {
 //              Sizing words apply to the canvas; fills/strokes repaint the vectors INSIDE it.
 // Both arms are normalized at compile time (path data is already Figma's absolute M/L/C/Q/Z subset
 // by the time it reaches the bridge), so the render side never re-parses author input.
-export type WriteVectorSource =
-  | { kind: "path"; paths: Readonly<NonNullable<SimplifiedNode["vectorPaths"]>>; scale?: number }
-  | { kind: "svg"; markup: string };
+export type WriteVectorSource = PathVectorSource | { kind: "svg"; markup: string };
+/** The path arm, which an edit of a live path also carries: with no `scale` there, the vector keeps its box. */
+export type PathVectorSource = { kind: "path"; paths: Readonly<NonNullable<SimplifiedNode["vectorPaths"]>>; scale?: number };
 
 // A WriteNode's props without the `type` discriminant — the shape edit's partial delta compiles to
 // (a delta nudges an existing node, so it never carries a createable type), and what the prop

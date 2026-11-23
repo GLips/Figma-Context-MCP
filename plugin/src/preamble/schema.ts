@@ -443,11 +443,12 @@ const PATH_FIELDS = fieldsFor(WORD_GROUPS.path)({
     .optional()
     .describe(
       "SVG path data; relative and shorthand commands are normalized. The box is the path's bounding " +
-        "box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg.",
+        "box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg. " +
+        "Under edit, new path data keeps the vector's current box unless `scale` is beside it.",
     ),
   scale: prop(
     z.number(),
-    "Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word.",
+    "Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word. Under edit it goes beside d or vectorPaths and sizes the new path as render would.",
   ),
   fill: APPEARANCE_FIELDS.fill,
   stroke: APPEARANCE_FIELDS.stroke,
@@ -583,6 +584,9 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   text: TEXT_FIELDS.text,
   textStyle: TEXT_FIELDS.textStyle,
   boldWeight: TEXT_FIELDS.boldWeight,
+  d: PATH_FIELDS.d,
+  vectorPaths: PATH_FIELDS.vectorPaths,
+  scale: PATH_FIELDS.scale,
   // The INSTANCE words. Reused from the compiler's group (not restated), because editing an
   // instance is the same vocabulary `get` reports on it and `INSTANCE` creates it with —
   // there is no separate "change the variant" verb. The per-type gate keeps them off every other

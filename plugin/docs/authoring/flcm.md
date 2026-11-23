@@ -455,8 +455,8 @@ Bare geometry: the node's box is the path's bounding box, so there is no `width`
 | Prop | Type | Notes |
 | --- | --- | --- |
 | `vectorPaths` | Array<{ data: string; windingRule: "NONZERO" \| "EVENODD" \| "NONE" }> | Native path records for multiple paths or even-odd winding. Use exactly one of d, vectorPaths, or svg. |
-| `d` | string | SVG path data; relative and shorthand commands are normalized. The box is the path's bounding box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg. |
-| `scale` | number | Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word. |
+| `d` | string | SVG path data; relative and shorthand commands are normalized. The box is the path's bounding box: `width`/`height` are ignored with a warning, so use `scale`. Use exactly one of d, vectorPaths or svg. Under edit, new path data keeps the vector's current box unless `scale` is beside it. |
+| `scale` | number | Multiplies the natural bounding box. One positive number, so the art keeps its proportions; the path form's only size word. Under edit it goes beside d or vectorPaths and sizes the new path as render would. |
 
 ### VECTOR — svg props (`svg`)
 
@@ -744,7 +744,7 @@ A path has no canvas, so it has no `width`/`height`: its box is the geometry you
 
 `svg` imports markup through Figma's own SVG import: one vector per shape, inside a frame. Size words apply to that frame, and its art scales with it. `fill` and `stroke` beside `svg` repaint every vector inside, overriding the colors written into the markup — so one icon's markup serves every theme ("none" clears them). Stroke weight is left alone; it is part of the drawing's proportions.
 
-An id-bearing VECTOR accepts d or vectorPaths as a geometry edit and preserves its live identity, and `edit(id, { width, height })` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use `flcm.clone` to preserve a box that was resized live.
+A live path takes new geometry and keeps its identity: `edit(id, { d })`, an `editMany` entry, or an id-bearing VECTOR placed with d or vectorPaths. The new path keeps the vector's current box; add `scale` beside it to size it as render would, its natural box times scale. `edit(id, { width, height })` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use `flcm.clone` to preserve a box that was resized live.
 
 ## edit() / editMany() — changing existing nodes
 
@@ -755,7 +755,6 @@ An id-bearing VECTOR accepts d or vectorPaths as a geometry edit and preserves i
 Create words that edit refuses:
 
 - `key` — it is how later calls address the node, and re-keying could mint a duplicate address; set it in the render that creates the node, or rename the node with `name`.
-- `vectorPaths`, `d`, `scale` (VECTOR) — path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values).
 - `svg` (VECTOR) — imported markup becomes a frame of vectors; to change the art, `replace` the node with a new svg VECTOR.
 
 Types you can edit but never create:

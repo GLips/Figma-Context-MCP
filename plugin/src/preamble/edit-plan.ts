@@ -80,7 +80,7 @@ import { FlcmError, type FlcmLocation } from "./flcm-error.js";
 
 import {
   WriteNode, WriteProps, WriteLayout, WriteTextStyle, InstanceEditWords, ComponentEditWords,
-  ComponentPropertyBindingEdit, namesFontIdentity,
+  ComponentPropertyBindingEdit, namesFontIdentity, type PathVectorSource,
 } from "./ir.js";
 import { applyAnnotations } from "./annotation-categories.js";
 import { beginMutatingApply } from "./verb-error.js";
@@ -91,7 +91,7 @@ import { holdPivot, settlePivot, queuePaintWrite, type ApplySpan } from "./apply
 import {
   applyPaint, applySceneProps, applyAuthorizedRotation, applyLiveContainer, applyLivePlacement, applyLiveOwnSizing, applyLiveCover,
   applyLiveConstraints, trackLiveSizing, settleLiveNodePercentSize, settleLiveNodePercentPosition, resolveLiveLayoutDelta, applyTextProps,
-  applyTextClamp, applyStyleSlots, writeNodePaintStacks, ApplyResources, BatchLayoutDeltas, InstancePlan, BecomesContainer,
+  applyTextClamp, applyStyleSlots, writeNodePaintStacks, writeLivePathGeometry, ApplyResources, BatchLayoutDeltas, InstancePlan, BecomesContainer,
 } from "./bridge.js";
 import { instanceContextOf, type InstanceContextFacts } from "./identity.js";
 import {
@@ -105,7 +105,7 @@ import { own, rejectNonDeltaWords as rejectNonDeltaWordsAgainst, assertDeltaNotE
 import { liveFontWords, assertTextEditFontsLoaded, assertTextFontsAvailable, EditFontNeed, FontMap } from "./fonts.js";
 import { variableModeFor, type ResolvedTokens } from "./tokens.js";
 import { applyVariableModes } from "./variable-modes.js";
-import { compileNodeLocalProps, compileNodeLayout } from "./compile-nodes.js";
+import { compileNodeLocalProps, compileNodeLayout, compilePathSource } from "./compile-nodes.js";
 import { compileTextStyleWords, compileTextContent, assertRunColorsBesideFillStyle, assertLineClampCount } from "./compile-text.js";
 import {
   compileComponentPropertyBag, compileOverrideBag, compileSlotsBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
@@ -181,7 +181,24 @@ function compileDeltaPatch(changes: EditDelta, legal: ReadonlySet<string>, node:
   const layout = compileNodeLayout(changes, node.type, subject);
   if (layout) patch.layout = layout;
   if (node.type === "TEXT") compileTextDeltaWords(changes, patch, node as TextNode, subject);
+  const vector = compilePathDeltaWords(changes, subject);
+  if (vector) patch.vector = vector;
   return patch;
+}
+
+// A live path's geometry, through render's own compile. Only VECTOR's row takes these words, so the
+// type gate has already refused them anywhere else. `scale` sizes the path it draws, so it needs one
+// to draw, and a width or height beside it would stretch what it just sized.
+function compilePathDeltaWords(changes: EditDelta, subject: string): PathVectorSource | undefined {
+  const { d, vectorPaths, scale } = changes;
+  if (d === undefined && vectorPaths === undefined) {
+    if (scale === undefined) return undefined;
+    throw new FlcmError("authoring", "scale sizes the path that d or vectorPaths draws, and this edit draws none. Give d or vectorPaths beside it, or resize the path as it is with width/height.", { path: subject + ".scale" });
+  }
+  if (scale !== undefined && (changes.width !== undefined || changes.height !== undefined)) {
+    throw new FlcmError("authoring", "scale and width/height both size the path, and width/height would stretch it. Give one of them.", { path: subject + ".scale" });
+  }
+  return compilePathSource({ d, vectorPaths, scale }, subject);
 }
 
 // Split an INSTANCE delta's three component words off the delta: they are LIVE-DOCUMENT questions
@@ -661,6 +678,21 @@ export type EditPlanPhase = (typeof EDIT_PLAN_PHASES)[number];
 export function applyEditPlanPhase(fail: EditPlanFailure, plan: AuthorizedEditPlan, phase: EditPlanPhase, resources: ApplyResources): void {
   try {
     EDIT_PLAN_PHASE_APPLIERS[phase](plan, resources, fail);
+  } catch (cause) {
+    throw fail(cause);
+  }
+}
+
+/**
+ * The plan's path geometry, the schedule's "vector-path" operation: ahead of every phase above, so
+ * the size words that follow it resize the path it drew.
+ */
+export function applyEditPlanVectorPath(fail: EditPlanFailure, plan: AuthorizedEditPlan): void {
+  try {
+    const at = writePoint(plan, ["prop:vector"]);
+    if (!at) return;
+    writeLivePathGeometry(plan.node as VectorNode, at.plan.patch.vector as PathVectorSource, plan);
+    at.landed();
   } catch (cause) {
     throw fail(cause);
   }
