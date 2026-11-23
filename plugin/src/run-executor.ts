@@ -233,7 +233,9 @@ export function createRunExecutor({
       // Capture the agent's console output so it round-trips back as feedback. Each call takes the
       // result's egress (one projection for the whole line) and is snapshotted as it is logged, Figma
       // asked then about any object that could be a node; its answers arrive asynchronously, so those
-      // objects resolve to `{id,name,type}` before the reply.
+      // objects resolve to `{id,name,type}` before the reply. Negative space: the copy can't pause,
+      // since console.log returns synchronously, so logging a whole-page read holds Figma's thread
+      // while it is copied. Its resolve, at the reply, pauses with the result's.
       const capture = (level: string) => (...args: unknown[]) => {
         const line = runtime ? runtime.projectForEgress(args, "console") : args;
         logged.push({ level, args: snapshotForWire(line, isFigmaNode) });
@@ -340,7 +342,8 @@ export function createRunExecutor({
       }
       // The reply takes as long to build as the read it carries, so it pauses as the read did: one
       // pacer from the result's copy to the session's measure. A cancel no longer stops anything here:
-      // the run's code is done, and its reply goes out.
+      // the run's code is done, and its reply goes out. Agent code left running past its return can
+      // change the returned value at a pause; the copy then mixes states, as a logged value does.
       const replyPace = createThreadPacer();
       if (returned && runtime) {
         try {
@@ -363,7 +366,7 @@ export function createRunExecutor({
       const consoleLog: string[] = [];
       for (const { level, args } of logged) {
         try {
-          const line = (await resolveWireSnapshot(args, "console")) as unknown[];
+          const line = (await resolveWireSnapshot(args, "console", replyPace)) as unknown[];
           consoleLog.push(`[${level}] ${line.map(stringifyArg).join(" ")}`);
         } catch (err) {
           // A cycle through an object Figma disowned is only found now, past the console.log it would
