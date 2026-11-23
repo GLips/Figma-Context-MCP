@@ -4,7 +4,8 @@
  */
 import { assertExposureTree, assertExposureTarget } from "./instance-exposure.js";
 import { assertBounds } from "./size-bounds.js";
-import { componentPath, definitionId, liveSublayerId } from "@framelink/core";
+import { componentPath, definitionId, isNodeIdShaped, liveSublayerId, sublayerPrefix } from "@framelink/core";
+import { allLayers, layerAtPath, layerTreeOf, layersAtNamePath, shortestUniqueNamePath, type LayerTreeNode } from "./layer-name-path.js";
 // instance — the component half of the write path, for BOTH verbs that touch one:
 //
 //   • CREATE (INSTANCE): everything an INSTANCE carries raw (ir.ts WriteProps on why)
@@ -31,7 +32,7 @@ import { componentPath, definitionId, liveSublayerId } from "@framelink/core";
 //
 // One shared authority for the property rules, so what an instance is created with and what an
 // instance edit sets can't drift: both resolve names, types and variants through the same functions.
-// The one place they diverge is deliberate and named at planLiveOverrides — a create's
+// The one place they diverge is deliberate and named at liveRoute — a create's
 // override compiles against the component's DEFINITION node (the instance doesn't exist yet), while
 // an edit that leaves the instance pointing where it already points compiles against the LIVE
 // sublayer, which is the real target and carries the real font and wrap.
@@ -69,7 +70,7 @@ import {
 import { realizeOnlyChecksOf } from "./obligation-derivation.js";
 import type { Obligation } from "./obligation.js";
 import { realizeAtWritePoint } from "./write-point.js";
-import { SLOT_CONTENT_WORD, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
+import { SLOT_CONTENT_WORD, mergeAgreeingOverrideWords, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
 import { own, unknownWordsMessage } from "./validate.js";
 import { bareName, matchPropertyNames } from "./component-properties.js";
 import type { EditDelta } from "./schema.js";
@@ -95,7 +96,8 @@ const NULL_RESTORE: Record<string, unknown> = {
 };
 
 /**
- * One sublayer's override: the component-relative path, the sublayer's own words as a delta
+ * One sublayer's override: the component-relative path, the key the agent wrote it under (what
+ * every failure and obligation names it by), the sublayer's own words as a delta
  * (undefined when the override only fills a slot), the plan compiled from them against the sublayer
  * the route chose (an empty patch for a fill-only override — the existence gate still runs on it),
  * and, at a SLOT's path, the content the override states: the nodes to build there, in order.
@@ -106,7 +108,7 @@ const NULL_RESTORE: Record<string, unknown> = {
  * sublayer as it stands after this call's own retarget (beginOverrideApply).
  */
 export interface OverridePlan {
-  path: string; delta: EditDelta | undefined; plan: EditPlan; slotContent?: WriteNode[];
+  path: string; key: string; delta: EditDelta | undefined; plan: EditPlan; slotContent?: WriteNode[];
   realizeOnly: RealizeOnlyFields; context: InstanceContextFacts;
 }
 
@@ -226,7 +228,7 @@ function planInstanceNode(wn: BuiltNode, planning: InstancePlanning): { plan: In
   if (wn.layout) assertBounds(wn.layout.bounds, component, at);
   if (wn.layout) assertLayoutRealizableForType("INSTANCE", wn.layout, component.layoutMode, at, component.layoutWrap === "WRAP");
   assertInstanceRootLayoutMode(at, null, wn.layout?.mode, layoutModeOf(component));
-  const overrides = planDefinitionOverrides(component, overrideEntriesOf(component, wn, at), planning.gate);
+  const overrides = planOverrides(definitionRoute(component), wn, at, planning.gate);
   // The instance is sized by its own words before its overrides land, so a realize-only measure can wait on them.
   if (planning.gate) gateCallObligations({ checks: overrideRealizeOnlyChecks(overrides, planning.gate, at), writes: geometryWritesOf(component, { layout: wn.layout }) }, at);
   return {
@@ -412,27 +414,96 @@ function slotPathsSentence(definition: any): string {
 
 
 /**
- * One sublayer's override as stated: its component-relative path, its delta, and where the agent
- * wrote it — `where` for the delta's own words, `contentAt` for the slot content it carries.
+ * The tree an instance's override keys resolve against on one route, and how a path's sublayer is
+ * found there. A create, or an edit that retargets, resolves against the variant's DEFINITION (the
+ * sublayers the paths name don't exist yet); an edit that leaves the variant alone resolves
+ * against the LIVE instance, whose swapped nested instances may hold other sublayers than the
+ * definition. A name path reaches exactly what an id path reaches on the same route.
  */
-interface OverrideEntry { path: string; delta: OverrideDeltaInput; where: string; contentAt: string }
+interface OverrideRoute {
+  /** The variant the instance shows once the call lands: what every refusal names. */
+  variant: any;
+  /** The node a refusal is located at. */
+  site: any;
+  sublayerAt(path: string): any | null;
+  /** The route's sublayers by name, built on first use: only a name key needs them. */
+  layers(): LayerTreeNode;
+  contextOf(sublayer: any): InstanceContextFacts;
+  /** What a refusal says of an id path the route doesn't hold. */
+  missingIdPath: string;
+}
+
+function definitionLayerTree(component: any): LayerTreeNode {
+  return layerTreeOf(component, (n: any) => componentPath(n.id));
+}
+
+// The compile runs against the DEFINITION node: a fresh instance's sublayer is a copy of it (same
+// type, same font, same wrap), and the definition exists before the instance does. A path from a
+// sibling variant refuses here: it names a real node this component doesn't hold.
+function definitionRoute(component: any): OverrideRoute {
+  let tree: LayerTreeNode | undefined;
+  return {
+    variant: component,
+    site: component,
+    sublayerAt: (path) => component.findOne((n: any) => n.id === definitionId(path)),
+    layers: () => (tree ??= definitionLayerTree(component)),
+    contextOf: (sublayer) => projectedInstanceContextOf(sublayer, component),
+    missingIdPath: "this component has no sublayer at that path. Id paths are component-relative, exactly as flcm.get keys an instance's `overrides`, and each variant has its own; " +
+      'a layer\'s name path (`{ "Copy/Title": … }`) reaches it in every variant.',
+  };
+}
+
+// The live sublayer IS the target when nothing retargets: it carries the live font and the live
+// wrap mode, which is what a text delta's font enrichment and a clamp's bounded-width gate need to
+// read. Slot content has ordinary ids, not sublayer ids, so neither key kind reaches it.
+function liveRoute(instance: any, component: any): OverrideRoute {
+  const prefix = sublayerPrefix(instance.id);
+  let tree: LayerTreeNode | undefined;
+  return {
+    variant: component,
+    site: instance,
+    sublayerAt: (path) => instance.findOne((n: any) => n.id === liveSublayerId(instance.id, path)),
+    layers: () => (tree ??= layerTreeOf(instance, (n: any) => (n.id.startsWith(prefix) ? componentPath(n.id, instance.id) : undefined))),
+    contextOf: (sublayer) => instanceContextOf(sublayer),
+    missingIdPath: "this instance has no sublayer at that path. Id paths are component-relative, exactly as flcm.get keys this instance's `overrides`, and each variant has its own; " +
+      'read the instance to see the ones it has, or key the layer by its name path (`{ "Copy/Title": … }`).',
+  };
+}
 
 /**
- * An instance's `overrides` and named `slots` as one entry per path, against `component`, the
- * variant the instance shows once the call lands. A slot name becomes the path of the frame bound
- * to it in THAT variant, which is what lets one name fill the same slot in every variant. Content
- * stated for one slot both ways is refused: it would be two answers for one list.
+ * One sublayer's override as stated: the key the agent wrote, the component-relative path it
+ * resolved to and the sublayer there, its delta, and where the agent wrote it — `where` for the
+ * delta's own words, `contentAt` for the slot content it carries.
  */
-function overrideEntriesOf(component: any, words: { overrides?: Record<string, OverrideDeltaInput>; slots?: Record<string, WriteChild[]> }, at: string | undefined): OverrideEntry[] {
+interface OverrideEntry { key: string; path: string; sublayer: any; delta: OverrideDeltaInput; where: string; contentAt: string }
+
+/**
+ * An instance's `overrides` and named `slots` as one entry per sublayer, resolved on `route`. Every
+ * address an agent writes becomes a path here and nowhere else: an id path as written, a name path
+ * by the layer it reaches, a slot name by the frame bound to it in the variant the instance shows
+ * (so one name fills the same slot in every variant). Two keys reaching one layer merge where they
+ * agree; content stated for one slot both under `slots` and in `overrides` is refused.
+ */
+function overrideEntriesOf(route: OverrideRoute, words: { overrides?: Record<string, OverrideDeltaInput>; slots?: Record<string, WriteChild[]> }, at: string | undefined): OverrideEntry[] {
   const entries = new Map<string, OverrideEntry>();
-  for (const [path, delta] of Object.entries(words.overrides ?? {})) {
-    const where = pathUnder(at, "overrides[" + JSON.stringify(path) + "]");
-    entries.set(path, { path, delta, where, contentAt: where + "." + SLOT_CONTENT_WORD });
+  for (const [key, delta] of Object.entries(words.overrides ?? {})) {
+    const where = pathUnder(at, "overrides[" + JSON.stringify(key) + "]");
+    const contentAt = where + "." + SLOT_CONTENT_WORD;
+    const { path, sublayer } = resolveOverrideKey(route, key, where);
+    const stated = entries.get(path);
+    if (!stated) {
+      entries.set(path, { key, path, sublayer, delta, where, contentAt });
+      continue;
+    }
+    const merged = mergeAgreeingOverrideWords(stated.delta, delta, (word) => new FlcmError("authoring",
+      JSON.stringify(stated.key) + " and " + JSON.stringify(key) + " name the same layer (" + JSON.stringify(path) + ") and give different values for " + word + ". Keep one of them.",
+      { path: where + "." + word, node: siteOf(route) },
+    ));
+    entries.set(path, { ...stated, delta: merged as OverrideDeltaInput, contentAt: own(stated.delta, SLOT_CONTENT_WORD) === undefined ? contentAt : stated.contentAt });
   }
   for (const [name, content] of Object.entries(words.slots ?? {})) {
     const contentAt = slotContentPath(at, name);
-    const hole = slotFrameNamed(component, name, contentAt);
-    const path = componentPath(hole.id);
+    const path = componentPath(slotFrameNamed(route.variant, name, contentAt).id);
     const stated = entries.get(path);
     if (stated && own(stated.delta, SLOT_CONTENT_WORD) !== undefined) {
       throw new FlcmError("authoring",
@@ -440,9 +511,91 @@ function overrideEntriesOf(component: any, words: { overrides?: Record<string, O
         { path: contentAt },
       );
     }
-    entries.set(path, { path, delta: { ...stated?.delta, [SLOT_CONTENT_WORD]: content }, where: stated?.where ?? contentAt, contentAt });
+    const sublayer = stated?.sublayer ?? sublayerOrRefuse(route, path, contentAt);
+    entries.set(path, { key: stated?.key ?? path, path, sublayer, delta: { ...stated?.delta, [SLOT_CONTENT_WORD]: content }, where: stated?.where ?? contentAt, contentAt });
   }
   return [...entries.values()];
+}
+
+function siteOf(route: OverrideRoute) {
+  return { type: route.site.type, name: route.site.name, id: route.site.id };
+}
+
+// What a refusal calls the variant: `Verdict Card (Verdict=Take)`, or a lone component's name.
+function variantLabel(component: any): string {
+  const set = variantSetOf(component);
+  return set ? set.name + " (" + component.name + ")" : component.name;
+}
+
+// A key an id-shaped string is an id path, as a read prints it; any other key is a name path.
+function resolveOverrideKey(route: OverrideRoute, key: string, where: string): { path: string; sublayer: any } {
+  if (isNodeIdShaped(key)) return { path: key, sublayer: sublayerOrRefuse(route, key, where) };
+  const tree = route.layers();
+  const hits = layersAtNamePath(tree, key);
+  if (hits.length === 1) return { path: hits[0].path, sublayer: route.sublayerAt(hits[0].path) };
+  const label = variantLabel(route.variant);
+  if (hits.length > 1) {
+    throw new FlcmError("authoring",
+      JSON.stringify(key) + " matches " + hits.length + " layers in " + label + ": " + hits.map((l) => layerKeySentence(tree, l)).join(", ") + ". Use one of these keys.",
+      { path: where, node: siteOf(route) },
+    );
+  }
+  throw new FlcmError("authoring",
+    "no layer in " + label + " matches " + JSON.stringify(key) + ", hidden layers included. A name matches exactly, case and all, and each name in a path sits somewhere under the one before it. " +
+      nearNamesSentence(tree, key),
+    { path: where, node: siteOf(route) },
+  );
+}
+
+// A layer as a key the agent can write: its shortest unique name path with its id path, or the id
+// path alone when no name path reaches it alone.
+function layerKeySentence(tree: LayerTreeNode, layer: LayerTreeNode): string {
+  const named = shortestUniqueNamePath(tree, layer);
+  return named === undefined ? JSON.stringify(layer.path) : JSON.stringify(named) + " (" + layer.path + ")";
+}
+
+// The layers a missed name most likely meant: ones whose name holds its last name, or sits inside
+// it, case aside. Failing that, the variant's layer names, so a guess has the real vocabulary.
+const NEAR_NAMES_SHOWN = 6;
+const LAYER_NAMES_SHOWN = 12;
+function nearNamesSentence(tree: LayerTreeNode, key: string): string {
+  const layers = allLayers(tree);
+  if (!layers.length) return "It has no layers.";
+  const wanted = key.slice(key.lastIndexOf("/") + 1).toLowerCase();
+  const near = wanted === "" ? [] : layers.filter((l) => {
+    const name = l.name.toLowerCase();
+    return name !== "" && (name.includes(wanted) || (name.length >= 3 && wanted.includes(name)));
+  });
+  if (near.length) return "Did you mean " + near.slice(0, NEAR_NAMES_SHOWN).map((l) => layerKeySentence(tree, l)).join(", ") + "?";
+  const names = [...new Set(layers.map((l) => l.name).filter((n) => n !== ""))];
+  return "Its layers are named " + names.slice(0, LAYER_NAMES_SHOWN).map((n) => JSON.stringify(n)).join(", ") +
+    (names.length > LAYER_NAMES_SHOWN ? ", and " + (names.length - LAYER_NAMES_SHOWN) + " more" : "") + ".";
+}
+
+// The sublayer at an id path on `route`, refused when the route holds none there, with the name
+// path to use instead when the path came from a sibling variant (a read of another variant).
+function sublayerOrRefuse(route: OverrideRoute, path: string, where: string): any {
+  const sublayer = route.sublayerAt(path);
+  if (sublayer) return sublayer;
+  throw new FlcmError("authoring", route.missingIdPath + siblingVariantHint(route, path), { path: where, node: siteOf(route) });
+}
+
+function siblingVariantHint(route: OverrideRoute, path: string): string {
+  const set = variantSetOf(route.variant);
+  if (!set) return "";
+  const id = definitionId(path);
+  const sibling = (set.children as any[]).find((c) => c !== route.variant && c.type === "COMPONENT" && c.findOne((n: any) => n.id === id));
+  if (!sibling) return "";
+  const tree = definitionLayerTree(sibling);
+  const layer = layerAtPath(tree, path)!;
+  const carried = shortestUniqueNamePath(tree, layer, route.layers());
+  if (carried !== undefined) {
+    const here = layersAtNamePath(route.layers(), carried)[0];
+    return " That path is " + JSON.stringify(carried) + " in " + sibling.name + "; on this variant write " + JSON.stringify(carried) + " (or " + JSON.stringify(here.path) + ").";
+  }
+  const named = shortestUniqueNamePath(tree, layer);
+  return " That path is " + (named === undefined ? "a layer named " + JSON.stringify(layer.name) : JSON.stringify(named)) + " in " + sibling.name +
+    ", and no name path reaches one layer like it on this variant. " + nearNamesSentence(route.layers(), layer.name);
 }
 
 // The frame bound to the slot property `name` names in `component` (one variant), refused with the
@@ -469,26 +622,10 @@ function slotFrameNamed(component: any, name: string, where: string): any {
   return hole;
 }
 
-// The override plans against the component's DEFINITION sublayers — a create's route, and a
-// retargeting edit's. The sublayer a path names is found INSIDE the resolved component (a sync
-// walk of a subtree prepare already loaded), which is also what makes a path from a sibling
-// variant refuse: it names a real node this component doesn't hold.
-function planDefinitionOverrides(component: any, entries: readonly OverrideEntry[], gate: GateResources | undefined): OverridePlan[] {
-  const plans: OverridePlan[] = [];
-  for (const { path, delta, where, contentAt } of entries) {
-    const id = definitionId(path);
-    const definition: any = component.findOne((n: any) => n.id === id);
-    if (!definition) {
-      throw new FlcmError("authoring",
-        "this component has no sublayer at that path. Paths are component-relative, exactly as flcm.get keys an instance's `overrides` — and each variant has its own; read an instance of THIS variant to see them.",
-        { path: where, node: { type: component.type, name: component.name, id: component.id } },
-      );
-    }
-    // The compile runs against the DEFINITION node: a fresh instance's sublayer is a copy of it
-    // (same type, same font, same wrap), and the definition exists before the instance does.
-    plans.push(compileOverride(definition, component, delta, path, where, contentAt, gate, projectedInstanceContextOf(definition, component)));
-  }
-  return plans;
+// Every override on `route`, compiled against the sublayer its key reached.
+function planOverrides(route: OverrideRoute, words: { overrides?: Record<string, OverrideDeltaInput>; slots?: Record<string, WriteChild[]> }, at: string | undefined, gate: GateResources | undefined): OverridePlan[] {
+  return overrideEntriesOf(route, words, at).map(({ key, path, sublayer, delta, where, contentAt }) =>
+    compileOverride(sublayer, route.variant, delta, path, key, where, contentAt, gate, route.contextOf(sublayer)));
 }
 
 // The fill word splits off FIRST: `children` is not an edit word (the sublayer compile would
@@ -500,7 +637,7 @@ function planDefinitionOverrides(component: any, entries: readonly OverrideEntry
 // With `gate` — the gate's call — font coverage is judged too; without it — prepare's hint — it
 // is not. Either way nothing is minted: the apply authorizes the live sublayer it finds.
 function compileOverride(
-  sublayer: any, definition: any, delta: OverrideDeltaInput, path: string, where: string, contentAt: string, gate: GateResources | undefined, context: InstanceContextFacts,
+  sublayer: any, definition: any, delta: OverrideDeltaInput, path: string, key: string, where: string, contentAt: string, gate: GateResources | undefined, context: InstanceContextFacts,
 ): OverridePlan {
   const { rest, slotContent } = splitSlotContent(sublayer, definition, delta, where);
   // An override that only fills (or only restated the read's `type`) has no words to write, and
@@ -508,7 +645,7 @@ function compileOverride(
   const words = Object.keys(rest).length ? restoreNullWords(rest, where) : undefined;
   const plan: EditPlan = words ? compileEditPlan(sublayer, words, where) : emptyEditPlan(sublayer);
   const realizeOnly = words ? preflightEditPlan(plan, gate, where, context).realizeOnly : NO_REALIZE_ONLY;
-  if (!slotContent) return { path, delta: words, plan, realizeOnly, context };
+  if (!slotContent) return { path, key, delta: words, plan, realizeOnly, context };
   // The content's roots are judged against the slot as THIS override will leave it (its own
   // layout words projected, the way a batch projects a parent's delta) — a percent under a hug
   // slot, or a fill-height text in its flow, refuses here with zero writes, not from the span.
@@ -518,7 +655,7 @@ function compileOverride(
     if (content.liveId === undefined) assertBuiltRootLandsUnderParent(sublayer, content, contentAt, deltas);
     assertBuiltInteriorLegal(content);
   }
-  return { path, delta: words, plan, slotContent, realizeOnly, context };
+  return { path, key, delta: words, plan, slotContent, realizeOnly, context };
 }
 
 // The fill word, taken off the delta and judged against the one authority on what a slot is
@@ -644,7 +781,7 @@ export function overrideOperationsOf(instance: SceneNode, overrides: readonly Ov
       entry: at.entry, phase, layer, defines, inherits, override, waitsFor: [{ entry: at.entry, layer: instance.id, phase: "retarget" as const }, ...(at.attachedBy ? [at.attachedBy] : [])],
       writes: !live ? [] : phase === "slot-content" ? [{ node: sublayer, aspect: "flow" as const }] : geometryWritesAt(sublayer, override.plan.patch, phase, unwritten),
       reads: live ? writePointGeometryReads(sublayer, phase, at.obligations) : [],
-      label: at.tag + " overrides[" + JSON.stringify(override.path) + "] (" + phase + ")",
+      label: at.tag + " overrides[" + JSON.stringify(override.key) + "] (" + phase + ")",
     }));
   });
 }
@@ -658,8 +795,8 @@ export function overrideOperationsOf(instance: SceneNode, overrides: readonly Ov
  */
 export function beginOverrideApply(instance: any, ctx: RenderCtx, at: FlcmLocation): (operation: OverrideOperation) => void {
   const acquired = new Map<OverridePlan, { editPlan: AuthorizedEditPlan; fail: EditPlanFailure; where: string }>();
-  const acquire = ({ path, delta, slotContent }: OverridePlan) => {
-    const where = pathUnder(at.path, "overrides[" + JSON.stringify(path) + "]");
+  const acquire = ({ path, key, delta, slotContent }: OverridePlan) => {
+    const where = pathUnder(at.path, "overrides[" + JSON.stringify(key) + "]");
     const liveId = liveSublayerId(instance.id, path);
     const node = instance.findOne((n: any) => n.id === liveId);
     if (!node) {
@@ -808,10 +945,9 @@ export function planInstanceEdit(node: SceneNode, words: InstanceEditWords, curr
   // the current one are both no-ops, and the sublayer tree the override paths name is unchanged.
   const retargets = component !== current;
   const swapTo = words.componentId != null && retargets ? component : null;
-  const entries = overrideEntriesOf(component, words, at);
-  const overrides = retargets
-    ? planDefinitionOverrides(component, entries, planning.gate)
-    : planLiveOverrides(instance, component, entries, planning.gate);
+  // A retarget replaces the sublayers the keys name, so they resolve against the incoming
+  // definition and the apply span re-acquires the live sublayers after the retarget lands.
+  const overrides = planOverrides(retargets ? definitionRoute(component) : liveRoute(instance, component), words, at, planning.gate);
   return {
     swapTo,
     becomes: component,
@@ -854,33 +990,6 @@ export function instanceStillShows(instance: any, component: any): boolean {
   const live: string[] = instance.children.map((c: any) => c.id);
   const expected: string[] = component.children.map((c: any) => liveSublayerId(instance.id, componentPath(c.id)));
   return live.length === expected.length && live.every((id, i) => id === expected[i]);
-}
-
-// An edit's override paths, resolved against the tree the delta leaves alone.
-//
-// When the delta RETARGETS the instance (a swap, or a variant change) the sublayers the paths name
-// don't exist yet — the ones on the canvas belong to the outgoing component — so the compile runs
-// against the incoming component's definition nodes, exactly as create's does
-// (planDefinitionOverrides), and the apply span re-acquires the live sublayer after the retarget
-// lands. Otherwise the live sublayer IS the target and is compiled against directly, here: it
-// carries the live font and the live wrap mode, which is what a text delta's font enrichment and a
-// clamp's bounded-width gate need to read.
-function planLiveOverrides(
-  instance: any, component: any, entries: readonly OverrideEntry[], gate: GateResources | undefined,
-): OverridePlan[] {
-  const plans: OverridePlan[] = [];
-  for (const { path, delta, where, contentAt } of entries) {
-    const liveId = liveSublayerId(instance.id, path);
-    const live: any = instance.findOne((n: any) => n.id === liveId);
-    if (!live) {
-      throw new FlcmError("authoring",
-        "this instance has no sublayer at that path. Paths are component-relative, exactly as flcm.get keys this instance's `overrides` — and each variant has its own; read the instance to see the ones it has.",
-        { path: where, node: { type: instance.type, name: instance.name, id: instance.id } },
-      );
-    }
-    plans.push(compileOverride(live, component, delta, path, where, contentAt, gate, instanceContextOf(live)));
-  }
-  return plans;
 }
 
 /**
