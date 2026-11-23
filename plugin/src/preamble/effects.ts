@@ -16,8 +16,8 @@ const shadow = (type: "DROP_SHADOW" | "INNER_SHADOW", { x, y, blur, spread, colo
 });
 
 // Noise carries no blendMode: the 1.130.0 typings list one, but the running runtime refuses the key
-// (`set_effects … Unrecognized key(s): 'blendMode'`) [verified live]. A plain blur carries no
-// blurType, as every flcm blur has been written.
+// (`set_effects … Unrecognized key(s): 'blendMode'`) [verified live]. A plain blur omits blurType:
+// Figma takes a blur without one as NORMAL.
 const FIGMA_EFFECT_WRITERS: KindHandlerTable<WriteEffect, [], Effect> = {
   dropShadow: (effect) => shadow("DROP_SHADOW", effect),
   innerShadow: (effect) => shadow("INNER_SHADOW", effect),
