@@ -40,9 +40,11 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
   walkCanvas(scope);
 
   const reacting = scope.findAll((node) => reactionsOf(node).length > 0) as ReactingNode[];
-  const sources = reacting.map((node) => ({
-    id: node.id, name: node.name, type: node.type, canvasId: canvasIdOf(node), reactions: reactionsOf(node).map(decodeReaction),
-  }));
+  const sources: FlowSnapshot["sources"] = [];
+  for (const node of reacting) {
+    const reactions = reactionsOf(node).map(decodeReaction);
+    sources.push({ id: node.id, name: node.name, type: node.type, canvasId: canvasIdOf(node), ...await variantSetFacts(node, reactions), reactions });
+  }
 
   const instanceComponents: FlowSnapshot["instanceComponents"] = {};
   const components: FlowSnapshot["components"] = {};
@@ -58,7 +60,7 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
       continue;
     }
     instanceComponents[instanceId] = main.id;
-    if (!components[main.id]) components[main.id] = decodeComponent(main);
+    if (!components[main.id]) components[main.id] = await decodeComponent(main);
   }
 
   const destinations: FlowSnapshot["destinations"] = {};
@@ -109,11 +111,11 @@ function startsOf(page: PageNode): FlowSnapshot["starts"] {
   return page.prototypeStartNode ? [{ nodeId: page.prototypeStartNode.id }] : [];
 }
 
-function decodeComponent(main: ComponentNode): FlowSnapshot["components"][string] {
+async function decodeComponent(main: ComponentNode): Promise<FlowSnapshot["components"][string]> {
   const reactions: FlowSnapshot["components"][string]["reactions"] = {};
   for (const node of [main, ...main.findAll((n) => reactionsOf(n).length > 0)]) {
-    const own = reactionsOf(node);
-    if (own.length) reactions[node.id] = { name: node.name, reactions: own.map(decodeReaction) };
+    const own = reactionsOf(node).map(decodeReaction);
+    if (own.length) reactions[node.id] = { name: node.name, ...await variantSetFacts(node, own), reactions: own };
   }
   // A variant is named by its axis values; its set's name says which component it is.
   const name = main.parent?.type === "COMPONENT_SET" ? `${main.parent.name}, ${main.name}` : main.name;
@@ -121,8 +123,23 @@ function decodeComponent(main: ComponentNode): FlowSnapshot["components"][string
 }
 
 function describeDestination(node: SceneNode): FlowSnapshot["destinations"][string] {
-  const variant = node.type === "COMPONENT" && node.parent?.type === "COMPONENT_SET" ? node.variantProperties : null;
-  return { name: node.name, type: node.type, canvasId: canvasIdOf(node), ...(variant ? { variant: { ...variant } } : {}) };
+  const set = node.type === "COMPONENT" && node.parent?.type === "COMPONENT_SET" ? node.parent : null;
+  return { name: node.name, type: node.type, canvasId: canvasIdOf(node), ...(set ? { variant: { ...(node as ComponentNode).variantProperties }, setId: set.id } : {}) };
+}
+
+// The set a variant change on `node` changes unless it names another: its nearest instance's or
+// component's. Read only for a node that changes a variant, since an instance's costs a lookup.
+async function variantSetFacts(node: BaseNode, reactions: readonly FlowSnapshotReaction[]): Promise<{ variantSetId?: string }> {
+  if (!reactions.some((reaction) => changesVariant(reaction.actions))) return {};
+  let at: BaseNode | null = node;
+  while (at && at.type !== "INSTANCE" && at.type !== "COMPONENT") at = at.parent;
+  const component = at?.type === "INSTANCE" ? await at.getMainComponentAsync() : at;
+  return component?.parent?.type === "COMPONENT_SET" ? { variantSetId: component.parent.id } : {};
+}
+
+function changesVariant(actions: readonly FlowSnapshotAction[]): boolean {
+  return actions.some((action) =>
+    action.type === "CONDITIONAL" ? action.blocks.some((block) => changesVariant(block.actions)) : action.type === "NODE" && action.navigation === "CHANGE_TO");
 }
 
 function destinationIdsOf(actions: readonly FlowSnapshotAction[]): string[] {

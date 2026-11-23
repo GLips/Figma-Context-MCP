@@ -82,6 +82,8 @@ export interface FlowSnapshotSource {
   type: string;
   /** The canvas-level node holding it (its nearest ancestor-or-self whose parent is a page or section). */
   canvasId: string;
+  /** The component set a variant change on it changes unless it names another: its nearest instance's or component's set. */
+  variantSetId?: string;
   reactions: FlowSnapshotReaction[];
 }
 
@@ -97,7 +99,10 @@ export interface FlowSnapshotCanvasNode {
 export interface FlowSnapshotComponent {
   id: string;
   name: string;
-  reactions: Record<string, { name: string; reactions: FlowSnapshotReaction[] }>;
+  reactions: Record<
+    string,
+    { name: string; variantSetId?: string; reactions: FlowSnapshotReaction[] }
+  >;
 }
 
 export interface FlowSnapshotDestination {
@@ -105,8 +110,9 @@ export interface FlowSnapshotDestination {
   type: string;
   /** Its canvas-level node, as `FlowSnapshotSource.canvasId`. */
   canvasId: string;
-  /** A variant's axis values, for CHANGE_TO. */
+  /** A variant's axis values and its component set, for CHANGE_TO. */
   variant?: Record<string, string>;
+  setId?: string;
 }
 
 export interface FlowSnapshot {
@@ -147,7 +153,8 @@ export type FlowEvent =
 
 /** When a link fires: `on` an event, or `after` ms on the screen. */
 export interface FlowTriggerWords {
-  on?: FlowEvent;
+  /** null when the reaction has no trigger: nothing fires it. */
+  on?: FlowEvent | null;
   /** AFTER_TIMEOUT: ms after the screen opens. */
   after?: number;
   /** A mouse event's hold, in ms, when not 0. */
@@ -176,16 +183,20 @@ interface FlowNodeActionFlags {
 }
 
 export type FlowActionWords =
-  | ({ go: string | null; replace?: true } & FlowTransitionWords & FlowNodeActionFlags)
+  | ({ go: string | null } & FlowTransitionWords & FlowNodeActionFlags)
+  // Replaces what shows: the screen, or the overlay it sits in, with no history entry added.
+  | ({ swap: string | null } & FlowTransitionWords & FlowNodeActionFlags)
   | ({ open: string | null; overlayOffset?: { x: number; y: number } } & FlowTransitionWords &
       FlowNodeActionFlags)
   | ({ scrollTo: string | null } & FlowTransitionWords)
-  | ({ variant: Record<string, string> } & FlowTransitionWords)
+  // `of` names the component set changed when it isn't the source's own, as a nested instance
+  // changing its parent's variant.
+  | ({ variant: Record<string, string>; of?: string } & FlowTransitionWords)
   | { back: true }
   | { close: true }
   | { url: string; target?: "_blank" }
   // Words without a web spelling keep Figma's action type, so no link is dropped.
-  | { action: "CHANGE_TO"; destinationId: string | null }
+  | ({ action: "CHANGE_TO"; destinationId: string | null } & FlowTransitionWords)
   | { action: "SET_VARIABLE"; variableId: string | null; value?: unknown }
   | { action: "SET_VARIABLE_MODE"; collectionId: string | null; modeId: string | null }
   | {
@@ -227,8 +238,14 @@ export interface FlowComponent {
   links: FlowSourcedLink[];
 }
 
-/** A link whose destination no longer exists, kept out of `links` and of the graph checks. */
-export type FlowBrokenLink = ({ screen: string } | { component: string }) & FlowSourcedLink;
+/**
+ * A listed link that names a node no longer there (null: it names none). The link stays listed where
+ * it lives; only its missing destinations drop out of the graph checks, never a working sibling.
+ */
+export type FlowBrokenLink = ({ screen: string } | { component: string }) & {
+  from?: FlowLinkSource;
+  missing: (string | null)[];
+};
 
 export interface PrototypeFlow {
   scope: FlowScope;
@@ -270,7 +287,7 @@ const EVENT_OF: Record<string, FlowEvent> = {
 // Negative space: MOUSE_ENTER/LEAVE's `deprecatedVersion` is not read. It marks a legacy trigger
 // Figma keeps for old files, and no write would create one.
 export function flowTriggerWords(trigger: FlowSnapshotTrigger | null): FlowTriggerWords {
-  if (!trigger) return {};
+  if (!trigger) return { on: null };
   switch (trigger.type) {
     case "AFTER_TIMEOUT":
       return { after: ms(trigger.timeoutMs) };
@@ -405,9 +422,15 @@ function easingWord(easing: FlowSnapshotEasing): string {
 const curveNumber = (value: number) => String(Math.round(value * 1000) / 1000);
 const kebab = (word: string) => word.toLowerCase().replace(/_/g, "-");
 
+/** What spelling an action needs beyond itself: the destinations, and the source's own variant set. */
+interface FlowSpellingContext {
+  destinations: FlowSnapshot["destinations"];
+  variantSetId?: string;
+}
+
 function flowActionWords(
   action: FlowSnapshotAction,
-  destinations: FlowSnapshot["destinations"],
+  context: FlowSpellingContext,
 ): FlowActionWords {
   switch (action.type) {
     case "BACK":
@@ -441,17 +464,17 @@ function flowActionWords(
         action: "CONDITIONAL",
         branches: action.blocks.map((block) => ({
           ...(block.condition !== undefined ? { if: block.condition } : {}),
-          actions: block.actions.map((inner) => flowActionWords(inner, destinations)),
+          actions: block.actions.map((inner) => flowActionWords(inner, context)),
         })),
       };
     case "NODE":
-      return nodeActionWords(action, destinations);
+      return nodeActionWords(action, context);
   }
 }
 
 function nodeActionWords(
   action: Extract<FlowSnapshotAction, { type: "NODE" }>,
-  destinations: FlowSnapshot["destinations"],
+  { destinations, variantSetId }: FlowSpellingContext,
 ): FlowActionWords {
   const transition: FlowTransitionWords = action.transition
     ? { transition: flowTransitionShorthand(action.transition) }
@@ -465,9 +488,8 @@ function nodeActionWords(
   switch (action.navigation) {
     case "NAVIGATE":
       return { go: to, ...transition, ...flags };
-    // Like location.replace: the screen changes and no history entry is added.
     case "SWAP":
-      return { go: to, replace: true, ...transition, ...flags };
+      return { swap: to, ...transition, ...flags };
     case "OVERLAY":
       return {
         open: to,
@@ -480,77 +502,75 @@ function nodeActionWords(
     case "SCROLL_TO":
       return { scrollTo: to, ...transition };
     case "CHANGE_TO": {
-      const variant = to ? destinations[to]?.variant : undefined;
-      return variant
-        ? { variant: { ...variant }, ...transition }
-        : { action: "CHANGE_TO", destinationId: to };
+      const destination = to ? destinations[to] : undefined;
+      if (!destination?.variant) return { action: "CHANGE_TO", destinationId: to, ...transition };
+      const of =
+        destination.setId && destination.setId !== variantSetId ? destination.setId : undefined;
+      return { variant: { ...destination.variant }, ...(of ? { of } : {}), ...transition };
     }
   }
 }
 
 export function flowLinkWords(
   reaction: FlowSnapshotReaction,
-  destinations: FlowSnapshot["destinations"],
+  context: FlowSpellingContext,
 ): FlowLink {
   const trigger = flowTriggerWords(reaction.trigger);
-  const actions = reaction.actions.map((action) => flowActionWords(action, destinations));
+  const actions = reaction.actions.map((action) => flowActionWords(action, context));
   return actions.length === 1 ? { ...trigger, ...actions[0] } : { ...trigger, actions };
 }
 
 // ---------------------------------------------------------------------------
-// Graph
+// Model: what each action does to the viewer, read from the snapshot. The checks run on this, never
+// on the words, so a spelling choice can't change a verdict.
 // ---------------------------------------------------------------------------
 
-function* actionsOf(link: FlowLink): Generator<FlowActionWords> {
-  const own = "actions" in link ? link.actions : [link as FlowActionWords];
-  for (const action of own) {
-    yield action;
-    if ("action" in action && action.action === "CONDITIONAL") {
-      for (const branch of action.branches) yield* actionsOf({ actions: branch.actions });
+type FlowEdge =
+  // `to` is the node it names, null when it names none.
+  | { kind: "navigate" | "swap" | "overlay" | "scroll"; to: string | null }
+  | { kind: "back" | "close" | "url" | "change-state" | "other" };
+
+/**
+ * Every edge a reaction's actions may take. A conditional's branches are alternatives and actions
+ * run in sequence, but each check asks only whether some edge can be taken, so all of them join one
+ * list, and a broken branch never hides a working one.
+ */
+function flowEdgesOf(actions: readonly FlowSnapshotAction[]): FlowEdge[] {
+  return actions.flatMap((action): FlowEdge[] => {
+    switch (action.type) {
+      case "BACK":
+        return [{ kind: "back" }];
+      case "CLOSE":
+        return [{ kind: "close" }];
+      case "URL":
+        return [{ kind: "url" }];
+      case "CONDITIONAL":
+        return action.blocks.flatMap((block) => flowEdgesOf(block.actions));
+      case "NODE":
+        return [nodeEdge(action)];
+      // Variables, media: nothing a viewer is taken to.
+      default:
+        return [{ kind: "other" }];
     }
-  }
+  });
 }
 
-/** The screens a link can show next: its go/open destinations, in any conditional branch too. */
-function nextIds(link: FlowLink): (string | null)[] {
-  const ids: (string | null)[] = [];
-  for (const action of actionsOf(link)) {
-    if ("go" in action) ids.push(action.go);
-    else if ("open" in action) ids.push(action.open);
+function nodeEdge(action: Extract<FlowSnapshotAction, { type: "NODE" }>): FlowEdge {
+  const to = action.destinationId;
+  switch (action.navigation) {
+    case "NAVIGATE":
+      return { kind: "navigate", to };
+    case "SWAP":
+      return { kind: "swap", to };
+    case "OVERLAY":
+      return { kind: "overlay", to };
+    case "SCROLL_TO":
+      return { kind: "scroll", to };
+    // A variant change is never broken: on a library component's instance its variants may not
+    // resolve in this file at all, and a missing one changes nothing anyway.
+    case "CHANGE_TO":
+      return { kind: "change-state" };
   }
-  return ids;
-}
-
-/**
- * Whether a link takes the viewer off `screenId`. A go or open back to the screen itself (a tab bar's
- * own tab, a logo linking home from home) leaves nowhere.
- */
-function leavesScreen(
-  link: FlowLink,
-  screenId: string,
-  canvasOf: (id: string | null) => string | undefined,
-): boolean {
-  for (const action of actionsOf(link)) {
-    if ("back" in action || "close" in action || "url" in action) return true;
-    if ("go" in action && canvasOf(action.go) !== screenId) return true;
-    if ("open" in action && canvasOf(action.open) !== screenId) return true;
-  }
-  return false;
-}
-
-/**
- * Every node id a link names, for the broken-link check. A variant change is left out: on a library
- * component's instance its variants may not resolve in this file at all, and a missing one changes
- * nothing anyway, so an unresolved one keeps its raw `action: "CHANGE_TO"` spelling instead.
- */
-function namedIds(link: FlowLink): (string | null)[] {
-  const ids: (string | null)[] = [];
-  for (const action of actionsOf(link)) {
-    if ("go" in action) ids.push(action.go);
-    else if ("open" in action) ids.push(action.open);
-    else if ("scrollTo" in action) ids.push(action.scrollTo);
-  }
-  return ids;
 }
 
 /**
@@ -599,6 +619,10 @@ function unchangedInstances(snapshot: FlowSnapshot): Map<string, FlowSnapshotCom
   return unchanged;
 }
 
+// ---------------------------------------------------------------------------
+// Graph
+// ---------------------------------------------------------------------------
+
 /**
  * The prototype graph of one scope. The links an unchanged instance carries are its component's, so
  * they are listed once under `components` and counted for each screen holding such an instance.
@@ -606,26 +630,38 @@ function unchangedInstances(snapshot: FlowSnapshot): Map<string, FlowSnapshotCom
 export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   const { destinations } = snapshot;
   const inScope = new Map(snapshot.canvas.map((node) => [node.id, node]));
-  const canvasOf = (id: string | null) => (id ? destinations[id]?.canvasId : undefined);
   const unchanged = unchangedInstances(snapshot);
+  const resolves = (id: string | null): id is string => id !== null && !!destinations[id];
+  /** The canvas node an edge shows next, when it lands somewhere that exists. */
+  const showsNext = (edge: FlowEdge): string | undefined =>
+    (edge.kind === "navigate" || edge.kind === "swap" || edge.kind === "overlay") &&
+    resolves(edge.to)
+      ? destinations[edge.to]!.canvasId
+      : undefined;
+  // A go or open back to the screen itself (a tab bar's own tab, a logo linking home from home)
+  // leaves nowhere.
+  const leaves = (edge: FlowEdge, screenId: string) => {
+    if (edge.kind === "back" || edge.kind === "close" || edge.kind === "url") return true;
+    const next = showsNext(edge);
+    return next !== undefined && next !== screenId;
+  };
 
-  const held = snapshot.sources.map((source) => {
-    const instanceId = flowInstanceIdOf(source);
-    return {
-      source,
-      inheritedFrom: instanceId ? unchanged.get(instanceId)?.id : undefined,
-      links: source.reactions.map((reaction) => flowLinkWords(reaction, destinations)),
-    };
-  });
-  const linksOn = new Map<string, FlowLink[]>();
-  for (const { source, links } of held)
-    linksOn.set(source.canvasId, [...(linksOn.get(source.canvasId) ?? []), ...links]);
+  // The checks count every reaction a screen holds, inherited ones included; one with no trigger
+  // can't fire, so it adds no edge.
+  const edgesOn = new Map<string, FlowEdge[]>();
+  for (const source of snapshot.sources)
+    for (const reaction of source.reactions)
+      if (reaction.trigger)
+        edgesOn.set(source.canvasId, [
+          ...(edgesOn.get(source.canvasId) ?? []),
+          ...flowEdgesOf(reaction.actions),
+        ]);
 
   const starts: FlowStart[] = snapshot.starts
     .filter((start) => inScope.has(start.nodeId))
     .map((start) => ({ ...(start.name ? { name: start.name } : {}), screen: start.nodeId }));
 
-  // Screens: the artboards and starts, then any canvas-level node in scope a screen's link names,
+  // Screens: the artboards and starts, then any canvas-level node in scope a screen's link shows,
   // until none is added. A link on any other canvas-level node (a main component, a loose group)
   // belongs to no screen: it is not listed, and names no screen.
   const screenIds = new Set(
@@ -633,84 +669,81 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   );
   for (const start of starts) screenIds.add(start.screen);
   const pending = [...screenIds];
-  while (pending.length) {
-    for (const link of linksOn.get(pending.pop()!) ?? [])
-      for (const id of nextIds(link)) {
-        const canvasId = canvasOf(id);
-        if (canvasId && inScope.has(canvasId) && !screenIds.has(canvasId)) {
-          screenIds.add(canvasId);
-          pending.push(canvasId);
-        }
+  while (pending.length)
+    for (const edge of edgesOn.get(pending.pop()!) ?? []) {
+      const next = showsNext(edge);
+      if (next && inScope.has(next) && !screenIds.has(next)) {
+        screenIds.add(next);
+        pending.push(next);
       }
-  }
+    }
   const screens = snapshot.canvas.filter((node) => screenIds.has(node.id));
 
   const shown = new Map<string, FlowSourcedLink[]>();
+  const broken: FlowBrokenLink[] = [];
+  const elsewhere = new Map<string, string>();
+  const list = (
+    owner: { screen: string } | { component: string },
+    ownerId: string,
+    source: { id: string; name: string; variantSetId?: string },
+    reactions: readonly FlowSnapshotReaction[],
+  ) => {
+    const from = source.id === ownerId ? {} : { from: { id: source.id, name: source.name } };
+    const context = { destinations, variantSetId: source.variantSetId };
+    for (const reaction of reactions) {
+      shown.set(ownerId, [
+        ...(shown.get(ownerId) ?? []),
+        { ...from, ...flowLinkWords(reaction, context) },
+      ]);
+      const edges = flowEdgesOf(reaction.actions);
+      const missing = edges.flatMap((edge) =>
+        "to" in edge && !resolves(edge.to) ? [edge.to] : [],
+      );
+      if (missing.length) broken.push({ ...owner, ...from, missing });
+      for (const edge of edges) {
+        const next = showsNext(edge);
+        if (next && !inScope.has(next) && "to" in edge)
+          elsewhere.set(edge.to!, destinations[edge.to!]!.name);
+      }
+    }
+  };
+
   const inherits = new Map<string, Set<string>>();
-  const show = (ownerId: string, link: FlowSourcedLink) =>
-    shown.set(ownerId, [...(shown.get(ownerId) ?? []), link]);
-  for (const { source, inheritedFrom, links } of held) {
+  for (const source of snapshot.sources) {
     if (!screenIds.has(source.canvasId)) continue;
+    const instanceId = flowInstanceIdOf(source);
+    const inheritedFrom = instanceId ? unchanged.get(instanceId)?.id : undefined;
     if (inheritedFrom)
       inherits.set(
         source.canvasId,
         (inherits.get(source.canvasId) ?? new Set()).add(inheritedFrom),
       );
-    else
-      for (const link of links)
-        show(source.canvasId, withSource(link, source.id, source.name, source.canvasId));
+    else list({ screen: source.canvasId }, source.canvasId, source, source.reactions);
   }
-  const usedComponents = new Set([...inherits.values()].flatMap((ids) => [...ids]));
-  for (const componentId of usedComponents) {
-    for (const [nodeId, node] of Object.entries(snapshot.components[componentId].reactions)) {
-      for (const reaction of node.reactions)
-        show(
-          componentId,
-          withSource(flowLinkWords(reaction, destinations), nodeId, node.name, componentId),
-        );
-    }
-  }
+  const usedComponents = [...new Set([...inherits.values()].flatMap((ids) => [...ids]))];
+  for (const componentId of usedComponents)
+    for (const [nodeId, node] of Object.entries(snapshot.components[componentId].reactions))
+      list({ component: componentId }, componentId, { id: nodeId, ...node }, node.reactions);
 
-  const broken: FlowBrokenLink[] = [];
-  const isBroken = (link: FlowLink) =>
-    namedIds(link).some((id) => id === null || !destinations[id]);
-  const working = (owner: { screen: string } | { component: string }, links: FlowSourcedLink[]) => {
-    for (const link of links) if (isBroken(link)) broken.push({ ...owner, ...link });
-    return links.filter((link) => !isBroken(link));
-  };
   const screenEntries: FlowScreen[] = screens.map((screen) => {
-    const links = working({ screen: screen.id }, shown.get(screen.id) ?? []);
+    const links = shown.get(screen.id);
     const inherited = inherits.get(screen.id);
     return {
       id: screen.id,
       name: screen.name,
-      ...(links.length ? { links } : {}),
+      ...(links ? { links } : {}),
       ...(inherited ? { inherits: [...inherited] } : {}),
     };
   });
-  const components: FlowComponent[] = [...usedComponents].map((id) => ({
+  const components: FlowComponent[] = usedComponents.map((id) => ({
     id,
     name: snapshot.components[id].name,
-    links: working({ component: id }, shown.get(id) ?? []),
+    links: shown.get(id) ?? [],
   }));
 
-  // The checks count every link a screen holds, inherited ones included.
-  const linksOut = (screenId: string) =>
-    (linksOn.get(screenId) ?? []).filter((link) => !isBroken(link));
   const deadEnds = screens
-    .filter(
-      (screen) => !linksOut(screen.id).some((link) => leavesScreen(link, screen.id, canvasOf)),
-    )
+    .filter((screen) => !(edgesOn.get(screen.id) ?? []).some((edge) => leaves(edge, screen.id)))
     .map((screen) => screen.id);
-
-  const elsewhere = new Map<string, string>();
-  for (const links of shown.values())
-    for (const link of links)
-      for (const id of nextIds(link)) {
-        const destination = id ? destinations[id] : undefined;
-        if (id && destination && !inScope.has(destination.canvasId))
-          elsewhere.set(id, destination.name);
-      }
 
   const flow: PrototypeFlow = {
     scope: { ...snapshot.scope },
@@ -729,23 +762,13 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
     const screenId = queue.shift()!;
     if (reached.has(screenId)) continue;
     reached.add(screenId);
-    for (const link of linksOut(screenId))
-      for (const id of nextIds(link)) {
-        const canvasId = canvasOf(id);
-        if (canvasId && screenIds.has(canvasId)) queue.push(canvasId);
-      }
+    for (const edge of edgesOn.get(screenId) ?? []) {
+      const next = showsNext(edge);
+      if (next && screenIds.has(next)) queue.push(next);
+    }
   }
   return {
     ...flow,
     unreachable: screens.filter((screen) => !reached.has(screen.id)).map((screen) => screen.id),
   };
-}
-
-function withSource(
-  link: FlowLink,
-  sourceId: string,
-  sourceName: string,
-  ownerId: string,
-): FlowSourcedLink {
-  return sourceId === ownerId ? link : { from: { id: sourceId, name: sourceName }, ...link };
 }

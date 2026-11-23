@@ -4,7 +4,8 @@
  */
 // flcm.flow — what's worth pinning is what an agent checks its wiring against: a component's links
 // listed once with an override kept apart, the dead-end and reachability verdicts, the plugin's
-// seconds read as ms with defaults left out, broken links, and how a section scopes the graph.
+// seconds read as ms, broken and untriggered links that never hide a working one, which variant set a
+// change names, and how a section scopes the graph.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
@@ -125,11 +126,11 @@ test("transitions read as one shorthand with duration in ms and easing always na
     { on: "click", go: b.id, transition: "dissolve 300ms ease-out" },
     { on: "click", go: b.id, transition: "push from-right 300ms ease-out", resetScroll: true },
     { on: "click", open: b.id, transition: "move-in from-bottom 250ms ease-in-out" },
-    { on: "mouseenter", delay: 100, go: b.id, replace: true, transition: "smart-animate 500ms gentle" },
+    { on: "mouseenter", delay: 100, swap: b.id, transition: "smart-animate 500ms gentle" },
   ]);
 });
 
-test("a link to a deleted node is broken, and is no way out", async () => {
+test("a link to a deleted node stays listed, is named broken, and is no way out", async () => {
   const figma = setup();
   const a = screen(figma, "A");
   const back = child(figma, a, "Back");
@@ -137,12 +138,66 @@ test("a link to a deleted node is broken, and is no way out", async () => {
 
   const flow = await flcm.flow();
 
-  assert.deepEqual(flow.broken, [{ screen: a.id, from: { id: back.id, name: "Back" }, on: "click", go: "9:99" }]);
-  assert.deepEqual(flow.screens, [{ id: a.id, name: "A" }]);
+  assert.deepEqual(flow.screens, [{ id: a.id, name: "A", links: [{ from: { id: back.id, name: "Back" }, on: "click", go: "9:99" }] }]);
+  assert.deepEqual(flow.broken, [{ screen: a.id, from: { id: back.id, name: "Back" }, missing: ["9:99"] }]);
   assert.deepEqual(flow.deadEnds, [a.id]);
   // No start on the page: reachability isn't judged, and the result says why.
   assert.equal(flow.unreachable, undefined);
   assert.match(flow.note!, /No flow starts here/);
+});
+
+test("a broken branch never hides its working sibling, and a link with no trigger is listed but leads nowhere", async () => {
+  const figma = setup();
+  const start = screen(figma, "Start");
+  const next = screen(figma, "Next");
+  const after = screen(figma, "After");
+  const condition = { type: "BOOLEAN", resolvedType: "BOOLEAN", value: true };
+  await child(figma, start, "Go").setReactionsAsync([{
+    trigger: { type: "ON_CLICK" },
+    actions: [{ type: "CONDITIONAL", conditionalBlocks: [
+      { condition, actions: [{ type: "NODE", destinationId: next.id, navigation: "NAVIGATE", transition: null }] },
+      { actions: [{ type: "NODE", destinationId: "9:99", navigation: "NAVIGATE", transition: null }] },
+    ] }],
+  }]);
+  await next.setReactionsAsync([{ trigger: null, actions: [{ type: "NODE", destinationId: after.id, navigation: "NAVIGATE", transition: null }] }]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: start.id, name: "Main" }];
+
+  const flow = await flcm.flow();
+
+  assert.deepEqual(flow.broken, [{ screen: start.id, from: { id: flow.screens[0].links![0].from!.id, name: "Go" }, missing: ["9:99"] }]);
+  assert.deepEqual(flow.screens[1].links, [{ on: null, go: after.id }]);
+  assert.deepEqual(flow.deadEnds, [next.id, after.id]);
+  assert.deepEqual(flow.unreachable, [after.id]);
+});
+
+test("a variant change names its set only when it changes another component's than its own", async () => {
+  const figma = setup();
+  const home = screen(figma, "Home");
+  const variants = (name: string, values: string[]) => {
+    const members = values.map((value) => {
+      const component = figma.createComponent();
+      component.name = value;
+      figma.currentPage.appendChild(component);
+      return component;
+    });
+    const set = figma.combineAsVariants(members, figma.currentPage);
+    set.name = name;
+    return { set, members };
+  };
+  const toggle = variants("Toggle", ["State=Off", "State=On"]);
+  const card = variants("Card", ["Size=Small", "Size=Large"]);
+  const nested = toggle.members[0].createInstance();
+  card.members[0].appendChild(nested);
+  const change = (destinationId: string) => ({ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId, navigation: "CHANGE_TO", transition: null }] });
+  await nested.setReactionsAsync([change(toggle.members[1].id), change(card.members[1].id)]);
+  home.appendChild(card.members[0].createInstance());
+
+  const flow = await flcm.flow();
+
+  assert.deepEqual(flow.components![0].links.map(({ from: _from, ...link }) => link), [
+    { on: "click", variant: { State: "On" } },
+    { on: "click", variant: { Size: "Large" }, of: card.set.id },
+  ]);
 });
 
 test("a section scopes screens and starts, names a screen outside it, and anything else is refused with the fix", async () => {
