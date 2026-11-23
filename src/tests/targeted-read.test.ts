@@ -40,7 +40,8 @@ function fileOf(...topLevel: object[]): GetFileResponse {
 
 async function read(file: GetFileResponse | GetFileNodesResponse, nodeId?: string) {
   const { snapshots, placement } = parseRestResponse(file, nodeId);
-  const { nodes } = await simplify(snapshots, { placement });
+  const placements = placement && new Map([[snapshots[0].id, placement]]);
+  const { nodes } = await simplify(snapshots, { placements });
   return nodes[0];
 }
 

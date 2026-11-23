@@ -5,7 +5,7 @@
 import { specNode } from "../../harness/spec-node.js";
 // flcm.find / findOne / selection — the locate verbs return SlimHandles: the identity core plus a cheap
 // layout world-model, a sparse projection of the same canonical shape `get` emits. These pin the live-path
-// plumbing (query filter → simplify index → slim projection) over the figma mock; the shape's parity with
+// plumbing (query filter → per-hit read → slim projection) over the figma mock; the shape's parity with
 // `get` is pinned by the REST↔scene harness and get.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -349,4 +349,83 @@ test("a verb that fails inside a predicate keeps its own call name, not the oute
 
   await assert.rejects(flcm.find({ type: "RECTANGLE" }, () => flcm.get("no-such-node")), (err: unknown) =>
     err instanceof FlcmError && err.call === "flcm.get" && err.message.startsWith("flcm.get: "));
+});
+
+// A slim hit is read alone under its parent; the core must still give it the words `get` gives it in place.
+test("a slim hit reads the sizing and position words get reads for the same node in place", async () => {
+  createFigmaMock();
+  const built = await render({
+    type: "FRAME", key: "screen", width: 400, height: 500, layout: { mode: "column", gap: 10 },
+    children: [
+      { type: "FRAME", key: "row", width: "fill", layout: { mode: "row", gap: 8 }, children: [
+        { type: "TEXT", text: "hi", key: "label" },
+        { type: "RECTANGLE", key: "grow", width: "fill", height: 20 },
+        { type: "RECTANGLE", key: "floaty", left: 5, top: 7, width: 10, height: 10 },
+      ] },
+      { type: "FRAME", key: "grid", width: 300, height: 200, layout: { mode: "grid", gridTemplateColumns: "1fr 1fr", gridTemplateRows: "100px 100px" }, children: [
+        { type: "RECTANGLE", key: "cell", width: "fill", height: "fill" },
+        { type: "RECTANGLE", key: "cell2", width: 30, height: 30 },
+      ] },
+    ],
+  });
+  const words = ["artboard", "width", "height", "minWidth", "maxWidth", "minHeight", "maxHeight", "position", "left", "top"] as const;
+  for (const key of ["screen", "row", "label", "grow", "floaty", "cell", "cell2"]) {
+    const [slim] = await find({ key });
+    const { node } = await get(specNode(built, key).id);
+    for (const word of words) assert.deepEqual(slim[word], node[word], `${key}.${word}`);
+    const mode = typeof node.layout === "object" && node.layout.mode !== "none" ? node.layout.mode : undefined;
+    assert.equal(slim.layout?.mode, mode, `${key}.layout`);
+  }
+  assert.equal((await find({ key: "screen" }))[0].artboard, true);
+});
+
+test("a slim find reads no text runs, main component or vector paths", async () => {
+  const figma = createFigmaMock();
+  const built = await render({
+    type: "FRAME", key: "card", width: 200, height: 100,
+    children: [{ type: "TEXT", text: "hi", key: "label" }, { type: "VECTOR", key: "art", d: "M0 0 L10 10" }],
+  });
+  const component = figma.createComponentFromNode(await figma.getNodeByIdAsync(specNode(built, "card").id));
+  await render({ type: "INSTANCE", componentId: component.id, key: "copy" });
+  const text = await figma.getNodeByIdAsync(specNode(built, "label").id);
+  const vector = await figma.getNodeByIdAsync(specNode(built, "art").id);
+  const calls: string[] = [];
+  // Every mock node shares one prototype, so one spy per member sees every node.
+  const spy = (name: string) => {
+    const proto = Object.getPrototypeOf(text);
+    const own = Object.getOwnPropertyDescriptor(proto, name)!;
+    Object.defineProperty(proto, name, own.get
+      ? { ...own, get() { calls.push(name); return own.get!.call(this); } }
+      : { ...own, value(...args: unknown[]) { calls.push(name); return own.value.apply(this, args); } });
+    return () => Object.defineProperty(proto, name, own);
+  };
+  const restore = ["getStyledTextSegments", "vectorPaths", "getMainComponentAsync"].map(spy);
+  try {
+    figma.currentPage.selection = [text, vector];
+    assert.equal((await find({ type: "TEXT" })).length, 2);
+    assert.equal((await find({ type: "INSTANCE" })).length, 1);
+    assert.equal((await selection()).length, 2);
+    assert.deepEqual(calls, []);
+    await find({ type: "INSTANCE" }, () => true);
+    assert.ok(calls.includes("getMainComponentAsync"), "a predicate still reads the full shape");
+  } finally {
+    restore.forEach((undo) => undo());
+  }
+});
+
+test("a predicate sees each nested candidate as its outermost candidate's full read holds it", async () => {
+  createFigmaMock();
+  const built = await render({
+    type: "FRAME", key: "outer", width: 300, height: 200, layout: { mode: "row", padding: 10 },
+    children: [{ type: "FRAME", key: "inner", width: "fill", height: 50, fill: "#ff0000", children: [
+      { type: "FRAME", key: "leaf", left: 4, top: 4, width: 10, height: 10 },
+    ] }],
+  });
+  const seen = new Map<string, unknown>();
+  await find({ type: "FRAME" }, (node) => (seen.set(node.id, JSON.parse(JSON.stringify(node))), true));
+  const { node: outer } = await get(specNode(built, "outer").id);
+  const plain = JSON.parse(JSON.stringify(outer));
+  assert.deepEqual(seen.get(outer.id), plain);
+  assert.deepEqual(seen.get(specNode(built, "inner").id), plain.children[0]);
+  assert.deepEqual(seen.get(specNode(built, "leaf").id), plain.children[0].children[0]);
 });

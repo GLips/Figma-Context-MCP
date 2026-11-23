@@ -1,6 +1,6 @@
 import type { GetFileResponse, GetFileNodesResponse } from "@figma/rest-api-spec";
 import type { SceneNodeLike } from "@framelink/plugin/node-to-snapshot";
-import { readSceneDesign } from "@framelink/plugin/scene-read";
+import { readSceneDesign, type SceneReadRoot } from "@framelink/plugin/scene-read";
 import type { NodeSnapshot } from "@framelink/core/snapshot";
 import type { SimplifiedDesign, SimplifyResult } from "@framelink/core";
 import { simplify, project } from "@framelink/core";
@@ -75,9 +75,7 @@ const snapshotProducer: ParityProducer = {
 const sceneProducer: ParityProducer = {
   id: "scene",
   produce: async (parityCase) => {
-    const { roots, parent } = sceneRootsOf(parityCase);
-    const full = await readSceneDesign(roots, {
-      parent,
+    const full = await readSceneDesign(sceneRootsOf(parityCase), {
       resolveToken: parityCase.scene.resolveToken,
       annotationCategories: new Map(),
     });
@@ -86,15 +84,12 @@ const sceneProducer: ParityProducer = {
 };
 
 /** What the plugin reads for a case: the targeted node under its live parent, or every root. */
-export function sceneRootsOf({ scene, nodeId }: ParityCase): {
-  roots: readonly SceneNodeLike[];
-  parent?: SceneNodeLike;
-} {
-  if (nodeId === undefined) return { roots: scene.roots };
+export function sceneRootsOf({ scene, nodeId }: ParityCase): SceneReadRoot[] {
+  if (nodeId === undefined) return scene.roots.map((node) => ({ node }));
   const target = findScene(scene.roots, nodeId);
   if (!target) throw new Error(`Scene has no node ${nodeId}.`);
   // Revived fixtures carry the live parent (scenes-io.ts).
-  return { roots: [target], parent: (target.parent as SceneNodeLike | null) ?? undefined };
+  return [{ node: target, parent: (target.parent as SceneNodeLike | null) ?? undefined }];
 }
 
 function findScene(nodes: readonly SceneNodeLike[], id: string): SceneNodeLike | undefined {
