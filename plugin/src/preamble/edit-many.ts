@@ -512,17 +512,23 @@ function assertNoEntryInsideRetargetedInstance(
   for (let host = 0; host < plans.length; host++) {
     const instance = instances[host];
     const hostPlan = plans[host];
-    if (!instance || !instance.retargets || !hostPlan || ledger.failed(host)) continue;
+    if (!instance || !hostPlan || ledger.failed(host)) continue;
+    // The instance itself when it retargets, and each nested instance its overrides re-point.
+    const rebuilt = [
+      ...(instance.retargets ? [{ id: hostPlan.node.id, node: hostPlan.node as SceneNode | undefined, at: "" }] : []),
+      ...instance.overrides.filter((o) => o.retarget?.retargets).map((o) => ({ id: liveSublayerId(hostPlan.node.id, o.path), node: undefined, at: " at overrides[" + JSON.stringify(o.path) + "]" })),
+    ];
     for (let inner = 0; inner < plans.length; inner++) {
       const innerPlan = plans[inner];
       if (inner === host || !innerPlan || ledger.failed(inner)) continue;
-      if (!isInsideInstance(innerPlan.node, hostPlan.node)) continue;
+      const within = rebuilt.find((r) => isInsideInstance(innerPlan.node, r.id, r.node));
+      if (!within) continue;
       ledger.record(
         inner,
         new FlcmError(
           "authoring",
-          "this layer sits inside " + describeNodeIdentity(hostPlan.node) +
-            ", the instance entry [" + host + "] re-points — that swap rebuilds its sublayers, so this edit would land on a layer no longer in the tree. " +
+          "this layer sits inside " + (within.node ? describeNodeIdentity(within.node) : "the nested instance " + JSON.stringify(within.id)) +
+            ", which entry [" + host + "] re-points" + within.at + " — that swap rebuilds its sublayers, so this edit would land on a layer no longer in the tree. " +
             "Move it into entry [" + host + "]'s own `overrides`, keyed by the sublayer's component-relative path.",
           { node: { type: innerPlan.node.type, name: innerPlan.node.name, id: innerPlan.node.id } },
         ),
@@ -533,9 +539,9 @@ function assertNoEntryInsideRetargetedInstance(
 
 // Is `node` inside `host`? A sublayer answers by its composite id (`I<host>;<path>`, one leading `I`
 // however deep — core's rule), anything else by the parent chain.
-function isInsideInstance(node: SceneNode, host: SceneNode): boolean {
-  if (node.id.startsWith(sublayerPrefix(host.id))) return true;
-  for (let p = node.parent as BaseNode | null; p; p = p.parent) if (p === host) return true;
+function isInsideInstance(node: SceneNode, hostId: string, host?: SceneNode): boolean {
+  if (node.id.startsWith(sublayerPrefix(hostId))) return true;
+  if (host) for (let p = node.parent as BaseNode | null; p; p = p.parent) if (p === host) return true;
   return false;
 }
 
