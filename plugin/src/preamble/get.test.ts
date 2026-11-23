@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { effects } from "./value-sugar.js";
+import { ARTBOARD_READ_NOTE } from "@framelink/core";
 import { get } from "./read.js";
 import { render } from "./structure.js";
 import * as flcm from "./runtime.js";
@@ -236,6 +237,8 @@ test("get on a nested node keeps the sizing and position it has as a child; a pa
   assert.deepEqual([screen.width, screen.height, screen.artboard], [402, 800, true]);
   assert.equal(screen.left, undefined);
   assert.equal(throughParent((await get("row")).node.id).artboard, undefined);
+  assert.equal((await get("screen")).note, ARTBOARD_READ_NOTE);
+  assert.equal((await get("row")).note, undefined);
 });
 
 // Figma throws raw values ("in get_fills: …") that carry no kind and no call; the verb boundary

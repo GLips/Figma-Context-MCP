@@ -187,6 +187,19 @@ async function walkNodes(
 const CANVAS_LEVEL_PARENT_TYPES = new Set(["CANVAS", "PAGE", "SECTION"]);
 
 /**
+ * Said once by a read that holds an artboard, beside the data: an artboard's width alone reads as a
+ * constraint, and coding agents hardcode it. It states the fact rather than ordering "responsive",
+ * so a genuinely fixed design (a modal, a print page) stays fixed.
+ */
+export const ARTBOARD_READ_NOTE =
+  "Figma artboards are always fixed-size, even in responsive designs: the width is the screen it was drawn at, not necessarily a constraint.";
+
+/** Whether any node in these trees is an artboard, so the read owes `ARTBOARD_READ_NOTE`. */
+export function readHasArtboard(nodes: readonly SimplifiedNode[]): boolean {
+  return nodes.some((node) => node.artboard || readHasArtboard(node.children ?? []));
+}
+
+/**
  * The placement parent as the root's own parent, with the root standing in for its entry among the
  * siblings: grid placement finds a child by identity (`parent.children.indexOf`).
  */

@@ -1,7 +1,7 @@
 import yaml from "js-yaml";
 import { serializeResult } from "~/utils/serialize.js";
 import { wrapForSerialization } from "~/utils/serializable-design.js";
-import type { SimplifiedDesign, SimplifiedNode } from "@framelink/core";
+import { ARTBOARD_READ_NOTE, type SimplifiedDesign, type SimplifiedNode } from "@framelink/core";
 
 describe("result serialization", () => {
   describe("YAML format", () => {
@@ -120,6 +120,26 @@ describe("result serialization", () => {
       expect(output).toContain('NAME: "Test File"');
       expect(output).toContain("NODES:");
       expect(output).toMatch(/\[FRAME\] "Card" #1:1 borderRadius=12px/);
+    });
+
+    // The note must sit where an agent reads before the nodes, and the flag on the node's line.
+    it("states the artboard note once, ahead of the nodes, and flags the artboard", () => {
+      const design: SimplifiedDesign = {
+        name: "Test",
+        note: ARTBOARD_READ_NOTE,
+        components: {},
+        styles: {},
+        templates: {},
+        nodes: [{ id: "1:1", name: "iPhone 16", type: "FRAME", artboard: true, width: 402 }],
+      };
+
+      const output = serializeResult(wrapForSerialization(design), "tree");
+
+      expect(output.split("\n").slice(0, 2)).toEqual([
+        'NAME: "Test"',
+        `NOTE: ${ARTBOARD_READ_NOTE}`,
+      ]);
+      expect(output).toMatch(/\[FRAME\] "iPhone 16" #1:1 width=402 artboard=true/);
     });
 
     // Figma allows free-form component property names like "On Sale". The

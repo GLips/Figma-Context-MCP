@@ -50,7 +50,7 @@ export { rectIntersectionArea, rectsOverlap, anyRectsOverlap } from "./rect.js";
 export { convertSizing } from "./transformers/layout/common.js";
 
 // Full runtime reads; project owns the wire representation.
-export { simplify } from "./simplify.js";
+export { simplify, ARTBOARD_READ_NOTE, readHasArtboard } from "./simplify.js";
 export type { PlacementContext, SimplifyOptions, SimplifyResult } from "./simplify.js";
 
 // Which components a read needs definitions for, under the same admission rule projection applies.

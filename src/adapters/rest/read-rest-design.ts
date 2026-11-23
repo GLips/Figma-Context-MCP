@@ -1,5 +1,12 @@
 import type { GetFileResponse } from "@figma/rest-api-spec";
-import { project, simplify, type NodeCounter, type SimplifiedDesign } from "@framelink/core";
+import {
+  ARTBOARD_READ_NOTE,
+  project,
+  readHasArtboard,
+  simplify,
+  type NodeCounter,
+  type SimplifiedDesign,
+} from "@framelink/core";
 import { compressDesign } from "@framelink/core/compress";
 import type { FigmaService } from "~/services/figma.js";
 import type { FigmaFileKey, FigmaNodeId } from "~/utils/figma-url.js";
@@ -84,12 +91,12 @@ export async function readRestDesign(
       nodeCounter: options.nodeCounter,
       scheduler: eventLoopYield,
     });
+    const projected = project(full, { maxDepth: depth });
     // The shipped REST output is compressed: shared styles hoisted, repeated bodies templated.
-    const { nodes, styles, templates, components, elided } = compressDesign(
-      project(full, { maxDepth: depth }),
-    );
+    const { nodes, styles, templates, components, elided } = compressDesign(projected);
     return {
       name: parsed.name,
+      ...(readHasArtboard(projected.nodes) ? { note: ARTBOARD_READ_NOTE } : {}),
       nodes,
       components,
       styles,

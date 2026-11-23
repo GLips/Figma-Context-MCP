@@ -1,5 +1,6 @@
 {
   "name": "Off-tree Component",
+  "note": "Figma artboards are always fixed-size, even in responsive designs: the width is the screen it was drawn at, not necessarily a constraint.",
   "nodes": [
     {
       "id": "30:1",

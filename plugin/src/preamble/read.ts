@@ -20,7 +20,7 @@ import { warnings } from "./warnings.js";
 import { mapInBatches } from "./batches.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
-import { simplify, project, projectNames, projectReadNode, type SimplifiedNode } from "@framelink/core";
+import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, readHasArtboard, type SimplifiedNode } from "@framelink/core";
 
 /**
  * Token names for one read. Cached per id because a token repeats across a tree — every run of a
@@ -116,12 +116,15 @@ export async function get(target: Target): Promise<GetResult> {
   const full = await simplifyScene(node, unreadable, undefined, true);
   reportUnreadable("get", unreadable);
   const { nodes, components } = full;
+  const note = readHasArtboard(nodes) ? ARTBOARD_READ_NOTE : undefined;
   const result: GetResult = { node: asReadNode(nodes[0]) };
   if (Object.keys(components).length > 0) result.components = components;
+  if (note) result.note = note;
   registerRead(result, () => {
     const projected = project(full);
     const output: GetResult = { node: asReadNode(projectNames(projected.nodes[0] ?? projectReadNode(nodes[0], full))) };
     if (Object.keys(projected.components).length) output.components = projected.components;
+    if (note) output.note = note;
     return output;
   });
   return result;

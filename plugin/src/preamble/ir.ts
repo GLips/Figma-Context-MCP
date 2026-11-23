@@ -638,7 +638,8 @@ export interface SlimHandle extends Identity {
 // would let `{ type: "LINE", height: 10 }` type-check.
 declare const READ_NODE: unique symbol;
 export type ReadNode = Omit<SimplifiedNode, "children"> & { readonly [READ_NODE]: true; children?: ReadNode[] };
-export interface GetResult { node: ReadNode; components?: Record<string, SimplifiedComponentEntry> }
+// `note` is core's ARTBOARD_READ_NOTE, present only when the read holds an artboard.
+export interface GetResult { node: ReadNode; components?: Record<string, SimplifiedComponentEntry>; note?: string }
 
 // `remove` can't hand back a handle for a node that no longer exists, so it names the id it
 // deleted — enough for the agent to scrub any handle it was still holding.

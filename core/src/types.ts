@@ -129,6 +129,8 @@ export type NodeDelta = {
 export interface SimplifiedDesign {
   elided?: { id: string; elided: Elision }[];
   name: string;
+  /** `ARTBOARD_READ_NOTE`, present only when the read holds an artboard. */
+  note?: string;
   nodes: SimplifiedNode[];
   /** Every component and component set the read referenced (see SimplifiedComponentEntry). */
   components: Record<string, SimplifiedComponentEntry>;

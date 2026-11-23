@@ -22,6 +22,7 @@ export function serializeAsTree(design: SerializableDesign): string {
   // Quote the design name — designers can use anything, including ":" or
   // whitespace, which would otherwise produce a malformed `NAME: foo: bar` line.
   sections.push(`NAME: ${quote(design.metadata.name)}`);
+  if (design.metadata.note) sections.push(`NOTE: ${design.metadata.note}`);
 
   if (Object.keys(design.styles).length > 0) {
     sections.push(`\nSTYLES:\n${dumpYaml(design.styles)}`);
