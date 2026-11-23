@@ -8,7 +8,8 @@
 // at the terminal what Figma's panel and present mode show, and reads the graph back through flcm.flow.
 //
 // What it settles:
-// - units: the plugin stores transition durations and timers in seconds (the panel shows 300ms and 1800ms);
+// - units: the plugin stores transition durations, timers and mouse delays in seconds (the panel shows
+//   300ms, 1800ms and 100ms), though Figma's Trigger page says timers and delays are stored in ms;
 // - direction: Figma's enum is the way the moving screen travels, so PUSH LEFT enters from the right
 //   and MOVE_IN TOP rises from the bottom (core/src/prototype-flow.ts flowTransitionShorthand);
 // - inheritance: an instance sublayer's `reactions` returns its component's links;
@@ -97,6 +98,8 @@ const overridden = tabBar.createInstance(); timer.appendChild(overridden); overr
 const inheritedTab = inherited.children[0], overriddenTab = overridden.children[0];
 await overriddenTab.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(next.id, "NAVIGATE", null)] }]);
 const manual = button(next, "Manual", 600);
+const hover = button(start, "Hover", 600);
+await hover.setReactionsAsync([{ trigger: { type: "MOUSE_ENTER", delay: 0.1, deprecatedVersion: false }, actions: [node(next.id, "NAVIGATE", null)] }]);
 
 page.flowStartingPoints = [...page.flowStartingPoints, { nodeId: start.id, name: names.start }];
 return {
@@ -153,6 +156,13 @@ void defineLiveProbe({
             `Select the "Timer" frame ${where}. In the Prototype panel, how many ms does "After delay" show? (a number)`,
           ),
           "1800",
+        );
+        check(
+          "the panel shows a 0.1 mouse-enter delay as 100ms",
+          await ask(
+            `Select "Hover" on "Start". How many ms does its "Mouse enter" delay show? (a number)`,
+          ),
+          "100",
         );
         check(
           "the panel shows the push as 300ms",
@@ -216,8 +226,9 @@ void defineLiveProbe({
       check("starts keep the section's start", flow.starts, [
         { name: wired.startName, screen: wired.start },
       ]);
-      check("the push reads back in words", linksOf(wired.start).map(withoutFrom), [
+      check("the push and the hover read back in words", linksOf(wired.start).map(withoutFrom), [
         { on: "click", go: wired.timer, transition: "push from-right" },
+        { on: "mouseenter", delay: 100, go: wired.next },
       ]);
       check(
         "the timer sits on its screen in ms",
@@ -249,7 +260,7 @@ void defineLiveProbe({
         [flow.deadEnds, flow.unreachable],
         [[], []],
       );
-      reportProbeChecks(probe, checks, 18);
+      reportProbeChecks(probe, checks, 19);
       return "units, directions, inheritance and defaults hold; flow reads the wired graph back.";
     } finally {
       await probe.evaluate(
