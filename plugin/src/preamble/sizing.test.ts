@@ -182,6 +182,10 @@ test("overflow warning deduplicates clipped/unclipped containers, includes preex
   // The clipped container's crop is a likely bleed: it speaks only through the run's one fold line.
   const clippedChild = specNode(built, "clipped").children![0].id;
   assert.equal(lines.at(-1), "[warn] 1 child cropped by a clipping parent (60px): " + clippedChild + ".");
+  // An appearance-only edit moves no box, so it re-judges nothing.
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
+  await edit(specNode(built, "clipped"), { opacity: 0.5 });
+  assert.deepEqual(warnings(), []);
 });
 
 test("overflow is measured after all batch sizes settle", async () => {

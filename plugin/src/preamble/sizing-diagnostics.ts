@@ -4,7 +4,7 @@
  */
 import { warnings } from "./warnings.js";
 import type { AuthorizedLayout } from "./instance-write-authorization.js";
-import { concedeRealization, obligationsInCall, resolveObligationTarget } from "./obligation.js";
+import { concedeRealization, obligationsInCall, resolveObligationTarget, type ObligationKind } from "./obligation.js";
 import { FlcmError, describeFailure } from "./flcm-error.js";
 // One accumulator per synchronous mutation span. Diagnostics observe final geometry after all
 // entries, overrides and percent sizing settle; they never turn a successful write into a failure,
@@ -156,6 +156,12 @@ export function concedeSizeBoundClamps(): void {
  * Record the verb's size events and return the nodes it changed: the one changed set every condition
  * rule re-judges (canvas-conditions.ts). Empty when the sizes couldn't be read.
  */
+const APPEARANCE_ONLY: ReadonlySet<ObligationKind> = new Set<ObligationKind>([
+  "name", "blendMode", "locked", "pluginKey", "opacity", "paintStack", "styleLink", "strokeWeight", "strokeAlign",
+  "cornerRadii", "effects", "annotations", "textAlign", "textAlignVertical", "textDecoration", "hyperlink", "zIndex",
+  "exposedInstance", "componentDescription", "propertyDefinition", "propertyBinding",
+]);
+
 export function finishSizingDiagnostics(verb: string): SceneNode[] {
   try {
     if (inspectionError) throw inspectionError;
@@ -177,9 +183,11 @@ export function finishSizingDiagnostics(verb: string): SceneNode[] {
     for (const { node, width, height } of measured.values()) {
       if (onCanvas(node) && (node.width !== width || node.height !== height)) affected.set(node.id, node);
     }
-    // Every node the verb authored a word on, sized or not: a text whose characters changed, a root
-    // moved by left/top.
-    for (const { target } of obligationsInCall()) {
+    // Every node the verb authored a word on that can move a box or a text's fit, sized or not: a
+    // text whose characters changed, a root moved by left/top. Appearance alone moves nothing, and
+    // would re-report a parent's standing overflow on every recolour.
+    for (const { kind, target } of obligationsInCall()) {
+      if (APPEARANCE_ONLY.has(kind)) continue;
       const node = resolveObligationTarget(target);
       if (node) affected.set(node.id, node as unknown as SizingNode);
     }
