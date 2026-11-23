@@ -18,7 +18,7 @@ import { resolveTarget } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 import {
   describePrototypeFlow, flowInstanceIdOf, isCanvasLevelParentType,
-  type FlowSnapshot, type FlowSnapshotAction, type FlowSnapshotReaction, type FlowSnapshotTransition, type FlowSnapshotTrigger, type PrototypeFlow,
+  type FlowSnapshot, type FlowSnapshotAction, type FlowSnapshotReaction, type FlowSnapshotTrigger, type PrototypeFlow, type SnapshotEasing, type SnapshotTransition,
 } from "@framelink/core";
 import type { Target } from "./ir.js";
 
@@ -208,16 +208,20 @@ function decodeAction(action: Action): FlowSnapshotAction {
   }
 }
 
-function decodeTransition(transition: Transition): FlowSnapshotTransition {
-  const { easing } = transition;
-  return {
-    type: transition.type,
-    ...("direction" in transition ? { direction: transition.direction, matchLayers: transition.matchLayers } : {}),
-    durationMs: seconds(transition.duration),
-    easing: {
-      type: easing.type,
-      ...(easing.easingFunctionCubicBezier ? { bezier: { ...easing.easingFunctionCubicBezier } } : {}),
-      ...(easing.easingFunctionSpring ? { spring: { ...easing.easingFunctionSpring } } : {}),
-    },
-  };
+function decodeTransition(transition: Transition): SnapshotTransition {
+  const durationMs = seconds(transition.duration);
+  const easing = decodeEasing(transition.easing);
+  return "direction" in transition
+    ? { type: transition.type, direction: transition.direction, matchLayers: transition.matchLayers, durationMs, easing }
+    : { type: transition.type, durationMs, easing };
+}
+
+// The typings mark a custom curve's numbers optional, but Figma always sets them on the curve type
+// that uses them: the custom types are exactly the ones its easing panel edits by number.
+function decodeEasing(easing: Easing): SnapshotEasing {
+  switch (easing.type) {
+    case "CUSTOM_CUBIC_BEZIER": return { type: easing.type, bezier: { ...easing.easingFunctionCubicBezier! } };
+    case "CUSTOM_SPRING": return { type: easing.type, spring: { ...easing.easingFunctionSpring! } };
+    default: return { type: easing.type };
+  }
 }

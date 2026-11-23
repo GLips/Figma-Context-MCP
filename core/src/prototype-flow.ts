@@ -11,7 +11,9 @@
  * and each start what a future `flcm.flow.start` would take (ADR-0007): a read is a spec.
  */
 import { componentPath, definitionId, isSublayerId, outermostInstanceId } from "./instance-path.js";
+import { cssTransitionFromSnapshot, printCssTransition } from "./css-values/index.js";
 import { isArtboard } from "./simplify.js";
+import type { SnapshotTransition } from "./snapshot.js";
 import { stableStringify } from "./utils.js";
 
 // ---------------------------------------------------------------------------
@@ -26,23 +28,6 @@ export type FlowSnapshotTrigger =
   | { type: "ON_KEY_DOWN"; device: string; keyCodes: number[] }
   | { type: "ON_MEDIA_HIT"; mediaHitTimeMs: number };
 
-export type FlowSnapshotDirection = "LEFT" | "RIGHT" | "TOP" | "BOTTOM";
-
-export interface FlowSnapshotEasing {
-  type: string;
-  bezier?: { x1: number; y1: number; x2: number; y2: number };
-  spring?: { mass: number; stiffness: number; damping: number; initialVelocity: number };
-}
-
-export interface FlowSnapshotTransition {
-  type: string;
-  /** Only on MOVE_IN, MOVE_OUT, PUSH, SLIDE_IN and SLIDE_OUT. */
-  direction?: FlowSnapshotDirection;
-  matchLayers?: boolean;
-  durationMs: number;
-  easing: FlowSnapshotEasing;
-}
-
 export type FlowSnapshotNavigation = "NAVIGATE" | "SWAP" | "OVERLAY" | "SCROLL_TO" | "CHANGE_TO";
 
 export type FlowSnapshotAction =
@@ -52,7 +37,7 @@ export type FlowSnapshotAction =
       type: "NODE";
       destinationId: string | null;
       navigation: FlowSnapshotNavigation;
-      transition: FlowSnapshotTransition | null;
+      transition: SnapshotTransition | null;
       resetScrollPosition?: boolean;
       resetVideoPosition?: boolean;
       resetInteractiveComponents?: boolean;
@@ -364,64 +349,6 @@ function keyNames(codes: readonly number[]): string[] | undefined {
 
 const ms = (value: number) => Math.round(value);
 
-/**
- * A transition as one CSS-like shorthand: kind, direction, duration, easing. Duration and easing
- * always print: Figma's defaults for them are nothing an agent can infer. Figma's direction is the way the moving screen travels (LEFT: it
- * moves leftward), so an incoming screen is named by the edge it comes from (`from-right`), and an
- * outgoing one by the edge it leaves through (`to-left`). [unverified: pending scripts/probes/flow.ts]
- */
-export function flowTransitionShorthand(transition: FlowSnapshotTransition): string {
-  const words = [kebab(transition.type)];
-  if (transition.direction) {
-    const outgoing = transition.type === "MOVE_OUT" || transition.type === "SLIDE_OUT";
-    words.push(
-      outgoing
-        ? "to-" + EDGE[transition.direction]
-        : "from-" + EDGE[OPPOSITE[transition.direction]],
-    );
-  }
-  if (transition.matchLayers && transition.type !== "SMART_ANIMATE") words.push("match-layers");
-  words.push(ms(transition.durationMs) + "ms", easingWord(transition.easing));
-  return words.join(" ");
-}
-
-const EDGE: Record<FlowSnapshotDirection, string> = {
-  LEFT: "left",
-  RIGHT: "right",
-  TOP: "top",
-  BOTTOM: "bottom",
-};
-const OPPOSITE: Record<FlowSnapshotDirection, FlowSnapshotDirection> = {
-  LEFT: "RIGHT",
-  RIGHT: "LEFT",
-  TOP: "BOTTOM",
-  BOTTOM: "TOP",
-};
-
-const CSS_EASING: Record<string, string> = {
-  EASE_IN: "ease-in",
-  EASE_OUT: "ease-out",
-  EASE_IN_AND_OUT: "ease-in-out",
-  LINEAR: "linear",
-};
-
-// CSS has keywords for the four plain curves and cubic-bezier() for a custom one. Figma's back
-// curves and springs have no CSS spelling, so they keep their own name, lowercased.
-function easingWord(easing: FlowSnapshotEasing): string {
-  if (CSS_EASING[easing.type]) return CSS_EASING[easing.type];
-  if (easing.type === "CUSTOM_CUBIC_BEZIER" && easing.bezier) {
-    const { x1, y1, x2, y2 } = easing.bezier;
-    return `cubic-bezier(${[x1, y1, x2, y2].map(curveNumber).join(", ")})`;
-  }
-  if (easing.type === "CUSTOM_SPRING" && easing.spring) {
-    const { mass, stiffness, damping, initialVelocity } = easing.spring;
-    return `spring(${[mass, stiffness, damping, initialVelocity].map(curveNumber).join(", ")})`;
-  }
-  return kebab(easing.type);
-}
-const curveNumber = (value: number) => String(Math.round(value * 1000) / 1000);
-const kebab = (word: string) => word.toLowerCase().replace(/_/g, "-");
-
 /** What spelling an action needs beyond itself: the destinations, and the source's own variant set. */
 interface FlowSpellingContext {
   destinations: FlowSnapshot["destinations"];
@@ -477,7 +404,7 @@ function nodeActionWords(
   { destinations, variantSetId }: FlowSpellingContext,
 ): FlowActionWords {
   const transition: FlowTransitionWords = action.transition
-    ? { transition: flowTransitionShorthand(action.transition) }
+    ? { transition: printCssTransition(cssTransitionFromSnapshot(action.transition)) }
     : {};
   const flags: FlowNodeActionFlags = {
     ...(action.resetScrollPosition ? { resetScroll: true } : {}),

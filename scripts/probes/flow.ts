@@ -11,7 +11,7 @@
 // - units: the plugin stores transition durations, timers and mouse delays in seconds (the panel shows
 //   300ms, 1800ms and 100ms), though Figma's Trigger page says timers and delays are stored in ms;
 // - direction: Figma's enum is the way the moving screen travels, so PUSH LEFT enters from the right
-//   and MOVE_IN TOP rises from the bottom (core/src/prototype-flow.ts flowTransitionShorthand);
+//   and MOVE_IN TOP rises from the bottom (core/src/css-values/transition.ts);
 // - inheritance: an instance sublayer's `reactions` returns its component's links.
 //
 // Runbook: open the Framelink plugin in a SCRATCH file, run `pnpm probe:flow`, click Allow, then
