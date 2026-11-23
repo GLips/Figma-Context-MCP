@@ -30,6 +30,10 @@ import {
   formatDifferences,
   partitionDifferences,
   referenceCheckout,
+  summarizeExpected,
+  DERIVED_FROM,
+  SNAPSHOT_GATE_RULE_JS,
+  SNAPSHOT_GATE_TABLES,
   type ReferenceCheckout,
 } from "./read-gate-support.js";
 
@@ -108,6 +112,43 @@ const withoutSectionPlacement = (key, v) => {
   const { left, top, ...rest } = v;
   return rest;
 };
+// The gate's snapshot-field rule (read-gate-support.ts), run here so the raw hash leaves out exactly
+// the fields the allow-list would: type-gated and parent-gated snapshot fields, on both preambles.
+const GATE_TABLES = ${JSON.stringify(SNAPSHOT_GATE_TABLES)};
+const DERIVED_FROM = ${JSON.stringify(DERIVED_FROM)};
+${SNAPSHOT_GATE_RULE_JS}
+const isNode = (v) => v && typeof v === "object" && !Array.isArray(v) && v.readOnlySource && typeof v.readOnlySource === "object";
+// A node in a node's \`children\` takes that node's layout; any other node is a read root, whose
+// parent the document answers.
+function readRoots(v, underNode, roots) {
+  if (!v || typeof v !== "object") return roots;
+  if (Array.isArray(v)) { for (const item of v) readRoots(item, underNode, roots); return roots; }
+  if (isNode(v) && !underNode) roots.add(v.id);
+  for (const [key, item] of Object.entries(v)) readRoots(item, key === "children" && isNode(v), roots);
+  return roots;
+}
+async function withoutGatedFields(value) {
+  const rootLayouts = new Map();
+  for (const id of readRoots(value, false, new Set())) {
+    const node = await figma.getNodeByIdAsync(id);
+    rootLayouts.set(id, node && node.parent ? node.parent.layoutMode : undefined);
+  }
+  const strip = (v, parentLayout) => {
+    if (!v || typeof v !== "object") return v;
+    if (Array.isArray(v)) return v.map((item) => strip(item, parentLayout));
+    const node = isNode(v);
+    const out = {};
+    for (const [key, item] of Object.entries(v)) {
+      if (node && key in DERIVED_FROM && snapshotGateReason(GATE_TABLES, v.readOnlySource.type, DERIVED_FROM[key], undefined) === "type-gated field") continue;
+      if (node && key === "readOnlySource") {
+        const layout = rootLayouts.has(v.id) ? rootLayouts.get(v.id) : parentLayout;
+        out[key] = Object.fromEntries(Object.entries(item).filter(([field]) => !snapshotGateReason(GATE_TABLES, item.type, field, layout)));
+      } else out[key] = strip(item, node && key === "children" ? v.readOnlySource.layoutMode : undefined);
+    }
+    return out;
+  };
+  return strip(value, undefined);
+}
 async function timed(read) {
   const started = Date.now();
   const value = await read();
@@ -116,7 +157,7 @@ async function timed(read) {
   globalThis.__flcmReadPhases = undefined;
   let raw = null;
   if (${HASH_RAW}) {
-    const text = JSON.stringify(value, withoutSectionPlacement);
+    const text = JSON.stringify(await withoutGatedFields(value), withoutSectionPlacement);
     let hash = 0x811c9dc5;
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
     raw = { length: text.length, hash: (hash >>> 0).toString(16) };
@@ -189,6 +230,8 @@ async function runGate(
       const { expected, unexpected } = partitionDifferences(
         diffValues(before.compared, after.compared),
         new Set(after.sectionChildIds),
+        // The egress copy carries no snapshot, and the raw one is a hash: no root layout is asked.
+        () => undefined,
       );
       if (unexpected.length) failed++;
       else if (expected.length) expectedCount++;
@@ -199,7 +242,7 @@ async function runGate(
       );
       if (unexpected.length) rows.push(formatDifferences(unexpected));
       else if (expected.length)
-        rows.push(`      ${expected.length} listed difference(s): section child placement`);
+        rows.push(`      listed differences: ${summarizeExpected(expected)}`);
       if (after.phases) rows.push(`      phases: ${JSON.stringify(after.phases)}`);
     }
   }

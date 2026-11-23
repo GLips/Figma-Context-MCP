@@ -17,6 +17,7 @@ import {
   formatDifferences,
   partitionDifferences,
   referenceCheckout,
+  summarizeExpected,
 } from "./read-gate-support.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the graphs load by runtime path, untyped */
@@ -465,6 +466,16 @@ export async function runOfflineReadGate(): Promise<void> {
     ),
   );
 
+  // A read root's parent layout, for the parent gate: every node's live parent, by id.
+  const parentLayoutById = new Map<string, string | undefined>(
+    figma.root.children.flatMap((page: any) =>
+      page
+        .findAllWithCriteria({ types: [] })
+        .map((node: any) => [node.id, node.parent?.layoutMode] as const),
+    ),
+  );
+  const rootParentLayout = (id: string) => parentLayoutById.get(id);
+
   let failed = 0;
   let expectedCount = 0;
   const cases = gateCases(ids, figma);
@@ -476,6 +487,7 @@ export async function runOfflineReadGate(): Promise<void> {
     const { expected, unexpected } = partitionDifferences(
       diffValues(before, after),
       sectionChildIds,
+      rootParentLayout,
     );
     if (process.env.READ_GATE_DUMP === gateCase.name) console.log(JSON.stringify(after, null, 1));
     if (unexpected.length) {
@@ -484,7 +496,7 @@ export async function runOfflineReadGate(): Promise<void> {
     } else if (expected.length) {
       expectedCount++;
       console.log(
-        `EXPECTED ${gateCase.name} — ${expected.length} listed difference(s): section child placement\n${formatDifferences(expected)}`,
+        `EXPECTED ${gateCase.name} — ${summarizeExpected(expected)}\n${formatDifferences(expected, 4)}`,
       );
     } else console.log(`PASS ${gateCase.name} — ${outcomeSize(after)}`);
   }
