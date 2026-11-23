@@ -41,8 +41,16 @@ export interface SceneReadPhaseEntry extends SceneReadTimings {
   roots: number;
 }
 
-/** Append one finished read's split for a probe to collect. */
+/**
+ * The most entries kept. The sandbox global outlives each run, and nothing but a probe clears it,
+ * so without a cap every read of an open plugin's lifetime would stay in memory.
+ */
+const READ_PHASES_KEPT = 100;
+
+/** Append one finished read's split for a probe to collect, keeping only the latest entries. */
 export function recordSceneReadPhases(roots: number, timings: SceneReadTimings): void {
   const global = globalThis as { __flcmReadPhases?: SceneReadPhaseEntry[] };
-  (global.__flcmReadPhases ??= []).push({ roots, ...timings });
+  const entries = (global.__flcmReadPhases ??= []);
+  entries.push({ roots, ...timings });
+  if (entries.length > READ_PHASES_KEPT) entries.splice(0, entries.length - READ_PHASES_KEPT);
 }
