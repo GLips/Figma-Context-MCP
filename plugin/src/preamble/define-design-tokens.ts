@@ -58,13 +58,17 @@ export function defineDesignTokens(input: unknown): Promise<DefinedTokenIds> {
 // ---- prepare: the plan ----
 
 /** A mode the collection ends with: one it has (by id), its first when the call creates it, or one the call adds. */
-interface ModePlan { name: string; liveId?: string; renamedFrom?: string; placeholder?: true }
+interface ModePlan { name: string; liveId?: string; placeholder?: true }
 
 interface CollectionPlan {
   at: string;
   live?: VariableCollection;
   /** Its name once the call is done. */
   name: string;
+  /** The name the definition gives it, which after a rename is its old one: a variable may name either. */
+  definedAs?: string;
+  /** Each mode rename, in the order the definition gives them, so a chain (B → C, then A → B) never collides. */
+  modeRenames: { id: string; from: string; to: string }[];
   renamed: boolean;
   modes: ModePlan[];
   /** Modes the call removes, by id: written last. */
@@ -129,11 +133,11 @@ async function prepareDefinition(input: unknown): Promise<DefinitionPlan> {
   const collectionFor = collectionResolver(collections, localCollections);
   const variables = await resolveVariableValues(
     definition.variables.map((def) => planVariable(def, collectionFor(def.collection, def.at + ".collection"), localVariables)), lookups);
-  refuseAliasCycles(variables);
+  await refuseAliasCycles(variables);
   const styles = definition.styles.map((def) => planStyle(def, localStyles));
   const tokens = await resolveStyleBindings(styles, variables, lookups);
   const fonts = await loadStyleFonts(styles, tokens);
-  const removals = planRemovals(definition.remove, localCollections, localVariables, localStyles, definition);
+  const removals = planRemovals(definition.remove, { collections: localCollections, variables: localVariables, styles: localStyles }, { collections, variables, styles, tokens });
   for (const plan of variables) if (!plan.live) await warnFarNamesakes(lookups, "variable", plan.name);
   for (const plan of styles) if (!plan.live) await warnFarNamesakes(lookups, "style", plan.name);
   return { collections, variables, styles, removals, tokens, fonts };
@@ -159,7 +163,7 @@ function planCollections(defs: readonly CollectionDefinition[], local: readonly 
       throw refuse("another collection is already named " + JSON.stringify(def.rename) + ".", def.at + ".rename");
     }
     const plan: CollectionPlan = {
-      at: def.at, live, name, renamed: !!live && live.name !== name,
+      at: def.at, live, name, definedAs: def.name, renamed: !!live && live.name !== name, modeRenames: [],
       modes: live ? live.modes.map((m) => ({ name: m.name, liveId: m.modeId })) : [{ name: "", placeholder: true }],
       removeModes: [],
     };
@@ -177,7 +181,7 @@ function planModes(plan: CollectionPlan, def: CollectionDefinition): void {
     const mode = byName(from);
     if (mode && !mode.placeholder) {
       if (from !== to && byName(to)) throw refuse("the collection already has a mode named " + JSON.stringify(to) + ".", at("renameModes." + from));
-      mode.renamedFrom ??= mode.name;
+      if (from !== to) plan.modeRenames.push({ id: mode.liveId!, from, to });
       mode.name = to;
     } else if (!byName(to)) {
       throw refuse("the collection has no mode named " + JSON.stringify(from) + ". Its modes: " + quoted(liveModeNames(plan)) + ".", at("renameModes." + from));
@@ -208,7 +212,7 @@ function liveModeNames(plan: CollectionPlan): string[] {
 function collectionResolver(plans: CollectionPlan[], local: readonly VariableCollection[]): (name: string, at: string) => CollectionPlan {
   const extra = new Map<string, CollectionPlan>();
   return (name, at) => {
-    const defined = plans.find((p) => p.name === name) ?? plans.find((p) => p.live?.name === name);
+    const defined = plans.find((p) => p.name === name) ?? plans.find((p) => p.live?.name === name || p.definedAs === name);
     if (defined) return defined;
     const known = extra.get(name);
     if (known) return known;
@@ -220,7 +224,7 @@ function collectionResolver(plans: CollectionPlan[], local: readonly VariableCol
         '. Define it in collections: [{ name: ' + JSON.stringify(name) + ', modes: [...] }].', at);
     }
     const live = matches[0];
-    const plan: CollectionPlan = { at, live, name, renamed: false, modes: live.modes.map((m) => ({ name: m.name, liveId: m.modeId })), removeModes: [] };
+    const plan: CollectionPlan = { at, live, name, renamed: false, modeRenames: [], modes: live.modes.map((m) => ({ name: m.name, liveId: m.modeId })), removeModes: [] };
     extra.set(name, plan);
     return plan;
   };
@@ -318,27 +322,71 @@ async function resolveDefinedVariable(ref: VariableRef, plans: VariablePlan[], l
 }
 
 // A cycle is followed mode by mode within a collection; an alias into another collection resolves in
-// whichever of its modes applies where it is used, so it may reach any of them.
-function refuseAliasCycles(plans: VariablePlan[]): void {
+// whichever of its modes applies where it is used, so it may reach any of them. The walk goes through
+// live variables the call doesn't write too: one may alias a variable the call points back at it.
+async function refuseAliasCycles(plans: VariablePlan[]): Promise<void> {
   const byLive = new Map(plans.filter((p) => p.live).map((p) => [p.live!.id, p]));
-  const planOf = (target: AliasTarget) => ("plan" in target ? target.plan : byLive.get(target.variable.id));
+  const collections = new Map<string, Promise<VariableCollection | null>>();
+  const collectionOf = (id: string) => {
+    let hit = collections.get(id);
+    if (!hit) collections.set(id, (hit = figma.variables.getVariableCollectionByIdAsync(id)));
+    return hit;
+  };
+  // A step of the walk: a planned variable, or a live one the call leaves as it is.
+  type Step = { plan: VariablePlan } | { variable: Variable };
+  const stepOf = (target: AliasTarget): Step => {
+    if ("plan" in target) return target;
+    const plan = byLive.get(target.variable.id);
+    return plan ? { plan } : target;
+  };
+  const collectionIdOf = (step: Step) => ("plan" in step ? step.plan.collection.live?.id ?? step.plan.collection : step.variable.variableCollectionId);
+  const keyOf = (step: Step) => ("plan" in step ? "p" + plans.indexOf(step.plan) : "v" + step.variable.id);
+  const nameOf = (step: Step) => ("plan" in step ? step.plan.name : step.variable.name);
+  // The value in mode `mode` (a name), as the call leaves it.
+  async function valueAt(step: Step, mode: string): Promise<AliasTarget | undefined> {
+    if ("plan" in step) {
+      const planned = step.plan.values.get(mode);
+      if (planned) return "alias" in planned ? planned.alias : undefined;
+      const live = step.plan.live;
+      const id = step.plan.collection.modes.find((m) => m.name === mode)?.liveId;
+      return live && id ? await liveAlias(live.valuesByMode[id]) : undefined;
+    }
+    const collection = await collectionOf(step.variable.variableCollectionId);
+    const id = collection?.modes.find((m) => m.name === mode)?.modeId;
+    return id ? await liveAlias(step.variable.valuesByMode[id]) : undefined;
+  }
+  async function modesOf(step: Step): Promise<string[]> {
+    if ("plan" in step) return step.plan.collection.modes.map((m) => m.name);
+    return ((await collectionOf(step.variable.variableCollectionId))?.modes ?? []).map((m) => m.name);
+  }
   for (const start of plans) {
     for (const mode of start.values.keys()) {
       const seen = new Set<string>();
-      const walk = (plan: VariablePlan, at: string): void => {
-        const key = plan.name + "\u0000" + plan.collection.name + "\u0000" + at;
-        if (seen.has(key)) throw refuse("the alias chain from " + JSON.stringify(start.name) + " (" + mode + ") comes back to " + JSON.stringify(plan.name) + ". Point one of them at a value.", start.def.at + ".values");
+      const walk = async (step: Step, at: string, depth: number): Promise<void> => {
+        const key = keyOf(step) + "\u0000" + at;
+        if (seen.has(key)) throw refuse("the alias chain from " + JSON.stringify(start.name) + " (" + mode + ") comes back to " + JSON.stringify(nameOf(step)) + ". Point one of them at a value.", start.def.at + ".values");
+        // The path so far, not every step taken: two modes reaching one token is no cycle.
         seen.add(key);
-        const value = plan.values.get(at);
-        if (!value || !("alias" in value)) return;
-        const next = planOf(value.alias);
-        if (!next) return; // a token this call doesn't write: its own aliases can't reach back into the call
-        const modes = next.collection === plan.collection ? [at] : [...next.values.keys()];
-        for (const m of modes) walk(next, m);
+        const target = depth < ALIAS_DEPTH_LIMIT ? await valueAt(step, at) : undefined;
+        if (target) {
+          const next = stepOf(target);
+          const modes = collectionIdOf(next) === collectionIdOf(step) ? [at] : await modesOf(next);
+          for (const m of modes) await walk(next, m, depth + 1);
+        }
+        seen.delete(key);
       };
-      walk(start, mode);
+      await walk({ plan: start }, mode, 0);
     }
   }
+}
+
+// Figma's own alias chains are far shorter; this only bounds a walk through a file's live cycle.
+const ALIAS_DEPTH_LIMIT = 64;
+
+async function liveAlias(value: VariableValue | undefined): Promise<AliasTarget | undefined> {
+  if (typeof value !== "object" || value === null || !("type" in value) || value.type !== "VARIABLE_ALIAS") return undefined;
+  const variable = await figma.variables.getVariableByIdAsync(value.id);
+  return variable ? { variable } : undefined;
 }
 
 const STYLE_CREATE_WORDS = { PAINT: "a fill value", EFFECT: "an effects value", TEXT: "textStyle words" } as const;
@@ -405,7 +453,15 @@ async function resolveStyleBindings(styles: StylePlan[], variables: VariablePlan
 
 // What a bound word shows before apply creates its variable: the planned values, aliases followed.
 // Its `variable` is filled in by apply, the moment the variable exists.
+// A live collection's default mode needn't be its first; a new one's is its first.
+function defaultModeName(collection: CollectionPlan): string {
+  const id = collection.live?.defaultModeId;
+  return (collection.modes.find((m) => m.liveId === id) ?? collection.modes[0]).name;
+}
+
 async function plannedBinding(plan: VariablePlan): Promise<ResolvedVariable> {
+  // Two spellings of one variable ("bg", { name: "bg", collection }) share the one binding apply fills.
+  if (plan.binding) return plan.binding;
   const valuesOf = async (p: VariablePlan, depth: number): Promise<VariableValue[]> => {
     const out: VariableValue[] = [];
     for (const value of p.values.values()) {
@@ -416,7 +472,7 @@ async function plannedBinding(plan: VariablePlan): Promise<ResolvedVariable> {
     return out;
   };
   const values = await valuesOf(plan, 0);
-  const first = plan.values.get(plan.collection.modes[0].name);
+  const first = plan.values.get(defaultModeName(plan.collection));
   const literal = first && "literal" in first ? first.literal : values[0];
   plan.binding = { variable: undefined as unknown as Variable, literal, values };
   return plan.binding;
@@ -444,31 +500,39 @@ async function loadStyleFonts(styles: StylePlan[], tokens: ResolvedTokens): Prom
   return fonts;
 }
 
-function planRemovals(removals: readonly TokenRemoval[], collections: readonly VariableCollection[], variables: readonly Variable[], styles: readonly BaseStyle[], definition: TokenDefinition): RemovalPlan[] {
+// A removal is matched against the call's plans by the live token, so a rename in either direction
+// can't hide that the call writes what it removes.
+function planRemovals(removals: readonly TokenRemoval[], local: { collections: readonly VariableCollection[]; variables: readonly Variable[]; styles: readonly BaseStyle[] }, plan: Omit<DefinitionPlan, "removals" | "fonts">): RemovalPlan[] {
   const out: RemovalPlan[] = [];
-  const collectionName = (v: Variable) => collections.find((c) => c.id === v.variableCollectionId)?.name ?? v.variableCollectionId;
+  const collectionName = (v: Variable) => local.collections.find((c) => c.id === v.variableCollectionId)?.name ?? v.variableCollectionId;
+  const conflict = (what: string, at: string) => refuse("removes " + what + ", which this call also defines or writes into. Do one or the other.", at);
+  const bound = new Set([
+    ...plan.variables.flatMap((v) => [...v.values.values()].flatMap((value) => ("alias" in value && "variable" in value.alias ? [value.alias.variable.id] : []))),
+    ...[...plan.tokens.variables.values()].flatMap((r) => (r.variable ? [r.variable.id] : [])),
+  ]);
   for (const removal of removals) {
     if (removal.kind === "collection") {
-      const matches = collections.filter((c) => c.name === removal.name);
+      const matches = local.collections.filter((c) => c.name === removal.name);
       if (matches.length > 1) throw refuse("this file has " + matches.length + " collections named " + JSON.stringify(removal.name) + ", so the name picks none.", removal.at);
       if (!matches.length) continue; // already gone
-      if (definition.collections.some((c) => c.name === removal.name) || definition.variables.some((v) => v.collection === removal.name)) {
-        throw refuse("removes collection " + JSON.stringify(removal.name) + ", which this call also defines into. Do one or the other.", removal.at);
-      }
+      const id = matches[0].id;
+      if (plan.collections.some((c) => c.live?.id === id) || plan.variables.some((v) => v.collection.live?.id === id)) throw conflict("collection " + JSON.stringify(removal.name), removal.at);
+      if (local.variables.some((v) => v.variableCollectionId === id && bound.has(v.id))) throw refuse("removes collection " + JSON.stringify(removal.name) + ", whose variables this call aliases or binds. Do one or the other.", removal.at);
       out.push({ kind: "collection", live: matches[0], removed: { collection: removal.name } });
     } else if (removal.kind === "variable") {
-      const matches = variables.filter((v) => v.name === removal.name && (removal.collection === undefined || collectionName(v) === removal.collection));
+      const matches = local.variables.filter((v) => v.name === removal.name && (removal.collection === undefined || collectionName(v) === removal.collection));
       if (matches.length > 1) throw refuse(matches.length + " local variables are named " + JSON.stringify(removal.name) + " (in " + quoted(matches.map(collectionName)) + "). Name one as { variable: { name, collection } }.", removal.at);
       if (!matches.length) continue;
-      const collection = collectionName(matches[0]);
-      if (definition.variables.some((v) => v.name === removal.name && v.collection === collection)) throw refuse("removes the variable " + JSON.stringify(removal.name) + ", which this call also defines. Do one or the other.", removal.at);
-      out.push({ kind: "variable", live: matches[0], removed: { variable: { name: removal.name, collection } } });
+      const id = matches[0].id;
+      if (plan.variables.some((v) => v.live?.id === id)) throw conflict("the variable " + JSON.stringify(removal.name), removal.at);
+      if (bound.has(id)) throw refuse("removes the variable " + JSON.stringify(removal.name) + ", which this call aliases or binds. Do one or the other.", removal.at);
+      out.push({ kind: "variable", live: matches[0], removed: { variable: { name: removal.name, collection: collectionName(matches[0]) } } });
     } else {
-      const named = styles.filter((s) => s.name === removal.name);
+      const named = local.styles.filter((s) => s.name === removal.name);
       const matches = removal.id === undefined ? named : named.filter((s) => s.key === removal.id || s.id === removal.id);
       if (matches.length > 1) throw refuse(matches.length + " local styles are named " + JSON.stringify(removal.name) + ". Give the read's { name, id } to pick one.", removal.at);
       if (!matches.length) continue;
-      if (definition.styles.some((s) => s.name === removal.name && (s.type === undefined || s.type === matches[0].type))) throw refuse("removes the style " + JSON.stringify(removal.name) + ", which this call also defines. Do one or the other.", removal.at);
+      if (plan.styles.some((s) => s.live?.id === matches[0].id)) throw conflict("the style " + JSON.stringify(removal.name), removal.at);
       out.push({ kind: "style", live: matches[0], removed: { style: removal.name } });
     }
   }
@@ -501,24 +565,26 @@ function applyDefinition(plan: DefinitionPlan): VerbResultBuilder<DefinedTokenId
   } catch (cause) {
     throw compensatedMutationFailure(replayJournal(journal, cause));
   }
-  // Past this point nothing can be journaled. A removal Figma refuses leaves the earlier ones done.
+  // Past this point nothing can be journaled. Until the first removal lands the journal still takes
+  // everything back; after it, a removal Figma refuses keeps the call's writes, and says so, since
+  // replaying the journal over removed modes would fail partway.
+  const removedModes: string[] = [];
   try {
     for (const collection of plan.collections) for (const mode of collection.removeModes) {
-      collection.live!.removeMode(mode.id);
+      figmaWrite("remove the mode " + JSON.stringify(mode.name) + " of " + JSON.stringify(collection.name), () => collection.live!.removeMode(mode.id));
+      removedModes.push(JSON.stringify(mode.name) + " of " + JSON.stringify(collection.name));
     }
     for (const removal of plan.removals) {
-      removal.live.remove();
+      figmaWrite("remove " + JSON.stringify(removal.removed), () => removal.live.remove());
       removed.push(removal.removed);
     }
   } catch (cause) {
-    const failure = replayJournal(journal, cause);
-    throw compensatedMutationFailure(removed.length ? appendRemoved(failure, removed) : failure);
+    if (!removedModes.length && !removed.length) throw compensatedMutationFailure(replayJournal(journal, cause));
+    const made = [...removedModes.map((m) => "the mode " + m), ...removed.map((r) => JSON.stringify(r))];
+    throw compensatedMutationFailure(appendToFailure(cause, "Its other writes were kept, and so " + (made.length === 1 ? "was this removal: " : "were these removals: ") + made.join(", ") +
+      ". Call flcm.designTokens() to see where the tokens stand, then run the call again to finish: what it already did is skipped."), "kept");
   }
   return () => ({ collections: collectionIds, variables: variableIds, styles: styleIds, removed });
-}
-
-function appendRemoved(cause: unknown, removed: RemovedToken[]): unknown {
-  return appendToFailure(cause, removed.length + " removal" + (removed.length === 1 ? " was" : "s were") + " already made and can't be undone: " + JSON.stringify(removed) + ".");
 }
 
 function replayJournal(journal: Journal, cause: unknown): unknown {
@@ -563,6 +629,10 @@ function writeCollection(plan: CollectionPlan, modeIds: Map<ModePlan, string>, j
     journal.push(() => { target.name = before; });
   }
   const live = collection;
+  for (const { id, from, to } of plan.modeRenames) {
+    live.renameMode(id, to);
+    journal.push(() => live.renameMode(id, from));
+  }
   for (const mode of plan.modes) {
     if (mode.placeholder) {
       const first = live.modes[0];
@@ -570,11 +640,6 @@ function writeCollection(plan: CollectionPlan, modeIds: Map<ModePlan, string>, j
       if (first.name !== mode.name) live.renameMode(first.modeId, mode.name);
     } else if (mode.liveId) {
       modeIds.set(mode, mode.liveId);
-      if (mode.renamedFrom !== undefined) {
-        const id = mode.liveId, before = mode.renamedFrom;
-        live.renameMode(id, mode.name);
-        journal.push(() => live.renameMode(id, before));
-      }
     } else {
       const id = figmaWrite("the mode " + JSON.stringify(mode.name) + " of " + JSON.stringify(plan.name), () => live.addMode(mode.name));
       journal.push(() => live.removeMode(id));
@@ -696,36 +761,59 @@ const STYLE_CONSTRUCTORS: Record<StylePlan["type"], () => BaseStyle> = {
 
 function writeStyle(plan: StylePlan, all: DefinitionPlan, journal: Journal): void {
   const { def } = plan;
+  const created = !plan.live;
   let style = plan.live;
   if (!style) {
     style = figmaWrite("create the style " + JSON.stringify(plan.name), STYLE_CONSTRUCTORS[plan.type]);
-    const created = style;
-    journal.push(() => created.remove());
-    created.name = plan.name;
-    plan.live = created;
+    const made = style;
+    journal.push(() => made.remove());
+    made.name = plan.name;
+    plan.live = made;
   } else if (style.name !== plan.name) {
     restoring(journal, style, "name", plan.name);
   }
   if (def.description !== undefined && style.description !== def.description) restoring(journal, style, "description", def.description);
   const what = "write the style " + JSON.stringify(plan.name);
+  const unmet: string[] = [];
+  if (style.name !== plan.name) unmet.push("its name reads " + JSON.stringify(style.name));
   if (plan.paints) {
     const paints = toFigmaPaints(plan.paints, UNIT_CSS_BOX, { images: {}, tokens: all.tokens });
     if (!sameJson(paints, (style as PaintStyle).paints)) figmaWrite(what, () => restoring(journal, style as PaintStyle, "paints", paints));
+    if (!samePaintStack((style as PaintStyle).paints, paints)) unmet.push("its paints read " + JSON.stringify((style as PaintStyle).paints));
   }
   if (plan.effects) {
     const effects = toFigmaEffects(plan.effects);
     if (!sameJson(effects, (style as EffectStyle).effects)) figmaWrite(what, () => restoring(journal, style as EffectStyle, "effects", effects));
+    const now = (style as EffectStyle).effects;
+    if (now.length !== effects.length || now.some((e, i) => e.type !== effects[i].type)) unmet.push("its effects read " + JSON.stringify(now));
   }
+  const target = style as TextStyle;
   if (plan.text) {
     const text = plan.text;
-    const target = style as TextStyle;
-    journalTextStyle(target, plan.priorBindings, journal);
-    figmaWrite(what, () => writeTextStyleWords(target, text, all.fonts, all.tokens));
-  } else if (plan.type === "TEXT" && !plan.live) {
+    // A style the call made is removed whole by the journal; restoring its fields first would set a
+    // font this call never loaded, which Figma refuses.
+    if (!created) journalTextStyle(target, plan.priorBindings, journal);
+    const written = figmaWrite(what, () => writeTextStyleWords(target, text, all.fonts, all.tokens));
+    if (written.fontName && !sameJson(target.fontName, written.fontName)) unmet.push("its font reads " + JSON.stringify(target.fontName));
+    if (written.fontSize !== undefined && target.fontSize !== written.fontSize) unmet.push("its fontSize reads " + target.fontSize);
+  } else if (plan.type === "TEXT" && created) {
     // A new text style with no font words starts in the default font, which loadStyleFonts loaded.
-    (style as TextStyle).fontName = resolveFont(all.fonts, undefined, undefined, false);
+    target.fontName = resolveFont(all.fonts, undefined, undefined, false);
   }
-  if (style.name !== plan.name) throw new FlcmError("figma", "Figma didn't keep the name " + JSON.stringify(plan.name) + " for a style; it reads " + JSON.stringify(style.name) + ".", { path: def.at });
+  if (unmet.length) throw new FlcmError("figma", "Figma didn't keep what this call wrote to the style " + JSON.stringify(plan.name) + ": " + unmet.join("; ") + ".", { path: def.at });
+}
+
+// A paint reads back with fields Figma fills in itself, so only what the call chose is compared.
+function samePaintStack(now: readonly Paint[], wrote: readonly Paint[]): boolean {
+  return now.length === wrote.length && now.every((paint, i) => {
+    const want = wrote[i];
+    if (paint.type !== want.type) return false;
+    if (paint.type !== "SOLID" || want.type !== "SOLID") return true;
+    const bound = want.boundVariables?.color?.id;
+    if (bound) return paint.boundVariables?.color?.id === bound;
+    const near = (a: number, b: number) => Math.abs(a - b) < CHANNEL_EPSILON;
+    return near(paint.color.r, want.color.r) && near(paint.color.g, want.color.g) && near(paint.color.b, want.color.b) && near(paint.opacity ?? 1, want.opacity ?? 1);
+  });
 }
 
 const TEXT_STYLE_FIELDS = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textDecoration", "textCase", "paragraphSpacing", "paragraphIndent", "listSpacing"] as const;
@@ -744,12 +832,14 @@ function journalTextStyle(style: TextStyle, prior: ReadonlyMap<VariableBindableT
 // The text words a style holds, written as applyTextProps writes them on a text node — the same
 // font resolution, snap warning and literal-over-binding rule. Kept apart because a style has no
 // characters, runs, alignment or link, and applyTextProps's resources are a whole render's.
-function writeTextStyleWords(style: TextStyle, ts: WriteTextStyle, fonts: FontMap, tokens: ResolvedTokens): void {
+// Answers the literal font and size it set, for the read-back.
+function writeTextStyleWords(style: TextStyle, ts: WriteTextStyle, fonts: FontMap, tokens: ResolvedTokens): { fontName?: FontName; fontSize?: number } {
+  const written: { fontName?: FontName; fontSize?: number } = {};
   if (namesFontIdentity(ts)) {
     if (ts.fontFamily !== undefined && !isTokenRef(ts.fontFamily)) unbindField(style, "fontFamily");
     if (ts.fontWeight !== undefined && !isTokenRef(ts.fontWeight)) unbindField(style, "fontWeight");
     const italic = ts.fontStyle === "italic";
-    style.fontName = resolveFont(fonts, ts.fontFamily, ts.fontWeight, italic);
+    style.fontName = written.fontName = resolveFont(fonts, ts.fontFamily, ts.fontWeight, italic);
     warnFontDivergences(style, "the style", fontDivergences(ts.fontFamily, ts.fontWeight, italic, style.fontName));
   }
   if (isTokenRef(ts.fontFamily)) writeBindable(style, "fontFamily", ts.fontFamily, tokens);
@@ -762,4 +852,6 @@ function writeTextStyleWords(style: TextStyle, ts: WriteTextStyle, fonts: FontMa
   if (ts.paragraphSpacing !== undefined) writeBindable(style, "paragraphSpacing", ts.paragraphSpacing, tokens);
   if (ts.paragraphIndent !== undefined) writeBindable(style, "paragraphIndent", ts.paragraphIndent, tokens);
   if (typeof ts.listSpacing === "number") style.listSpacing = ts.listSpacing;
+  if (typeof ts.fontSize === "number") written.fontSize = ts.fontSize;
+  return written;
 }

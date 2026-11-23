@@ -29,6 +29,8 @@ const DEFINITION = {
   ],
   styles: [
     { reference: { style: "Surface" }, type: "PAINT", value: { variable: "color/brand" } },
+    // A second spelling of the same new variable binds the same one.
+    { reference: { style: "Surface/Strong" }, type: "PAINT", value: { variable: { name: "color/brand", collection: "Theme" } } },
     { reference: { style: "Shadow/Card" }, type: "EFFECT", value: { boxShadow: "0px 4px 8px rgba(0, 0, 0, 0.25)" } },
     { reference: { style: "Heading/L" }, type: "TEXT", value: { fontFamily: "Inter", fontWeight: 700, fontSize: 32, lineHeight: "40px" } },
   ],
@@ -50,6 +52,7 @@ test("a definition creates what it names, its reply is the listing, and the list
   });
   assert.deepEqual(listing.variables[0].codeSyntax, { WEB: "var(--brand)" });
   assert.deepEqual(listing.styles.map((s) => s.value), [
+    { variable: "color/brand", value: "#2D4024" },
     { variable: "color/brand", value: "#2D4024" },
     { boxShadow: "0px 4px 8px rgba(0, 0, 0, 0.25)" },
     { fontFamily: "Inter", fontWeight: 700, fontSize: 32, fontVariantName: "Bold", lineHeight: "40px" },
@@ -93,9 +96,19 @@ test("an update changes only the fields it names, renames and removes, and its r
   assert.deepEqual(defined.removed, [{ variable: { name: "color/old", collection: "Theme" } }, { style: "Legacy" }]);
   assert.deepEqual(await figma.getLocalPaintStylesAsync(), []);
 
-  // Run again, the rename is already made: the old name finds the renamed variable.
-  const again = await flcm.defineDesignTokens({ variables: [{ reference: { variable: "color/bg" }, collection: "Theme", rename: "color/surface" }] });
-  assert.deepEqual(again.variables.map((v) => v.reference), [{ variable: "color/surface" }]);
+  // Run twice, the renames are already made: the old names find the renamed collection and variable.
+  const renaming = {
+    collections: [{ name: "Theme", rename: "Colors" }],
+    variables: [{ reference: { variable: "color/bg" }, collection: "Theme", rename: "color/surface" }],
+  };
+  await flcm.defineDesignTokens(renaming);
+  const again = await flcm.defineDesignTokens(renaming);
+  assert.deepEqual(again.variables.map((v) => [v.reference, v.collection]), [[{ variable: "color/surface" }, "Colors"]]);
+  // A variable the call writes can't also be removed, by whichever name either side uses.
+  await assert.rejects(
+    flcm.defineDesignTokens({ variables: [{ reference: { variable: "color/surface" }, collection: "Colors", values: "#222222" }], remove: [{ variable: "color/surface" }] }),
+    /removes the variable "color\/surface", which this call also defines or writes into/,
+  );
 });
 
 test("a refused definition writes nothing, even the parts before the refusal", async () => {
@@ -119,6 +132,13 @@ test("a refused definition writes nothing, even the parts before the refusal", a
     /alias chain from "a" \(Mode 1\) comes back to "a"/,
   );
   assert.deepEqual(await figma.variables.getLocalVariableCollectionsAsync(), []);
+  // A cycle may run through a variable the call leaves alone.
+  const { y } = seedVariables({ collection: "Live", variables: [{ name: "y", type: "FLOAT", values: { Default: 1 } }, { name: "x", type: "FLOAT", values: { Default: { alias: "y" } } }] });
+  await assert.rejects(
+    flcm.defineDesignTokens({ variables: [{ reference: { variable: "y" }, collection: "Live", values: { variable: "x" } }] }),
+    /alias chain from "y" \(Default\) comes back to "y"/,
+  );
+  assert.equal(y.valuesByMode[Object.keys(y.valuesByMode)[0]], 1);
 });
 
 test("a write Figma refuses partway undoes the call's earlier writes", async () => {
@@ -137,4 +157,15 @@ test("a write Figma refuses partway undoes the call's earlier writes", async () 
   const collections = await figma.variables.getLocalVariableCollectionsAsync();
   assert.deepEqual(collections.map((c: any) => [c.name, c.modes.map((m: any) => m.name)]), [["Theme", ["Light"]]]);
   assert.deepEqual(bg.valuesByMode[collections[0].defaultModeId], { r: 1, g: 1, b: 1, a: 1 });
+
+  // Once a removal has landed, a later one Figma refuses keeps the call's writes and names what was removed.
+  const old = seedStyle({ type: "PAINT", name: "Old", paints: [] });
+  const stuck = seedStyle({ type: "PAINT", name: "Stuck", paints: [] });
+  stuck.remove = () => { throw new Error("in remove: the style is locked"); };
+  await assert.rejects(
+    flcm.defineDesignTokens({ variables: [{ reference: { variable: "color/bg" }, collection: "Theme", values: "#000000" }], remove: [{ style: "Old" }, { style: "Stuck" }] }),
+    (err: Error) => /the style is locked/.test(err.message) && /Its other writes were kept, and so was this removal: \{"style":"Old"\}/.test(err.message) && !/Nothing from this call was kept/.test(err.message),
+  );
+  assert.deepEqual(bg.valuesByMode[collections[0].defaultModeId], { r: 0, g: 0, b: 0, a: 1 });
+  assert.equal(await figma.getStyleByIdAsync(old.id), null);
 });

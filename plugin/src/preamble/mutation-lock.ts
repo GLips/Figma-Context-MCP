@@ -75,10 +75,17 @@ export async function mutationQueueIdle(): Promise<number> {
 }
 
 const compensatedFailures = new WeakSet<Error>();
-/** An applier may mark a failure only after restoring every write in its own span. */
-export function compensatedMutationFailure(cause: unknown): Error {
+// A compensated failure whose writes could not all be taken back: the lock records the verb as having
+// changed the document, and its message, which already says what stayed, gets no "nothing was kept".
+const keptFailures = new WeakSet<Error>();
+/**
+ * An applier may mark a failure only after restoring every write in its own span, or, with `kept`,
+ * after its message names each write that stayed.
+ */
+export function compensatedMutationFailure(cause: unknown, outcome: "restored" | "kept" = "restored"): Error {
   const error = cause instanceof Error ? cause : asFlcmError(cause);
   compensatedFailures.add(error);
+  if (outcome === "kept") keptFailures.add(error);
   return error;
 }
 
@@ -243,6 +250,7 @@ async function linkVerifiedStyles(links: VerifiedStyleLinks): Promise<void> {
 // (FAILED_RUN_KEPT_CHANGES): a verb can't see raw figma.* writes, nor siblings that land after it.
 function sayWhatWasKept(cause: unknown): FlcmError {
   if (cause instanceof ConcurrentEditError && cause.keptOnCanvas) return cause;
+  if (cause instanceof Error && keptFailures.has(cause)) return asFlcmError(cause);
   return appendToFailure(cause, "Nothing from this call was kept.");
 }
 
@@ -332,7 +340,10 @@ export function enterMutatingVerb<P, G, T>(
         settleSceneMovedIds(false);
         figma.commitUndo();
         // Explicit clone compensation already restored its writes; undo would reverse that cleanup.
-        if (err instanceof Error && compensatedFailures.has(err)) throw err;
+        if (err instanceof Error && compensatedFailures.has(err)) {
+          if (keptFailures.has(err)) recordCommittedVerb();
+          throw err;
+        }
         figma.triggerUndo();
         // The stamp is this step's first write, so it reverts only if the whole step did. If it
         // didn't, an edit made in Figma while the verb awaited its style links joined its undo step,
