@@ -9,7 +9,7 @@
 // their closed sets from it, and schema.ts types every zod field table AGAINST it with an exact-key
 // check (schema.ts `fieldsFor`). A word added here and not there — or there and not here — is a
 // compile error at every depth, so no drift test mirrors one list against another.
-import type { SimplifiedLayout, SimplifiedNode } from "@framelink/core";
+import { CSS_EFFECTS_BAG_KEYS, type SimplifiedLayout, type SimplifiedNode } from "@framelink/core";
 import type { EditableType, WriteType } from "./ir.js";
 import { INPUT_ALIASES } from "./input-aliases.js";
 
@@ -66,8 +66,8 @@ export const WORD_GROUPS = {
   variantEntry: ["component", "variant"],
   variantsOptions: ["name", "description"],
   image: ["scaleMode", "placeholder", "opacity", "rotation", "filters", "blendMode"],
-  // The bag a read prints (core CSS_EFFECTS_BAG_KEYS): CSS text, then the effects CSS has no word for.
-  effects: ["boxShadow", "textShadow", "filter", "backdropFilter", "glass", "noise", "texture", "progressiveBlur", "progressiveBackgroundBlur"],
+  // The bag a read prints, as the core codec lists it: CSS text, then the effects CSS has no word for.
+  effects: CSS_EFFECTS_BAG_KEYS,
 } as const;
 export type WordGroup = keyof typeof WORD_GROUPS;
 export type GroupWord<G extends WordGroup> = (typeof WORD_GROUPS)[G][number];
@@ -176,7 +176,7 @@ export function keySet(...groups: readonly (readonly string[])[]): ReadonlySet<s
 
 /** The closed key set of whole WORD_GROUPS — every gate built from groups alone reads them here. */
 export function wordsOf(groups: readonly WordGroup[]): ReadonlySet<string> {
-  return new Set(groups.flatMap((group) => WORD_GROUPS[group]));
+  return new Set(groups.flatMap((group): readonly string[] => WORD_GROUPS[group]));
 }
 
 function withoutCreateOnly(words: ReadonlySet<string>): ReadonlySet<string> {

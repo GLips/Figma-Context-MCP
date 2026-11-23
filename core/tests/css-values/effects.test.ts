@@ -91,7 +91,6 @@ describe("the CSS effects codec", () => {
         "progressiveBlur.endOffset",
         /\{ x, y \}/,
       ],
-      [{ shadow: true }, frame, "shadow", /effects bag's keys/],
     ];
     for (const [bag, on, field, message] of cases) {
       const error = refusal(() => parseCssEffectsBag(bag, on));

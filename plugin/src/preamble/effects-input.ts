@@ -6,14 +6,15 @@
 // belong to the core codec; this module only routes the bag to it, and owns Figma-native effect
 // arrays pasted as input aliases (ADR 0015: accepted, never documented).
 
-import { CSS_EFFECTS_BAG_KEYS, cssEffectFromNativeAlias, parseCssEffectsBag, type CssEffect } from "@framelink/core";
+import { cssEffectFromNativeAlias, parseCssEffectsBag, type CssEffect } from "@framelink/core";
 import type { SnapshotEffect } from "@framelink/core/snapshot";
 import type { WriteEffect } from "./ir.js";
 import { FlcmError, locatedParse } from "./flcm-error.js";
 import { rejectUnknownKeys } from "./validate.js";
+import { wordsOf } from "./vocabulary.js";
 import { has, isPlainObject, nativeColor, nativeRefusal as nativeAliasRefusal, refuseBoundVariables, refuseNonBooleanVisible, refuseUnknownNativeKeys } from "./native-alias.js";
 
-const EFFECTS_BAG_KEYS: ReadonlySet<string> = new Set(CSS_EFFECTS_BAG_KEYS);
+const EFFECTS_BAG_KEYS = wordsOf(["effects"]);
 
 
 /**

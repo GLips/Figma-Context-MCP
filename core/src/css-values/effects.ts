@@ -627,22 +627,14 @@ const BAG_READERS: BagReaders = {
 /**
  * An effects bag as a read prints it, into one stack, top first. The stack follows the bag's key
  * order (CSS_EFFECTS_BAG_KEYS), which is also the order the read prints: the bag can't say how
- * effects of different properties interleave. A refusal carries the field it came from.
+ * effects of different properties interleave. A refusal carries the field it came from. A key
+ * outside the bag is the caller's to refuse, where it can suggest the key meant; here it is ignored.
  */
 export function parseCssEffectsBag(bag: unknown, on: { readonly text: boolean }): CssEffect[] {
   if (typeof bag !== "object" || bag === null || Array.isArray(bag)) {
     throw CssValueError.notText(bag, `an effects bag: { ${CSS_EFFECTS_BAG_KEYS.join(", ")} }`);
   }
   const given = bag as Record<string, unknown>;
-  const unknown = Object.keys(given).find(
-    (key) => !(CSS_EFFECTS_BAG_KEYS as readonly string[]).includes(key),
-  );
-  if (unknown)
-    throw fieldError(
-      unknown,
-      unknown,
-      `one of the effects bag's keys: ${CSS_EFFECTS_BAG_KEYS.join(", ")}`,
-    );
   return CSS_EFFECTS_BAG_KEYS.flatMap((key) =>
     given[key] === undefined ? [] : BAG_READERS[key](given[key], on.text),
   );
