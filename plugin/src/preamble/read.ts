@@ -21,6 +21,7 @@ import { warnings } from "./warnings.js";
 import { mapInBatches } from "./batches.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
+import { uniquelyNamedModes } from "./variable-modes.js";
 import { emptySceneReadTimings, recordSceneReadPhases, timeSceneReadPhase } from "./read-phases.js";
 import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, readHasArtboard, type SimplifiedNode } from "@framelink/core";
 
@@ -39,9 +40,13 @@ function liveTokenResolver(): SceneTokenResolver {
     if (!lookup) {
       lookup = kind === "style"
         ? figma.getStyleByIdAsync(id).then(async (style) => style && { name: style.name, key: style.key, bindsBy: (await reach.nameBindsStyle(style)) ? "name" as const : undefined })
-        : figma.variables.getVariableByIdAsync(id).then(async (variable) => variable && {
-          name: variable.name, collection: await reach.collectionName(variable), bindsBy: await reach.variableBinding(variable),
-        });
+        : kind === "collection"
+          ? figma.variables.getVariableCollectionByIdAsync(id).then(async (collection) => collection && {
+            name: collection.name, bindsBy: (await reach.nameBindsCollection(collection)) ? "name" as const : undefined, modes: uniquelyNamedModes(collection),
+          })
+          : figma.variables.getVariableByIdAsync(id).then(async (variable) => variable && {
+            name: variable.name, collection: await reach.collectionName(variable), bindsBy: await reach.variableBinding(variable),
+          });
       cache.set(key, lookup);
     }
     return lookup;

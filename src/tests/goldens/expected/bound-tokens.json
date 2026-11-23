@@ -35,6 +35,9 @@
         "variable": "VariableID:3:1",
         "value": 12
       },
+      "variableModes": {
+        "VariableCollectionId:1:0": "1:1"
+      },
       "children": [
         {
           "id": "12:2",

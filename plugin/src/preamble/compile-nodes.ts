@@ -23,6 +23,7 @@ import {
 import { assertLayoutRealizableForType, assertGridSizing } from "./layout-legality.js";
 import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js";
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
+import { compileVariableModes } from "./variable-modes.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { normalizeEffects } from "./effects-input.js";
@@ -361,7 +362,7 @@ export function base(wn: WriteProps, props: BaseProps & { annotations?: unknown 
 // CSS-shaped leaf is normalized to the typed currency through css.ts here — presence-preserving by
 // construction, so it doubles as the edit patch compiler's core: only present keys produce writes.
 // Exported for edit-plan.ts, which imports FROM here — nothing here imports edit-plan, so no cycle.
-export function compileNodeLocalProps(wn: WriteProps, props: AppearanceProps, opts: { type: string; at: string; radius?: boolean; clip?: boolean }): void {
+export function compileNodeLocalProps(wn: WriteProps, props: AppearanceProps, opts: { type: string; at: string; radius?: boolean; clip?: boolean; variableModes?: boolean }): void {
   const { at } = opts;
   base(wn, props, at);
   if (props.fill != null) compilePaintSlot(wn, props.fill, "fill", at);
@@ -372,6 +373,8 @@ export function compileNodeLocalProps(wn: WriteProps, props: AppearanceProps, op
   if (opts.radius && props.borderRadius != null) wn.borderRadius = compileBorderRadius(props.borderRadius, at + ".borderRadius");
   const clip = (props as FrameProps).clip;
   if (opts.clip && clip != null) { assertScalarType(clip, "boolean", at + ".clip"); wn.clip = clip; }
+  const modes = (props as FrameProps).variableModes;
+  if (opts.variableModes && modes !== undefined) wn.variableModes = compileVariableModes(modes, at + ".variableModes");
   if (props.rotation != null) { assertScalarType(props.rotation, "number", at + ".rotation"); wn.rotation = props.rotation; }
 }
 
@@ -504,7 +507,7 @@ export function compilePaintWord(value: NonNullable<AppearanceProps["fill"]>, at
 
 function compileFrame(props: Accepted<FrameProps>, at: string): BuiltNode {
   const wn: BuiltNode = { type: "FRAME" };
-  compileNodeLocalProps(wn, props, { type: "FRAME", at, radius: true, clip: true });
+  compileNodeLocalProps(wn, props, { type: "FRAME", at, radius: true, clip: true, variableModes: true });
   compileBindings(wn, props, "FRAME", at);
   assertSlotFrameNameAgrees(wn.name, wn.componentPropertyReferences, at);
   wn.layout = buildLayout(props, "FRAME", at);
@@ -530,7 +533,7 @@ function compileInstance(props: Accepted<InstanceProps>, at: string): BuiltNode 
   const wn: BuiltNode = { type: "INSTANCE" };
   wn.component = component;
   if (props.exposed !== undefined) { assertScalarType(props.exposed, "boolean", at + ".exposed"); wn.exposed = props.exposed; }
-  compileNodeLocalProps(wn, props, { type: "INSTANCE", at, radius: true, clip: true });
+  compileNodeLocalProps(wn, props, { type: "INSTANCE", at, radius: true, clip: true, variableModes: true });
   const layout = compileNodeLayout(props, "INSTANCE", at) || {};
   // The type rule (hug needs auto-layout, gap needs a container) is NOT run here: whether this root is
   // a row/column is the COMPONENT's fact, read in render's prepare — the same live-mode call edit makes.

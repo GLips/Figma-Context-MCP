@@ -22,7 +22,8 @@ import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError } from "./flcm-error.js";
 import { isTokenRef } from "./ir.js";
 import { closestWords, rejectUnknownKeys } from "./validate.js";
-import type { VariableRef, StyleRef, TokenRef, Bindable } from "./ir.js";
+import { resolveVariableModeRef, collectionNameBinds, type CollectionReach, type ResolvedVariableMode } from "./variable-modes.js";
+import type { VariableRef, StyleRef, TokenRef, Bindable, VariableModeRef } from "./ir.js";
 
 // ---- compile ----
 
@@ -125,6 +126,7 @@ export function refuseTokenInput(value: unknown, word: string, why: string): voi
 
 /** Content identity: what was named and what it must be. Two refs with one key resolve once. */
 export function tokenKey(ref: TokenRef): string {
+  if (ref.token === "variableMode") return ref.token + "|" + ref.collection + "|" + (ref.mode ?? "");
   const kind = ref.token === "variable" ? ref.resolvedType : ref.styleType;
   const collection = ref.token === "variable" ? ref.collection ?? "" : "";
   return ref.token + "|" + kind + "|" + (ref.id ?? "") + "|" + (ref.name ?? "") + "|" + collection;
@@ -141,18 +143,21 @@ interface ResolvedVariable {
 export interface ResolvedTokens {
   variables: ReadonlyMap<string, ResolvedVariable>;
   styles: ReadonlyMap<string, BaseStyle>;
+  modes: ReadonlyMap<string, ResolvedVariableMode>;
 }
 
-export const NO_TOKENS: ResolvedTokens = { variables: new Map(), styles: new Map() };
+export const NO_TOKENS: ResolvedTokens = { variables: new Map(), styles: new Map(), modes: new Map() };
 
 export function mergeResolvedTokens(...all: readonly ResolvedTokens[]): ResolvedTokens {
   const variables = new Map<string, ResolvedVariable>();
   const styles = new Map<string, BaseStyle>();
+  const modes = new Map<string, ResolvedVariableMode>();
   for (const t of all) {
     t.variables.forEach((v, k) => variables.set(k, v));
     t.styles.forEach((s, k) => styles.set(k, s));
+    t.modes.forEach((m, k) => modes.set(k, m));
   }
-  return { variables, styles };
+  return { variables, styles, modes };
 }
 
 // Keys whose values are raw author input or live-tree bookkeeping, never compiled IR — a raw
@@ -194,18 +199,21 @@ export async function resolveTokenRefs(refs: readonly TokenRef[]): Promise<Resol
   if (!refs.length) return NO_TOKENS;
   const variables = new Map<string, ResolvedVariable>();
   const styles = new Map<string, BaseStyle>();
+  const modes = new Map<string, ResolvedVariableMode>();
   const lookups = new TokenLookups();
   for (const ref of refs) {
     const key = tokenKey(ref);
-    if (variables.has(key) || styles.has(key)) continue;
+    if (variables.has(key) || styles.has(key) || modes.has(key)) continue;
     if (ref.token === "variable") {
       const variable = await lookups.variable(ref);
       variables.set(key, await describeVariable(variable));
-    } else {
+    } else if (ref.token === "style") {
       styles.set(key, await lookups.style(ref));
+    } else {
+      modes.set(key, await resolveVariableModeRef(ref, lookups.collectionReach()));
     }
   }
-  return { variables, styles };
+  return { variables, styles, modes };
 }
 
 /** A variable a name could mean. A library one is known by key until a write imports it. */
@@ -239,6 +247,7 @@ export class TokenLookups {
   private pageUsed?: Promise<{ variables: Variable[]; styles: BaseStyle[] }>;
   private libraryCandidates?: Promise<VariableCandidate[]>;
   private localCandidateList?: Promise<VariableCandidate[]>;
+  private localCollections?: Promise<VariableCollection[]>;
   private collections = new Map<string, Promise<VariableCollection | null>>();
 
   async variable(ref: VariableRef): Promise<Variable> {
@@ -332,6 +341,19 @@ export class TokenLookups {
     let collection = this.collections.get(id);
     if (!collection) this.collections.set(id, collection = figma.variables.getVariableCollectionByIdAsync(id));
     return (await collection)?.name ?? id;
+  }
+
+  /** The tiers a collection name reaches (variable-modes.ts), each loaded once per instance. */
+  collectionReach(): CollectionReach {
+    return {
+      local: () => (this.localCollections ??= figma.variables.getLocalVariableCollectionsAsync()),
+      library: () => enabledLibraryListing(),
+    };
+  }
+
+  /** Whether writing this collection's name alone finds it again, whichever page is current. */
+  nameBindsCollection(collection: VariableCollection): Promise<boolean> {
+    return collectionNameBinds(collection, this.collectionReach());
   }
 
   /** Whether writing this style's name alone binds this style, whichever page is current. */
@@ -429,7 +451,7 @@ export class TokenLookups {
 }
 
 /** One enabled library collection and its variables, or null for one the user can't open. */
-interface LibraryCollectionListing { collection: LibraryVariableCollection; variables: LibraryVariable[] | null }
+export interface LibraryCollectionListing { collection: LibraryVariableCollection; variables: LibraryVariable[] | null }
 
 // Keyed by the teamLibrary object, so a test's fresh mock lists afresh. Live, the preamble is evaluated
 // anew for every run, so this lasts one run: short enough that the enabled set can't change under it.
@@ -534,6 +556,13 @@ export function variableLiteral(ref: VariableRef, tokens: ResolvedTokens | undef
 /** Every value a bound word can take across modes. */
 export function variableValues(ref: VariableRef, tokens: ResolvedTokens | undefined): readonly VariableValue[] {
   return resolvedVariable(ref, tokens).values;
+}
+
+/** The collection and mode a `variableModes` entry resolved to in prepare. */
+export function variableModeFor(ref: VariableModeRef, tokens: ResolvedTokens | undefined): ResolvedVariableMode {
+  const hit = tokens?.modes.get(tokenKey(ref));
+  if (!hit) throw new FlcmError("internal", "the collection this mode names was not looked up before the call wrote it.", { path: ref.word });
+  return hit;
 }
 
 export function styleFor(ref: StyleRef, tokens: ResolvedTokens | undefined): BaseStyle {

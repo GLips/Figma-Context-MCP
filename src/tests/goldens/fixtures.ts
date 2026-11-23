@@ -1247,6 +1247,8 @@ const boundTokens = fileResponse(
       id: "12:1",
       name: "Card",
       type: "FRAME",
+      // A frame that sets its own mode; its children inherit it and say nothing.
+      explicitVariableModes: { "VariableCollectionId:1:0": "1:1" },
       clipsContent: false,
       layoutMode: "VERTICAL",
       itemSpacing: 8,

@@ -410,6 +410,7 @@ interface ObligationReadings {
   rotation: number;
   clip: boolean | undefined;
   annotations: string;
+  variableModes: Readonly<Record<string, string>>;
   characters: string;
   textRuns: TextFieldReading;
   textRunFills: TextFieldReading;
@@ -563,6 +564,13 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
     realizes: (held, asked) => held === stableStringify(asked.map((a) => ({ text: a.text, categoryId: a.categoryId, properties: a.properties?.length ? a.properties : undefined }))),
     describeRequest: (request) => JSON.stringify(request),
     describeReading: (reading) => reading,
+  },
+  // Only the collections the call named: one it left out may hold any mode.
+  variableModes: {
+    read: (node: any) => ({ ...node.explicitVariableModes }),
+    realizes: (held, asked) => asked.every(({ collectionId, modeId }) => (held[collectionId] ?? null) === modeId),
+    describeRequest: (request) => JSON.stringify(Object.fromEntries(request.map((m) => [m.collection, m.mode]))),
+    describeReading: (reading) => JSON.stringify(reading),
   },
   characters: equalityObserver((node) => node.characters),
   textRuns: textRunsObserver<"textRuns">("styled run"),

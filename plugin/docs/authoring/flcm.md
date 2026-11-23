@@ -329,6 +329,7 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | --- | --- | --- |
 | `layout` | { mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? } | Container settings plus placement under the parent; both tables follow. |
 | `clip` | boolean | Default false. |
+| `variableModes` | { [collection]: mode \| null } | Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones. |
 
 #### Auto-layout config (the `layout` object)
 
@@ -674,6 +675,8 @@ await flcm.edit(card, {
 - A variable stands in for a number or a color: `width`, `height`, the four bounds, `opacity`, `borderRadius`, `strokeWidth`, `layout.padding` and a flex `layout.gap`; a solid paint layer, including a run's `color`; and `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `paragraphSpacing` and `paragraphIndent`, on `textStyle` or in a run. To bind one side of a shorthand, use its object form, e.g. `padding: { top: { variable: "Spacing/8" }, right: 16, bottom: 8, left: 16 }` or `borderRadius: { topLeft, topRight, bottomRight, bottomLeft }`. A blended or translucent bound paint is `{ type: "SOLID", color: { variable }, opacity, blendMode }`.
 - A style takes a whole slot: `fill`, `stroke`, `effects`, or `textStyle: { style }`. Beside a text style, `textStyle` keeps only the words a text style doesn't set: `textAlign`, `textAlignVertical`, `hyperlink` and `lineClamp`. Font words beside it, or in its runs, are refused.
 - A name is looked up among this file's local tokens first; if none has it, among the tokens the current page uses and, for a variable, the enabled libraries, together. An unknown or ambiguous name fails before anything is written and lists the candidates; pass an id to choose between them. A REST read names styles but gives variables only by id.
+
+**Show a frame in another mode** with `variableModes: { Palette: "Dark" }` on a frame, component or instance: everything inside it resolves that collection's variables in that mode, and `null` hands the collection back to the parent's mode. A read prints `variableModes` only on the frame that sets it, each side a name, or an id where a name wouldn't find it again.
 
 **List what the file has** with `await flcm.designTokens()` before typing a color or a spacing by hand. It returns `{ variables, styles, used, libraries }`: the file's own tokens in full, and two counts. A variable entry is `{ reference, collection, library?, type, values, scopes?, remote? }`, with `values` keyed by mode name; an alias reads as the reference it points at. A style entry is `{ reference, type, value?, remote? }`, its `value` spelled as a read spells that slot (a shadow as `boxShadow`). The `reference` is the value to write: `fill: token.reference`, or `textStyle: token.reference` for a text style. Write the whole reference: where a bare name wouldn't find the token, it carries the id that does.
 

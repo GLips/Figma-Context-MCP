@@ -123,6 +123,7 @@ const rule = (id: InstanceWriteRuleId): InstanceWriteVerdict => ({ kind: "rule",
 
 export const INSTANCE_WRITE_PROP_VERDICTS: { readonly [K in keyof Required<WriteProps>]: InstanceWriteVerdict } = {
   annotations: unverified("annotations"),
+  variableModes: unverified("variableModes"),
   name: allowed("name"),
   key: { kind: "not-a-write", decidedBy: "pluginData stamp (identity.ts)" },
   text: allowed("text"),
