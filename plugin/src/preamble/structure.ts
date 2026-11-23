@@ -120,7 +120,7 @@ function slotsOpenIn(host: any, role: "destination" | "subject"): string {
   if (!slots.length) return "";
   return " — or place into one of its SLOTs, whose content is the instance's own: " +
     slots.map((s) => JSON.stringify(s.name) + " (id " + JSON.stringify(s.id) + ")").join(", ") +
-    ". Stating the content whole is flcm.edit(instance, { overrides: { \"<slotPath>\": { children: [ … ] } } })";
+    ". Stating the content whole is flcm.edit(instance, { slots: { " + JSON.stringify(slots[0].name) + ": [ … ] } })";
 }
 
 // A COMPONENT_SET's children are its VARIANTS — every one a COMPONENT, all sharing the set's axes.
@@ -493,7 +493,7 @@ function compileCloneProps(node: any, props: EditDelta) {
   const plan = compileEditPlan(node, props, "flcm.clone");
   if (plan.instanceWords || plan.componentWords) {
     throw new FlcmError("authoring",
-      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
+      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides, slot content and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
       { node: layerOf(node) },
     );
   }

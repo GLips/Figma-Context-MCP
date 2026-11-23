@@ -107,7 +107,7 @@ import type { ResolvedTokens } from "./tokens.js";
 import { compileNodeLocalProps, compileNodeLayout } from "./compile-nodes.js";
 import { compileTextStyleWords, compileTextContent, assertRunColorsBesideFillStyle, assertLineClampCount } from "./compile-text.js";
 import {
-  compileComponentPropertyBag, compileOverrideBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
+  compileComponentPropertyBag, compileOverrideBag, compileSlotsBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
 } from "./compile-component-words.js";
 import { compileSwapTarget } from "./target.js";
 import type { EditDelta } from "./schema.js";
@@ -216,6 +216,14 @@ function takeInstanceEditWords(changes: EditDelta, subject: string): InstanceEdi
     const bag = compileOverrideBag(overrides, subject);
     if (Object.keys(bag).length) {
       words.overrides = bag;
+      named = true;
+    }
+  }
+  const slots = own(changes as Record<string, unknown>, "slots");
+  if (slots != null) {
+    const bag = compileSlotsBag(slots, subject);
+    if (Object.keys(bag).length) {
+      words.slots = bag;
       named = true;
     }
   }

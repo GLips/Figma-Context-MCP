@@ -149,6 +149,7 @@ export const INSTANCE_WRITE_PROP_VERDICTS: { readonly [K in keyof Required<Write
   component: { kind: "not-a-write", decidedBy: "instance.ts" },
   componentProperties: { kind: "not-a-write", decidedBy: "instance.ts" },
   overrides: { kind: "not-a-write", decidedBy: "instance.ts" },
+  slots: { kind: "not-a-write", decidedBy: "instance.ts" },
   componentPropertyReferences: { kind: "not-a-write", decidedBy: "component-edit.ts" },
 };
 

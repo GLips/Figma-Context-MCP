@@ -159,7 +159,7 @@ Pass `node` straight to a placement verb to move it; to copy, `clone` (see the m
 - A nested node reads as it does among its parent's children. A root on the page or in a section reads `"contextual"` instead of its fixed size, and carries its real pixel size as `designedWidth`/`designedHeight` on any axis sized by its context or by `"fill"`. A verb uses that size for a context-sized axis, and for a `"fill"` axis placed on a page; under a frame, `"fill"` still fills.
 - On a node with an `id`, in a tree or in an `edit`/`editMany` delta, a word the canvas already holds when flcm reaches it isn't written, whether it came from this call's read or an earlier call's output. So a component moves by its own read with its bindings intact, and a value copied from an instance sublayer's read pins no override. Every word is checked after the call, and the call rolls back if any didn't land as asked. A pasted `"fill"` the node already wears moves with it like any fill it wears: a destination that reads fill differently keeps its pixel size. A `"fill"` you write over a fixed axis fills; to make a node that already fills cover a free-form destination, write `"100%"`. On text with styled runs, a `textStyle` word a run varies restates only beside the read's own `text` runs; without them it sets the whole node, flattening the runs.
 - VECTOR reads keep `d` or `vectorPaths` and author directly. An IMAGE-SVG node is a wire projection: fetch a fresh `flcm.get` to author its geometry.
-- An instance's inherited child tree — every id belonging to that instance, even after copying or a JSON round trip — is an echo. Edit its sublayers through `overrides`, and place slot content through `overrides[path].children`; foreign or id-less inherited children are refused as restructuring. To copy an instance, `clone` it; to create a new one from an edited read, remove the root id and keep echo ids from a single source instance. SLOT content can carry ordinary live ids, but its edits still go through `overrides`.
+- An instance's inherited child tree — every id belonging to that instance, even after copying or a JSON round trip — is an echo. Edit its sublayers through `overrides`, and place slot content through `slots`, by slot name; foreign or id-less inherited children are refused as restructuring. To copy an instance, `clone` it; to create a new one from an edited read, remove the root id and keep echo ids from a single source instance. SLOT content can carry ordinary live ids, but its edits still go through `slots`.
 - `warnings` and `readOnlySource` are read metadata that a spec ignores; `elided` markers are covered below.
 
 ### What reaches you
@@ -222,7 +222,7 @@ Nodes are data with type FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, VECTOR or INSTAN
 
 ### Children and composition
 
-Use `children: [{ type: "TEXT", text: "Hi" }]` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances expose editable content through slot paths in overrides. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. `children: []` on a live node is a no-op.
+Use `children: [{ type: "TEXT", text: "Hi" }]` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances take content through `slots`, by slot name. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. `children: []` on a live node is a no-op.
 
 ### render(), keys & handles
 
@@ -471,8 +471,9 @@ A canvas of art, so it takes the shared and size/position props too. These two r
 | --- | --- | --- |
 | `componentId` | component target | Required on a new INSTANCE: its COMPONENT or COMPONENT_SET target. On a live instance, swaps to that component. See Changing an instance. |
 | `exposed` | boolean | Expose this nested instance's existing controls in the enclosing instance panel. Writable only inside a component definition; false clears it. |
-| `componentProperties` | { [name]: string \| boolean \| component target } | Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content is `children` under `overrides`. |
-| `overrides` | { [path]: delta } | Sublayer deltas keyed by component-relative path as `get` keys them (`"11:9"`, or `"11:9;11:14"` inside a nested instance), each in that sublayer's edit vocabulary; at a SLOT's path the delta also takes `children`. |
+| `componentProperties` | { [name]: string \| boolean \| component target } | Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content goes under `slots`. |
+| `overrides` | { [path]: delta } | Sublayer deltas keyed by component-relative path as `get` keys them (`"11:9"`, or `"11:9;11:14"` inside a nested instance), each in that sublayer's edit vocabulary; at a nested instance's SLOT path the delta also takes `children`. |
+| `slots` | { [slot name]: node[] } | Slot content by the slot's property name, as `get` reports it: the same name fills that slot in whichever variant the instance shows. Plain child specs: ids move and edit, omitted ids create, unmentioned content remains. |
 
 ## Annotations
 
@@ -902,7 +903,7 @@ Create an instance with `{ type: "INSTANCE", componentId: componentTarget }`. A 
 
 componentProperties maps property names to values. overrides maps component-relative sublayer paths to edit deltas. An omitted prop follows its component. Root appearance and layout props are overrides too.
 
-Slot content is plain specs in `overrides[path].children`. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise.
+Slot content is plain specs under `slots`, keyed by the slot's name: `slots: { Content: [{ type: "TEXT", text: "Hi" }] }`. A slot's name is the same in every variant while its path is not, so one name fills that slot whichever variant the instance shows, and a read reports filled slots the same way. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise. A slot inside a NESTED instance belongs to that instance's component, so its content stays at its path: `overrides["11:9;11:14"].children`.
 
 ### Changing an instance
 
@@ -917,6 +918,7 @@ await flcm.edit(inst, { componentId: other.id });                               
 - **A frame's words** are root-level overrides, including the layout gates, which read the live mode.
 - **`componentProperties`** resolve against the component the instance is on now. An unnamed axis keeps its value: `{ State: "Hover" }` on `Size=Large` selects `Size=Large, State=Hover`. The instance keeps its id; its sublayer ids become the new variant's.
 - **`overrides`** edit the live sublayers `I<instanceId>;<path>` (`find({ within: inst })` locates them; `flcm.edit` on one is the same write), so a text delta resolves against the font that sublayer really has.
+- **`slots`** name slots of the component the instance shows once the delta lands, so a variant change and its slot content can share one delta.
 - **`componentId`** swaps to a COMPONENT, or a COMPONENT_SET (its default variant unless `componentProperties` in the same delta pick one). Figma carries across the overrides it can match; the rest fall back to the new component's values.
 
 **One delta, one order:** swap → properties → root words → overrides; override paths resolve against the incoming component.
@@ -948,7 +950,8 @@ Verified to land on any layer inside an instance: `name`, `text`, `fill`, `strok
 On an instance, each of these resolves against the live component before the first write, so nothing is created or changed and the refusal names the component's real property names, variants and paths:
 
 - an unknown property name, a wrong-typed value, or a variant combination the set lacks (selections are checked whole; the refusal lists those it has);
-- a slot property in `componentProperties` (its content goes under `overrides`; the refusal names the path);
+- a slot property in `componentProperties` (its content goes under `slots`);
+- a slot name the component lacks (listing its slot names), or one slot's content stated both under `slots` and at its path in `overrides`;
 - an override path the resolved variant lacks (paths are per variant — a read of a sibling's doesn't apply), `children` at a non-slot path (listing the paths that are slots), a `null` where flcm has no removal word, or `componentProperties`/`overrides`/`componentId` inside an override entry.
 
 ## Recipes
@@ -1253,6 +1256,28 @@ const toolbar = {
   ],
 };
 const out = await flcm.render(toolbar);
+
+// Slot content goes in by the slot's name, which every variant shares, so no sublayer path is read.
+const card = await flcm.findOne({ type: "COMPONENT_SET", name: "Card" });
+await flcm.render({
+  type: "FRAME",
+  layout: { mode: "column", gap: 16 },
+  top: 120,
+  children: [
+    {
+      type: "INSTANCE",
+      componentId: card,
+      componentProperties: { Density: "Compact" },
+      slots: { Content: [{ type: "TEXT", text: "Compact card" }] },
+    },
+    {
+      type: "INSTANCE",
+      componentId: card,
+      componentProperties: { Density: "Comfortable" },
+      slots: { Content: [{ type: "TEXT", text: "Comfortable card" }] },
+    },
+  ],
+});
 
 await flcm.clone(out.children[0], { name: "Save (copy)" }, "toolbar");
 return { toolbar: out.id, definitions: Object.keys(components ?? {}) };
