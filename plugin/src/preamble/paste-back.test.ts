@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { createFigmaMock, seedStyle, seedVariables } from "../../harness/figma-mock.mjs";
 import { stableStringify } from "@framelink/core";
 import * as flcm from "./runtime.js";
-import { installIdleFlcmHost, overTheWire, restatableWords, PAINT_ROUND_TRIP_FIXTURES } from "./test-support/paste-back.js";
+import { installIdleFlcmHost, overTheWire, restatableWords, PAINT_ROUND_TRIP_FIXTURES, EFFECT_ROUND_TRIP_FIXTURES } from "./test-support/paste-back.js";
 
 async function chipOnHolder() {
   const figma = createFigmaMock();
@@ -240,6 +240,24 @@ for (const fixture of PAINT_ROUND_TRIP_FIXTURES) {
     const [held, repasted] = [await fields(seeded), await fields(pasted)];
     assert.equal(repasted.length, held.length);
     held.forEach((field: number[], i: number) => field.forEach((n, k) => assert.ok(Math.abs(n - repasted[i][k]) < 2 / 255, `paint ${i} value ${k}: ${n} vs ${repasted[i][k]}`)));
+  });
+}
+
+// An effects bag is read and written by one codec, so a read pasted onto a fresh node prints the
+// same bag and lands the same visible Figma effects. A hidden effect isn't read, so it isn't pasted.
+// Only order within a kind renders, and the bag groups by kind, so effects compare grouped by type.
+for (const fixture of EFFECT_ROUND_TRIP_FIXTURES) {
+  test(`${fixture.name}: a read pasted back prints and writes the same effects`, async () => {
+    const figma = createFigmaMock();
+    installIdleFlcmHost();
+    const spec = (effects: unknown) => ({ type: fixture.type, width: 200, height: 100, ...(fixture.type === "TEXT" ? { text: "Shadowed" } : {}), effects }) as never;
+    const visibleEffects = async (target: { id?: string }) => ((await figma.getNodeByIdAsync(target.id!)) as any).effects.filter((e: any) => e.visible !== false).sort((x: any, y: any) => x.type.localeCompare(y.type));
+    const seeded = await flcm.render(spec(fixture.effects));
+    const first = await overTheWire(figma, (await flcm.get(seeded)).node);
+    const pasted = await flcm.render(spec(first.effects));
+    const second = await overTheWire(figma, (await flcm.get(pasted)).node);
+    assert.deepEqual(second.effects, first.effects);
+    assert.deepEqual(await visibleEffects(pasted), await visibleEffects(seeded));
   });
 }
 

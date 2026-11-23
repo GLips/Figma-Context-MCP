@@ -54,3 +54,43 @@ export const PAINT_ROUND_TRIP_FIXTURES: readonly PaintRoundTripFixture[] = [
     ],
   },
 ];
+
+/**
+ * An effects bag a read prints and a paste writes back. An array is a Figma `effects` array pasted
+ * as input, bottom first, which flcm accepts but never documents.
+ */
+export interface EffectRoundTripFixture {
+  name: string;
+  type: "FRAME" | "TEXT";
+  effects: unknown;
+}
+
+const black = (a: number) => ({ r: 0, g: 0, b: 0, a });
+
+export const EFFECT_ROUND_TRIP_FIXTURES: readonly EffectRoundTripFixture[] = [
+  {
+    name: "a stack of shadows over both blurs", type: "FRAME",
+    effects: { boxShadow: "0px 1px 2px rgba(0, 0, 0, 0.3), inset 0px -2px 0px 1px #FFFFFF, 4px 12px 32px -4px rgba(16, 24, 40, 0.18)", filter: "blur(2px)", backdropFilter: "blur(16px)" },
+  },
+  { name: "a text's drop and inner shadows", type: "TEXT", effects: { textShadow: "0px 1px 2px #000000, 0px 0px 8px rgba(255, 0, 0, 0.5)", boxShadow: "inset 0px 1px 1px #FFFFFF" } },
+  {
+    name: "every effect CSS has no word for", type: "FRAME",
+    effects: {
+      glass: { refraction: 0.4, depth: 20 },
+      noise: { type: "duotone", color: "#112233", secondaryColor: "rgba(255, 255, 255, 0.2)", density: 0.6 },
+      texture: { noiseSize: 4, clipToShape: false },
+      progressiveBlur: { startRadius: 2, endRadius: 30, startOffset: { x: 0.5, y: 0 }, endOffset: { x: 0.5, y: 1 } },
+      progressiveBackgroundBlur: {},
+    },
+  },
+  { name: "a multitone grain", type: "FRAME", effects: { noise: { type: "multitone", opacity: 0.3, noiseSize: 2 } } },
+  {
+    name: "a pasted Figma effects array, one effect hidden", type: "FRAME",
+    effects: [
+      { type: "DROP_SHADOW", color: black(0.25), offset: { x: 0, y: 4 }, radius: 8, spread: 2, visible: true, blendMode: "NORMAL", showShadowBehindNode: false },
+      { type: "INNER_SHADOW", color: black(0.1), offset: { x: 0, y: 1 }, radius: 0, spread: 0, visible: false, blendMode: "NORMAL" },
+      { type: "LAYER_BLUR", blurType: "NORMAL", radius: 6, visible: true },
+      { type: "NOISE", noiseType: "MONOTONE", color: black(0.4), noiseSize: 1, noiseSizeVector: { x: 1, y: 1 }, density: 0.2, blendMode: "NORMAL", visible: true },
+    ],
+  },
+];

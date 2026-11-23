@@ -1672,6 +1672,148 @@ const gradientGeometry = fileResponse("Gradient Geometry", [
   }),
 ]);
 
+// ---------------------------------------------------------------------------
+// Effect stack — every effect the REST spec types, bottom first as Figma stores them: stacked drop
+// and inner shadows with spread, a hidden shadow, both blurs, a progressive blur, a duotone grain,
+// a texture, and a TEXT's shadows (drop → textShadow, inner → boxShadow). No glass: REST has none.
+// ---------------------------------------------------------------------------
+const shadowBlack = (a: number) => ({ r: 0, g: 0, b: 0, a });
+const effectStack = fileResponse("Effect Stack", [
+  node({
+    id: "50:1",
+    name: "Effects Board",
+    type: "FRAME",
+    absoluteBoundingBox: { x: 0, y: 0, width: 400, height: 400 },
+    children: [
+      node({
+        id: "50:2",
+        name: "Shadowed",
+        type: "RECTANGLE",
+        absoluteBoundingBox: { x: 0, y: 0, width: 160, height: 80 },
+        effects: [
+          {
+            type: "DROP_SHADOW",
+            visible: true,
+            color: { r: 0.0625, g: 0.09375, b: 0.15625, a: 0.18 },
+            offset: { x: 4, y: 12 },
+            radius: 32,
+            spread: -4,
+          },
+          {
+            type: "INNER_SHADOW",
+            visible: true,
+            color: { r: 1, g: 1, b: 1, a: 1 },
+            offset: { x: 0, y: -2 },
+            radius: 0,
+            spread: 1,
+          },
+          {
+            type: "DROP_SHADOW",
+            visible: false,
+            color: shadowBlack(1),
+            offset: { x: 0, y: 40 },
+            radius: 40,
+            spread: 0,
+          },
+          {
+            type: "DROP_SHADOW",
+            visible: true,
+            color: shadowBlack(0.3),
+            offset: { x: 0, y: 1 },
+            radius: 2,
+            spread: 0,
+          },
+          { type: "LAYER_BLUR", visible: true, radius: 4 },
+        ],
+      }),
+      node({
+        id: "50:3",
+        name: "Frosted",
+        type: "RECTANGLE",
+        absoluteBoundingBox: { x: 200, y: 0, width: 160, height: 80 },
+        fills: [{ type: "SOLID", color: { r: 1, g: 1, b: 1, a: 1 }, opacity: 0.1, visible: true }],
+        effects: [
+          { type: "BACKGROUND_BLUR", visible: true, radius: 32 },
+          {
+            type: "NOISE",
+            visible: true,
+            noiseType: "DUOTONE",
+            color: { r: 0.2, g: 0.4, b: 0.6, a: 1 },
+            secondaryColor: { r: 1, g: 1, b: 1, a: 0.4 },
+            noiseSize: 2,
+            density: 0.5,
+            blendMode: "NORMAL",
+          },
+          { type: "TEXTURE", visible: true, noiseSize: 3, radius: 6, clipToShape: true },
+        ],
+      }),
+      node({
+        id: "50:4",
+        name: "Ramp",
+        type: "RECTANGLE",
+        absoluteBoundingBox: { x: 0, y: 120, width: 160, height: 80 },
+        effects: [
+          {
+            type: "LAYER_BLUR",
+            visible: true,
+            blurType: "PROGRESSIVE",
+            radius: 24,
+            startRadius: 0,
+            startOffset: { x: 0.5, y: 0 },
+            endOffset: { x: 0.5, y: 1 },
+          },
+        ],
+      }),
+      node({
+        id: "50:5",
+        name: "Glow",
+        type: "TEXT",
+        characters: "Glow",
+        absoluteBoundingBox: { x: 200, y: 120, width: 80, height: 24 },
+        layoutSizingHorizontal: "FIXED",
+        layoutSizingVertical: "FIXED",
+        style: {
+          fontFamily: "Inter",
+          fontWeight: 400,
+          fontSize: 16,
+          lineHeightPx: 24,
+          lineHeightUnit: "PIXELS",
+          textAlignHorizontal: "LEFT",
+          textAlignVertical: "TOP",
+          textAutoResize: "NONE",
+        },
+        fills: [{ type: "SOLID", color: { r: 0.1, g: 0.1, b: 0.1, a: 1 }, visible: true }],
+        effects: [
+          {
+            type: "INNER_SHADOW",
+            visible: true,
+            color: { r: 1, g: 1, b: 1, a: 0.5 },
+            offset: { x: 0, y: 1 },
+            radius: 1,
+            spread: 0,
+          },
+          {
+            type: "DROP_SHADOW",
+            visible: true,
+            color: { r: 1, g: 0, b: 0, a: 0.5 },
+            offset: { x: 0, y: 0 },
+            radius: 8,
+            spread: 0,
+          },
+          {
+            type: "DROP_SHADOW",
+            visible: true,
+            color: shadowBlack(1),
+            offset: { x: 0, y: 1 },
+            radius: 2,
+            spread: 0,
+          },
+        ],
+      }),
+    ],
+  }),
+]);
+
 export type GoldenFixture = {
   name: string;
   response: GetFileResponse | GetFileNodesResponse;
@@ -1687,6 +1829,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
   { name: "mixed-run-text", response: mixedRunText },
   { name: "gradient-fill", response: gradientFill },
   { name: "gradient-geometry", response: gradientGeometry },
+  { name: "effect-stack", response: effectStack },
   { name: "image-fill", response: imageFill },
   { name: "component-instance", response: componentInstance },
   { name: "named-styles", response: namedStyles },
