@@ -134,6 +134,14 @@ export interface ResolvedTargets {
   resolve(target: Target): Promise<void>;
   /** Sync. Throws the resolution's own error, or a freshness refusal for a target prepare never asked for. */
   node(target: Target, path: string): SceneNode;
+  /**
+   * Read the main component of a nested instance an override names, ahead of the seal: a main
+   * component has no sync read under dynamic-page. Resolves to it, or null when it can't be read
+   * (a library the file can't reach).
+   */
+  resolveMainComponent(instance: InstanceNode): Promise<ComponentNode | null>;
+  /** Sync. The main resolved for the instance with this id, null when unreadable; a freshness refusal when prepare never read it. */
+  mainComponent(instanceId: string, path: string): ComponentNode | null;
 }
 
 // The cache key is the target's FORM plus its value: a bare string may be a key, so it is a different
@@ -146,7 +154,18 @@ function targetCacheKey(target: Target): string {
 
 export function createResolvedTargets(): ResolvedTargets {
   const entries = new Map<string, { node: SceneNode } | { error: unknown }>();
+  const mains = new Map<string, ComponentNode | null>();
   return {
+    async resolveMainComponent(instance) {
+      if (!mains.has(instance.id)) mains.set(instance.id, await instance.getMainComponentAsync());
+      return mains.get(instance.id)!;
+    },
+    mainComponent(instanceId, path) {
+      const main = mains.get(instanceId);
+      // Prepare read the words that ask, so a miss is a layer that became an instance since.
+      if (main === undefined) throw new ConcurrentEditError({ path, changed: "the layer at this path became an instance" });
+      return main;
+    },
     async resolve(target) {
       const key = targetCacheKey(target);
       if (entries.has(key)) return;

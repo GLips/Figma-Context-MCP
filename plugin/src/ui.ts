@@ -148,7 +148,8 @@ function render(state: PanelRender): void {
     if (state.showOrientation) detail.appendChild(orientationBanner());
     if (state.grantStorageError) detail.appendChild(el("div", "orientation", state.grantStorageError));
     if (state.document) detail.appendChild(documentCard(state.document));
-    if (!state.grantRows.length && !state.pairings.length) detail.appendChild(emptyState());
+    if (state.serverSkew) detail.appendChild(el("div", "card waiting", state.serverSkew.advice));
+    else if (!state.grantRows.length && !state.pairings.length) detail.appendChild(emptyState());
     for (const pairing of state.pairings) detail.appendChild(pairingCard(pairing));
     for (const prompt of state.prompts) detail.appendChild(promptCard(prompt));
     for (const row of state.grantRows) detail.appendChild(grantRowCard(row));
@@ -158,9 +159,9 @@ function render(state: PanelRender): void {
   reportHeight();
 }
 
-// One glanceable line, in priority order: a code to confirm > a decision you owe > a file agents
-// can't use > spent writes > what is running > who is driving > who is ready.
-function renderStrip({ pairings, prompts, activity, grantRows, document: doc, expanded }: PanelRender): void {
+// One glanceable line, in priority order: a code to confirm > a decision you owe > no server that
+// can drive this plugin > a file agents can't use > spent writes > what is running > who is driving > who is ready.
+function renderStrip({ pairings, prompts, activity, grantRows, document: doc, serverSkew, expanded }: PanelRender): void {
   let granted = 0;
   let active: PanelGrantRow | null = null;
   let writesSpent = false;
@@ -185,6 +186,9 @@ function renderStrip({ pairings, prompts, activity, grantRows, document: doc, ex
     tone = "wants";
   } else if (stopped) {
     text = stopped === 1 ? "A project asked to edit this file" : stopped + " projects asked to edit this file";
+    tone = "wants";
+  } else if (serverSkew) {
+    text = serverSkew.reopen ? "Reopen Framelink to update it" : "Framelink server needs an update";
     tone = "wants";
   } else if (doc?.kind === "unidentified") {
     text = "Agents can't use this file";

@@ -405,9 +405,16 @@ class Node {
   get constraints() { return this._constraints; }
   set constraints(v) { this.parent?._settleConstraintReflow?.(); this._constraints = v; }
 
+  // ASSUMPTION on the live checklist (fig-191 probe): an instance's own slot placeholder, moved
+  // even within its slot, comes back under a plain id of its own, as content appended there does.
+  _remintMovedPlaceholder(child) {
+    if (this.type !== "SLOT" || !child.id.includes(";")) return;
+    for (const n of [child, ...child.findAll?.() ?? []]) { registry.delete(n.id); n.id = nextId(); registry.set(n.id, n); }
+  }
   _appendChild(child) {
     assertChildListOpen(this, true, "appendChild");
     if (child.parent) assertChildListOpen(child, false, "appendChild");
+    this._remintMovedPlaceholder(child);
     const tied = tiedLeaving(child, this);
     this._settleConstraintReflow();
     child.parent?._settleConstraintReflow?.();
@@ -422,6 +429,7 @@ class Node {
   _insertChild(index, child) {
     assertChildListOpen(this, true, "insertChild");
     if (child.parent) assertChildListOpen(child, false, "insertChild");
+    this._remintMovedPlaceholder(child);
     const tied = tiedLeaving(child, this);
     this._settleConstraintReflow();
     child.parent?._settleConstraintReflow?.();
@@ -1225,8 +1233,9 @@ class Node {
   // Filled SLOT content is dropped here, which is a modelling gap on the live checklist, not the
   // contract: live Figma carries slot content across a variant change or swap where it can match
   // the slot property on the target. Nothing in the preamble depends on either answer.
+  // Exposure stays: it is this layer's place in its enclosing definition, not its main's (a live probe checks it).
   _repointTo(main) {
-    for (const k of COPY_FIELDS) if (k !== "x" && k !== "y") this[k] = main[k];
+    for (const k of COPY_FIELDS) if (k !== "x" && k !== "y" && k !== "isExposedInstance") this[k] = main[k];
     this.children = [];
     for (const c of main.children) { const cc = cloneInto(c, this.id, false); cc.parent = this; this.children.push(cc); }
   }
@@ -1454,6 +1463,7 @@ function cloneSubtree(src) {
   n._fontName = JSON.parse(JSON.stringify(src._fontName));
   n._rangeFonts = JSON.parse(JSON.stringify(src._rangeFonts || []));
   n._plugin = { ...src._plugin };
+  n._reactions = JSON.parse(JSON.stringify(src._reactions));
   // A duplicate carries the source's notes, pinned properties and all — live clone() does, which is
   // how a pending task ends up on the copy too. Deep-copied so the two nodes' notes don't alias.
   if (src.annotations) n.annotations = JSON.parse(JSON.stringify(src.annotations));
@@ -1477,7 +1487,9 @@ function cloneInto(mainNode, instId, isRoot) {
   // Figma spells a sublayer with exactly ONE leading `I` however deep the nesting, so a main node
   // that is ITSELF a sublayer of a nested instance (`I<nested>;<child>`) contributes its chain
   // without its own `I`. The read side of the same rule is core's componentPath.
-  n.id = isRoot ? instId : "I" + instId + ";" + (mainNode.id.startsWith("I") ? mainNode.id.slice(1) : mainNode.id);
+  // A nested instance re-pointed in place is already a sublayer (`I<outer>;<path>`), so its own
+  // sublayers extend that chain rather than opening a second `I`.
+  n.id = isRoot ? instId : (instId.startsWith("I") ? instId : "I" + instId) + ";" + (mainNode.id.startsWith("I") ? mainNode.id.slice(1) : mainNode.id);
   registry.set(n.id, n);
   for (const k of COPY_FIELDS) n[k] = k === "gridRowSizes" || k === "gridColumnSizes" ? mainNode[k].map(t => ({ ...t })) : mainNode[k];
   n.fills = clonePaints(mainNode.fills);
@@ -1486,6 +1498,9 @@ function cloneInto(mainNode, instId, isRoot) {
   copyTokenState(mainNode, n);
   n.fontName = JSON.parse(JSON.stringify(mainNode._fontName));
   n._rangeFonts = JSON.parse(JSON.stringify(mainNode._rangeFonts || []));
+  // An instance sublayer reads its definition's prototype links until overridden, as live does. Copied
+  // at instancing: links set on the main afterwards don't reach existing instances here.
+  n._reactions = JSON.parse(JSON.stringify(mainNode._reactions));
   // A nested INSTANCE stays an instance inside the clone: it keeps its own main component and its
   // own property values, which is what makes swapComponent/setProperties on it legal in Figma.
   if (mainNode.type === "INSTANCE") {
@@ -1697,6 +1712,9 @@ export function createFigmaMock() {
   // The user's current selection — what flcm.selection() reads. A plain array a scenario sets directly
   // (figma.currentPage.selection = [node, …]); empty by default, like a fresh page.
   page.selection = [];
+  // Prototype starting points live on the page; prototypeStartNode is their deprecated single form.
+  page.flowStartingPoints = [];
+  page.prototypeStartNode = null;
   // Under `documentAccess: dynamic-page` a PageNode must be loadAsync'd before exportAsync reads it.
   // The current page is always loaded in live Figma, so this resolves immediately — it exists so a
   // caller that correctly awaits it isn't punished by the mock for doing the right thing.
@@ -1748,6 +1766,8 @@ export function createFigmaMock() {
       const created = new Node("PAGE");
       created.name = "Page " + (this.root.children.length + 1);
       created.selection = [];
+      created.flowStartingPoints = [];
+      created.prototypeStartNode = null;
       created.loadAsync = async () => {};
       created.on = created.off = () => {};
       created.parent = this.root;
@@ -1756,6 +1776,7 @@ export function createFigmaMock() {
     },
     async setCurrentPageAsync(target) { this.currentPage = target; },
     createFrame() { return new Node("FRAME"); },
+    createSection() { return new Node("SECTION"); },
     // Live createText seeds a default black fill — buildText's present-empty fills clear ("none")
     // only means something against it.
     createText() {

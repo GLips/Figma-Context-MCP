@@ -263,14 +263,14 @@ test("every component-word refusal fires before the seal, with zero writes and z
     edit(inst.id, { componentId: inst.id as never }),
     /is itself an instance, not a component/,
   );
-  // A nested instance's own component is out of an override's reach, and says where to go instead.
+  // A nested instance's own words reach only a layer that is one.
   await assert.rejects(
     render({
       type: "INSTANCE",
       componentId: comp.id,
-      overrides: { "1:2": { componentId: "1:3" } } as never,
+      overrides: { [comp.children[1].id]: { componentId: comp.id } },
     }),
-    /`componentId` reaches a NESTED instance's own component/,
+    /`componentId` edits a nested INSTANCE's own component, and this layer is a TEXT, not an instance/,
   );
   assert.deepEqual(figma.undoLog, logBefore);
   assert.equal(inst.mainComponent, comp);

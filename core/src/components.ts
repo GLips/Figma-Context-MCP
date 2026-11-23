@@ -130,7 +130,7 @@ export function extractComponents(
     const source = sources.get(id);
     const children = source
       ? source.children.map((child) =>
-          reduceNode(clone(child), resolveChildren, notes.emptiedContainers),
+          reduceNode(clone(child), references, notes.emptiedContainers),
         )
       : undefined;
     resolving.delete(id);
@@ -139,10 +139,55 @@ export function extractComponents(
     components[id] = componentEntry(id, notes, source, children);
     return children;
   };
+  const references: ComponentReferences = {
+    root: (id) => index.definitionNodes.get(id),
+    children: (id) => {
+      const children = resolveChildren(id);
+      // Published children are re-keyed into the definition's id space, donated or not.
+      return children && { children, referenceRoot: "" };
+    },
+  };
 
   for (const id of ids) resolveChildren(id);
-  for (const node of nodes) reduceNode(node, resolveChildren, notes.emptiedContainers);
+  for (const node of nodes) reduceNode(node, references, notes.emptiedContainers);
   return components;
+}
+
+/**
+ * What a diff compares an instance against, by component id: the definition's root node, for the
+ * words an instance of it shows on its own root, and its published children with the id space they
+ * are keyed in. Either is undefined when the read has no source for it.
+ */
+interface ComponentReferences {
+  root(id: string): SimplifiedNode | undefined;
+  children(id: string): { children: SimplifiedNode[]; referenceRoot: string } | undefined;
+}
+
+/**
+ * Thrown from any depth of one instance's diff when a nested instance shows a component the read
+ * holds no definition for: its words can't be stated against what it shows, so the outermost
+ * instance keeps its subtree whole, which pastes back through the echo.
+ */
+class InexpressibleInstanceDiff extends Error {}
+
+interface DiffContext {
+  references: ComponentReferences;
+  emptied: ReadonlySet<string>;
+}
+
+/** `diffChildren` at the top of one instance, or null when its subtree must stay whole. */
+function diffInstance(
+  reference: SimplifiedNode[],
+  actual: SimplifiedNode[],
+  ids: DiffIds,
+  context: DiffContext,
+): Record<string, NodeDelta> | null {
+  try {
+    return diffChildren(reference, actual, ids, context);
+  } catch (error) {
+    if (error instanceof InexpressibleInstanceDiff) return null;
+    throw error;
+  }
 }
 
 interface ComponentSources {
@@ -303,23 +348,23 @@ function readStoppedAbove(node: SimplifiedNode, emptied: ReadonlySet<string>): b
  */
 function reduceNode(
   node: SimplifiedNode,
-  resolveChildren: (id: string) => SimplifiedNode[] | undefined,
+  references: ComponentReferences,
   emptied: Set<string>,
 ): SimplifiedNode {
   if (node.children) {
-    for (const child of node.children) reduceNode(child, resolveChildren, emptied);
+    for (const child of node.children) reduceNode(child, references, emptied);
   }
   if (node.type !== "INSTANCE" || !node.componentId) return node;
   if (readStoppedAbove(node, emptied)) return node;
 
-  const reference = resolveChildren(node.componentId);
+  const reference = references.children(node.componentId);
   if (!reference) return node;
 
-  const overrides = diffChildren(
-    reference,
+  const overrides = diffInstance(
+    reference.children,
     node.children ?? [],
-    { instanceId: node.id, referenceRoot: "" },
-    emptied,
+    { instanceId: node.id, referenceRoot: reference.referenceRoot },
+    { references, emptied },
   );
   // `null` means the instance added children the diff can't express as a delta (a filled slot
   // at the top level). Keeping the full subtree is the honest answer for that instance.
@@ -381,7 +426,7 @@ function diffChildren(
   reference: SimplifiedNode[],
   actual: SimplifiedNode[],
   ids: DiffIds,
-  emptied: Set<string>,
+  context: DiffContext,
 ): Record<string, NodeDelta> | null {
   const referenceByPath = new Map<string, SimplifiedNode>();
   for (const child of reference)
@@ -396,7 +441,7 @@ function diffChildren(
     if (!counterpart) return null;
     matched.add(path);
     order.push(path);
-    const delta = diffNode(counterpart, child, ids, out, emptied);
+    const delta = diffNode(counterpart, child, ids, out, context);
     if (delta) out[path] = delta;
   }
 
@@ -419,7 +464,42 @@ function diffChildren(
  * Fields never compared: the id is implied by the path, children are compared structurally, and
  * `warnings` describe the canvas, not a designer's override (a held read gains them mid-call).
  */
-const DIFF_SKIP_KEYS = new Set(["id", "children", "readOnlySource", "elided", "warnings"]);
+// `exposed` is the definition's fact about a nested instance, never one instance's difference: no
+// override can change it, so stating it would be a word the write side refuses.
+const DIFF_SKIP_KEYS = new Set([
+  "id",
+  "children",
+  "readOnlySource",
+  "elided",
+  "warnings",
+  "exposed",
+]);
+
+/**
+ * A nested instance's words its PARENT's definition decides (where it sits, which property swaps
+ * it): a swap keeps them, so a swapped instance is compared on these against the layer it replaced.
+ */
+const PARENT_RELATIVE_KEYS = [
+  "position",
+  "left",
+  "top",
+  "rotation",
+  "constraints",
+  "componentPropertyReferences",
+];
+
+/**
+ * A definition root's words no instance of it shows on its own root: where the definition sits on
+ * its page, and what belongs to that one node (its comments, annotations, lock).
+ */
+const DEFINITION_ONLY_KEYS = new Set([
+  "type",
+  "artboard",
+  "comments",
+  "annotations",
+  "locked",
+  ...PARENT_RELATIVE_KEYS,
+]);
 
 /**
  * A field's comparable form. A token reference compares by identity: the same variable resolving
@@ -451,8 +531,80 @@ function diffNode(
   actual: SimplifiedNode,
   ids: DiffIds,
   out: Record<string, NodeDelta>,
-  emptied: Set<string>,
+  context: DiffContext,
 ): NodeDelta | undefined {
+  if (
+    reference.type === "INSTANCE" &&
+    actual.type === "INSTANCE" &&
+    actual.componentId &&
+    reference.componentId !== actual.componentId
+  )
+    return diffRetargetedInstance(reference, actual, ids, out, context);
+
+  const delta = diffWords(reference, actual);
+
+  // An emptied container has no `children` to compare, but an EMPTY list is the honest actual:
+  // every one of the component's children then falls out below as `visible: false`.
+  const actualChildren = actual.children ?? (context.emptied.has(actual.id) ? [] : undefined);
+  if (actualChildren) {
+    const nested = reference.children
+      ? diffChildren(reference.children, actualChildren, ids, context)
+      : null;
+    if (nested === null) delta.children = actualChildren;
+    else Object.assign(out, nested);
+  }
+
+  if (Object.keys(delta).length === 0) return undefined;
+  return delta as NodeDelta;
+}
+
+/**
+ * A nested instance swapped (or moved to another variant) away from the one its parent's
+ * definition holds, stated against the component it now shows: `componentId`, the root words that
+ * differ from what that component gives an instance of it, and its sublayers diffed against that
+ * component's children, keyed under this instance's path. `componentProperties` come out whole:
+ * the read carries no property defaults to compare them to, and restating one writes nothing.
+ */
+function diffRetargetedInstance(
+  reference: SimplifiedNode,
+  actual: SimplifiedNode,
+  ids: DiffIds,
+  out: Record<string, NodeDelta>,
+  context: DiffContext,
+): NodeDelta {
+  const componentId = actual.componentId!;
+  const root = context.references.root(componentId);
+  if (!root) throw new InexpressibleInstanceDiff();
+  const referenceRecord = reference as unknown as Record<string, unknown>;
+  const shown: Record<string, unknown> = { type: actual.type };
+  for (const [key, value] of Object.entries(root))
+    if (!DEFINITION_ONLY_KEYS.has(key)) shown[key] = value;
+  for (const key of PARENT_RELATIVE_KEYS)
+    if (referenceRecord[key] !== undefined) shown[key] = referenceRecord[key];
+  const delta = diffWords(shown as unknown as SimplifiedNode, actual);
+
+  const actualChildren = actual.children ?? (context.emptied.has(actual.id) ? [] : undefined);
+  if (actualChildren) {
+    const published = context.references.children(componentId);
+    // Children this very instance donated are no reference for it: they'd diff as no change.
+    if (!published || published.referenceRoot === actual.id) throw new InexpressibleInstanceDiff();
+    const nested = diffChildren(
+      published.children,
+      actualChildren,
+      { instanceId: actual.id, referenceRoot: published.referenceRoot },
+      context,
+    );
+    if (nested === null) delta.children = actualChildren;
+    else {
+      const prefix = componentPath(actual.id, ids.instanceId) + ";";
+      for (const [path, nestedDelta] of Object.entries(nested)) out[prefix + path] = nestedDelta;
+    }
+  }
+  return delta as NodeDelta;
+}
+
+/** The node's own words that differ from the reference's, children aside. */
+function diffWords(reference: SimplifiedNode, actual: SimplifiedNode): Record<string, unknown> {
   const delta: Record<string, unknown> = {};
   const referenceRecord = reference as unknown as Record<string, unknown>;
   const actualRecord = actual as unknown as Record<string, unknown>;
@@ -472,8 +624,8 @@ function diffNode(
     // frame in the definition as the FRAME it is: the same layer, not an override.
     if (key === "type" && after === "SLOT") continue;
     // A nested instance read with its children (the plugin read) states its differences through
-    // them, which the walk below descends into; its own `overrides`/`slots` summarize the same
-    // thing against ITS component, so comparing them would report the component's content as a
+    // them, which the walk descends into; its own `overrides`/`slots` summarize the same thing
+    // against ITS component, so comparing them would report the component's content as a
     // difference of this instance, in words an override path can't carry. One a depth limit cut
     // says nothing about them, nor about whether its content would collapse to an SVG.
     if ((key === "overrides" || key === "slots") && (actual.children || actual.elided?.depth))
@@ -481,20 +633,7 @@ function diffNode(
     if (key === "type" && actual.elided?.depth) continue;
     if (overrideIdentity(before) !== overrideIdentity(after)) delta[key] = after;
   }
-
-  // An emptied container has no `children` to compare, but an EMPTY list is the honest actual:
-  // every one of the component's children then falls out below as `visible: false`.
-  const actualChildren = actual.children ?? (emptied.has(actual.id) ? [] : undefined);
-  if (actualChildren) {
-    const nested = reference.children
-      ? diffChildren(reference.children, actualChildren, ids, emptied)
-      : null;
-    if (nested === null) delta.children = actualChildren;
-    else Object.assign(out, nested);
-  }
-
-  if (Object.keys(delta).length === 0) return undefined;
-  return delta as NodeDelta;
+  return delta;
 }
 
 /**
@@ -515,21 +654,40 @@ export function componentCatalog(
   return result;
 }
 
-/** Semantic differences are useful to author an instance without moving its inherited layers. */
+/**
+ * Semantic differences are useful to author an instance without moving its inherited layers.
+ * `definitions` are the definition subtrees `componentCatalog` took: a swapped nested instance is
+ * stated against its component's root.
+ */
 export function describeInstanceChanges(
   nodes: SimplifiedNode[],
   components: Record<string, SimplifiedComponentEntry>,
+  definitions: SimplifiedNode[],
 ): void {
+  const roots = indexComponentSources(nodes, definitions).definitionNodes;
+  const references: ComponentReferences = {
+    root: (id) => roots.get(id),
+    children: (id) => {
+      const entry = components[id];
+      return (
+        entry?.children && { children: entry.children, referenceRoot: entry.childrenFrom ?? "" }
+      );
+    },
+  };
+  describeInstanceChangesIn(nodes, references);
+}
+
+function describeInstanceChangesIn(nodes: SimplifiedNode[], references: ComponentReferences): void {
   for (const node of nodes) {
-    if (node.children) describeInstanceChanges(node.children, components);
-    const entry = node.componentId ? components[node.componentId] : undefined;
+    if (node.children) describeInstanceChangesIn(node.children, references);
+    const reference = node.componentId ? references.children(node.componentId) : undefined;
     // `readStoppedAbove`, with nothing emptied yet: the walk only empties containers at projection.
-    if (node.type !== "INSTANCE" || !entry?.children || !node.children) continue;
-    const overrides = diffChildren(
-      entry.children,
+    if (node.type !== "INSTANCE" || !reference || !node.children) continue;
+    const overrides = diffInstance(
+      reference.children,
       node.children,
-      { instanceId: node.id, referenceRoot: entry.childrenFrom ?? "" },
-      new Set(),
+      { instanceId: node.id, referenceRoot: reference.referenceRoot },
+      { references, emptied: new Set() },
     );
     if (!overrides) continue;
     const slots = liftOwnSlotContent(node, overrides);

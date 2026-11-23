@@ -29,7 +29,7 @@ import { instanceContextOf, instanceContextUnder, writeKey } from "./identity.js
 import { assertInstanceRootLayoutMode, mintAuthorizedLiveLayout } from "./instance-write-authorization.js";
 import { layoutModeOf } from "./layout-mode.js";
 import { FlcmError, describeNodeIdentity } from "./flcm-error.js";
-import { assertLiveNodeLandsUnderParent, liveParentAttachFacts, attachBuiltChild, attachLiveNode, resettleMovedNode, carriedFillAxes } from "./bridge.js";
+import { assertLiveNodeLandsUnderParent, liveParentAttachFacts, liveListPlacements, attachBuiltChild, attachLiveNode, resettleMovedNode, carriedFillAxes } from "./bridge.js";
 import type { RenderCtx, RenderResources } from "./bridge.js";
 import { holdPivot, settlePivot } from "./apply-span.js";
 import { beginMutatingApply } from "./verb-error.js";
@@ -189,7 +189,11 @@ export function gateLiveTrees(trees: readonly LoadedLiveTree[], resources: Rende
               if (!ctx.bindings) throw new FlcmError("authoring", "componentPropertyReferences binds a layer to a property of the component it is in, and this layer won't be inside a component. Drop componentPropertyReferences, or place the layer inside a component.", { ...site, path: at + ".componentPropertyReferences" });
               ctx.bindings.push({ node, refs });
             }
-            if ("appendChild" in node) for (const child of ref.children ?? []) attachBuiltChild(node, child, ctx, liveParentAttachFacts(node, child.sourcePath ?? at), c => node.appendChild(c));
+            if ("appendChild" in node) {
+              const children = ref.children ?? [];
+              const placeAt = liveListPlacements(node, children, ctx, (c) => node.appendChild(c));
+              children.forEach((child, i) => attachBuiltChild(node, child, ctx, liveParentAttachFacts(node, child.sourcePath ?? at), placeAt(i)));
+            }
             resettleMovedNode(words, ctx);
             // A delta's positions settle its pivot; a bare move's is settled here.
             if (!plan) settlePivot(ctx.span, node, words.child.layout);

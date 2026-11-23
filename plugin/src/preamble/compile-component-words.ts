@@ -9,11 +9,11 @@
 import { keySet, WORD_GROUPS, EDIT_WORDS, BINDING_VOCABULARY, aNodeOfType, bindableFieldsOf, wordsOf } from "./vocabulary.js";
 import {
   WriteProps, WriteChild, WriteType, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyBinding,
-  ComponentPropertyDefinitionEdit,
+  ComponentPropertyDefinitionEdit, InstanceEditWords,
 } from "./ir.js";
-import { rejectUnknownKeys, rejectNonDeltaWords, own, words } from "./validate.js";
-import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
-import { isNodeIdShaped } from "@framelink/core";
+import type { EditDelta } from "./schema.js";
+import { rejectUnknownKeys, rejectNonDeltaWords, own, showValue, words } from "./validate.js";
+import { isTargetShaped, compileSwapTarget, COMPONENT_TARGET_HINT } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 
 // The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
@@ -21,10 +21,11 @@ import { FlcmError } from "./flcm-error.js";
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 
 // The words an override delta may name — the edit vocabulary, since an override IS an edit of one
-// sublayer, judged at construction the way edit's stage 1 judges a delta. MINUS the three component
-// words: a path names a sublayer, and re-pointing a NESTED instance from here would need a second
-// round of path resolution against a tree this call is still deciding. Refused by name below, with
-// the reachable spelling (edit the nested instance by its live id).
+// sublayer, judged at construction the way edit's stage 1 judges a delta. At a nested INSTANCE's
+// path that includes its own instance words (`componentId`, `componentProperties`, `overrides`,
+// `slots`): the entry is that instance's own edit, planned against the tree the call leaves it
+// showing (instance.ts). Which path is an instance is the document's to say. Two words stay
+// refused, by name below: `exposed` and the component words, which the definition owns.
 //
 // INSTANCE_COMPONENT_WORDS is also what edit's stage 2 splits off a delta as the instance half
 // (edit-plan.ts) — one set, so a word added to either group can't be split by one and refused by the other.
@@ -38,12 +39,17 @@ const COMPONENT_EDIT_WORDS: ReadonlySet<string> = wordsOf(["componentDefinition"
 // Every edit word the sync compile can only judge the SHAPE of. One set, so a word added to either
 // half is split by stage 2 and refused by the override gate below without a second edit.
 export const DOCUMENT_RESOLVED_EDIT_WORDS: ReadonlySet<string> = keySet([...INSTANCE_COMPONENT_WORDS], [...COMPONENT_EDIT_WORDS]);
+// A nested instance's exposure is where its enclosing definition places it, the same for every
+// instance, so no one instance's override states it.
+const EXPOSED_WORD = "exposed";
+// The instance words an override entry carries for the nested instance at its path.
+const NESTED_INSTANCE_WORDS: ReadonlySet<string> = keySet([...INSTANCE_COMPONENT_WORDS].filter((k) => k !== EXPOSED_WORD));
 // PLUS the one word that exists only inside an override: `children` at a SLOT's path fills the
 // slot. Not an edit word on any node type — a bound frame in the definition grows through
 // `append`, and the SLOT node's own child list is stated whole, from the instance, or grown
 // with the structural verbs. Which path is a slot is the document's to say (instance.ts).
 export const SLOT_CONTENT_WORD = WORD_GROUPS.slotContent[0];
-const OVERRIDE_DELTA_KEYS = keySet([...EDIT_WORDS].filter((k) => !DOCUMENT_RESOLVED_EDIT_WORDS.has(k)), WORD_GROUPS.slotContent);
+const OVERRIDE_DELTA_KEYS = keySet([...EDIT_WORDS].filter((k) => !COMPONENT_EDIT_WORDS.has(k) && k !== EXPOSED_WORD), WORD_GROUPS.slotContent);
 // An edit entry also takes a read's `variantOptions` back, restating a set's axis as a no-op.
 const PROPERTY_DEFINITION_EDIT_KEYS = keySet(WORD_GROUPS.propertyDefinition, ["variantOptions"]);
 // The property bag's SHAPE: an object of names to scalars or component targets. Which names exist,
@@ -135,11 +141,11 @@ export function compileOverrideBag(raw: unknown, subject: string): Record<string
     const at = where + "[" + JSON.stringify(path) + "]";
     if (delta && typeof delta === "object") {
       for (const word of Object.keys(delta)) {
-        if (INSTANCE_COMPONENT_WORDS.has(word)) {
+        if (word === EXPOSED_WORD) {
           throw new FlcmError(
             "authoring",
-            "`" + word + "` reaches a NESTED instance's own component, which an override path can't address — the path names a sublayer, and the tree behind it is what this call is still deciding. " +
-              "Edit that instance directly once this call lands: " + nestedInstanceEditHint(path, word) + ".",
+            "`exposed` belongs to the main COMPONENT that holds this nested instance, not to one instance's override — it is where the definition places the layer, the same in every instance. " +
+              "Edit the component's own nested layer: flcm.edit(<its id in the component>, { exposed: … }).",
             { path: at },
           );
         }
@@ -156,10 +162,93 @@ export function compileOverrideBag(raw: unknown, subject: string): Record<string
       }
     }
     rejectNonDeltaWords(delta, OVERRIDE_DELTA_KEYS, at);
+    // A nested instance's own words take the shape an instance edit's do, one level down.
+    takeInstanceEditWords(delta as EditDelta, at);
     if (own(delta as Record<string, unknown>, SLOT_CONTENT_WORD) !== undefined) assertSlotContentShape((delta as Record<string, unknown>)[SLOT_CONTENT_WORD], at + "." + SLOT_CONTENT_WORD);
     out[path] = delta as OverrideDeltaInput;
   }
   return out;
+}
+
+// Split an INSTANCE delta's three component words off the delta: they are LIVE-DOCUMENT questions
+// (which component a target names, which definition owns a property, which sublayer a path reaches),
+// so the sync compile can only judge their SHAPE — the same shape gates INSTANCE runs, called
+// here so the create and edit surfaces can't drift on what a property value or an override delta is.
+// Returns undefined when the delta names none, so a plain recolor stays exactly what it was.
+// (The per-type gate already rejected these words on every non-INSTANCE target.)
+//
+// A bag's CONTENT decides, not its presence: `componentProperties: {}` resolves to zero writes, so
+// counting it as named would carry the delta past the compiled-to-nothing guard below and mint an
+// undo step for nothing. The bags still compile — an empty one is legal shape, a non-object isn't.
+export function takeInstanceEditWords(changes: EditDelta, subject: string): InstanceEditWords | undefined {
+  const words: InstanceEditWords = {};
+  if (changes.exposed !== undefined) {
+    if (typeof changes.exposed !== "boolean") throw new FlcmError("authoring", "must be a boolean (true or false) — got " + JSON.stringify(changes.exposed) + ".", { path: subject + ".exposed" });
+    words.exposed = changes.exposed;
+  }
+  let named = changes.exposed !== undefined;
+  const properties = own(changes as Record<string, unknown>, "componentProperties");
+  if (properties != null) {
+    const bag = compileComponentPropertyBag(properties, subject);
+    if (Object.keys(bag).length) {
+      words.componentProperties = bag;
+      named = true;
+    }
+  }
+  const overrides = own(changes as Record<string, unknown>, "overrides");
+  if (overrides != null) {
+    const bag = compileOverrideBag(overrides, subject);
+    if (Object.keys(bag).length) {
+      words.overrides = bag;
+      named = true;
+    }
+  }
+  const slots = own(changes as Record<string, unknown>, "slots");
+  if (slots != null) {
+    const bag = compileSlotsBag(slots, subject);
+    if (Object.keys(bag).length) {
+      words.slots = bag;
+      named = true;
+    }
+  }
+  const componentId = own(changes as Record<string, unknown>, "componentId");
+  if (componentId != null) {
+    words.componentId = compileSwapTarget(componentId, subject);
+    named = true;
+  }
+  return named ? words : undefined;
+}
+
+// A read states an instance's differences BOTH ways — as `overrides` and in the echoed child — so
+// the two agreeing on a word is the ordinary case and merges silently. Two DIFFERENT values for one
+// word are two answers to the same question, and neither is obviously the author's: refuse naming
+// the path and the word. The explicit override wins nothing; there is nothing to win. `second`
+// names where the lifted statement was written, when it is not an echoed child.
+export function mergeLiftedChildEdits(
+  authored: unknown, lifted: Record<string, Record<string, unknown>>, at: string, second?: (path: string) => string,
+): unknown {
+  const paths = Object.keys(lifted);
+  if (!paths.length) return authored;
+  if (authored !== undefined && (typeof authored !== "object" || authored === null || Array.isArray(authored))) {
+    throw new FlcmError("authoring", "must be an object keyed by component-relative sublayer path — got " + showValue(authored) + ".", { path: at + ".overrides" });
+  }
+  const merged: Record<string, unknown> = { ...(authored as Record<string, unknown> | undefined) };
+  for (const path of paths) {
+    const explicit = merged[path];
+    if (explicit === undefined) { merged[path] = lifted[path]; continue; }
+    if (!explicit || typeof explicit !== "object" || Array.isArray(explicit)) {
+      throw new FlcmError("authoring", "must be an object of props to change — got " + showValue(explicit) + ".", { path: at + ".overrides[" + JSON.stringify(path) + "]" });
+    }
+    // A fresh delta: the authored bag is merged again by every pass that plans it.
+    merged[path] = mergeAgreeingOverrideWords(explicit as Record<string, unknown>, lifted[path], (word) => new FlcmError(
+      "authoring",
+      second
+        ? "this override and " + second(path) + " name the same sublayer and give different values for " + word + ". Keep one of them."
+        : "this override and the inherited child at that sublayer path give different values for " + word + ". Keep one of them — the child's value, or the override.",
+      { path: at + ".overrides[" + JSON.stringify(path) + "]." + word },
+    ));
+  }
+  return merged;
 }
 
 /**
@@ -185,14 +274,6 @@ function sameAuthoredData(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   const [ka, kb] = [Object.keys(a), Object.keys(b)];
   return ka.length === kb.length && ka.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameAuthoredData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
-}
-
-// How to reach a nested instance an override key names: by its sublayer id when the key is an id
-// path, and by finding it inside the instance when it is a name path, which no id spells.
-function nestedInstanceEditHint(key: string, word: string): string {
-  if (isNodeIdShaped(key)) return 'flcm.edit("I<instanceId>;' + key + '", { ' + word + ": … })";
-  const name = key.slice(key.lastIndexOf("/") + 1);
-  return "find the layer " + JSON.stringify(key) + " inside the instance (flcm.find({ name: " + JSON.stringify(name) + ", within: instance })) and flcm.edit it with { " + word + ": … }";
 }
 
 function assertSlotContentShape(raw: unknown, at: string): void {
@@ -221,6 +302,44 @@ export function compileSlotsBag(raw: unknown, subject: string): Record<string, W
   return out;
 }
 
+/** Whether an override entry states the instance words of a nested instance at its path. */
+export function statesNestedInstanceWords(delta: unknown): delta is OverrideDeltaInput {
+  return !!delta && typeof delta === "object" && Object.keys(delta).some((word) => NESTED_INSTANCE_WORDS.has(word) && (delta as Record<string, unknown>)[word] !== undefined);
+}
+
+/** An override entry split into the nested instance's own words and the sublayer words beside them. */
+export function splitNestedInstanceWords(delta: OverrideDeltaInput): { instance: OverrideDeltaInput; sublayer: OverrideDeltaInput } {
+  const instance: OverrideDeltaInput = {};
+  const sublayer: OverrideDeltaInput = {};
+  for (const [word, value] of Object.entries(delta)) (NESTED_INSTANCE_WORDS.has(word) ? instance : sublayer)[word] = value;
+  return { instance, sublayer };
+}
+
+/**
+ * `overrides` with every path under a nested instance whose own words the bag states gathered
+ * into that instance's `overrides`, by the path relative to it: `"9:9;3:3"` beside
+ * `"9:9": { componentProperties }` becomes `"9:9": { componentProperties, overrides: { "3:3" } }`.
+ * The two spellings name one sublayer, so they merge as a read's two statements do. The outermost
+ * such instance gathers; one nested deeper is gathered again when its own entries are planned.
+ */
+export function gatherNestedInstanceOverrides(overrides: Record<string, OverrideDeltaInput>, at: string | undefined): Record<string, OverrideDeltaInput> {
+  const hosts = Object.keys(overrides).filter((path) => statesNestedInstanceWords(overrides[path]));
+  const hostOf = (path: string) => hosts.filter((host) => path.startsWith(host + ";")).sort((a, b) => a.length - b.length)[0];
+  const out: Record<string, OverrideDeltaInput> = {};
+  const gathered = new Map<string, Record<string, Record<string, unknown>>>();
+  for (const [path, delta] of Object.entries(overrides)) {
+    const host = hostOf(path);
+    if (host === undefined) out[path] = delta;
+    else gathered.set(host, { ...gathered.get(host), [path.slice(host.length + 1)]: delta });
+  }
+  for (const [host, under] of gathered) {
+    const where = (at === undefined ? "" : at + ".") + "overrides[" + JSON.stringify(host) + "]";
+    const stated = out[host] as Record<string, unknown>;
+    out[host] = { ...stated, overrides: mergeLiftedChildEdits(stated.overrides, under, where, (path) => "overrides[" + JSON.stringify(host + ";" + path) + "]") };
+  }
+  return out;
+}
+
 /**
  * Every slot-content list an instance's words state, by path under `overrides` and by name under
  * `slots`: what the walks that compile, resolve and gate content trees descend into.
@@ -228,8 +347,11 @@ export function compileSlotsBag(raw: unknown, subject: string): Record<string, W
 export function statedSlotContentLists(words: { overrides?: Record<string, unknown>; slots?: Record<string, unknown> }): unknown[][] {
   const lists: unknown[][] = [];
   for (const delta of Object.values(words.overrides ?? {})) {
-    const content = delta && typeof delta === "object" ? own(delta as Record<string, unknown>, SLOT_CONTENT_WORD) : undefined;
+    if (!delta || typeof delta !== "object") continue;
+    const content = own(delta as Record<string, unknown>, SLOT_CONTENT_WORD);
     if (Array.isArray(content)) lists.push(content);
+    // A nested instance's own slots, by path or by name, one level down.
+    lists.push(...statedSlotContentLists(delta as { overrides?: Record<string, unknown>; slots?: Record<string, unknown> }));
   }
   for (const content of Object.values(words.slots ?? {})) if (Array.isArray(content)) lists.push(content);
   return lists;

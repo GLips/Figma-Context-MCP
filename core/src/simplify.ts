@@ -113,7 +113,7 @@ export async function simplify(
     context,
   );
   const components = componentCatalog(nodes, notes, context.definitions);
-  describeInstanceChanges(nodes, components);
+  describeInstanceChanges(nodes, components, context.definitions);
   const result = { nodes, styles: {}, templates: {}, components };
   rememberRead(result, context);
   for (const node of context.snapshots.keys()) {
@@ -193,7 +193,7 @@ async function walkNodes(
               ...context,
               parent,
               parentGrid: gridFacts(parent),
-              canvasLevelParent: CANVAS_LEVEL_PARENT_TYPES.has(parent.type),
+              canvasLevelParent: isCanvasLevelParentType(parent.type),
             }
           : context,
         options,
@@ -208,6 +208,16 @@ async function walkNodes(
 // artboard, a screen drawn at a fixed size. A targeted root reads under one exactly as it does
 // inside a tree read of that page or section, so `get`, find and the tree agree on its position.
 const CANVAS_LEVEL_PARENT_TYPES = new Set(["CANVAS", "PAGE", "SECTION"]);
+
+/** Whether a node of `type` is canvas-level: its children sit directly on a page or section. */
+export function isCanvasLevelParentType(type: string): boolean {
+  return CANVAS_LEVEL_PARENT_TYPES.has(type);
+}
+
+/** The artboard rule: a FRAME directly inside a page or section is a screen. */
+export function isArtboard(type: string, parentType: string): boolean {
+  return type === "FRAME" && isCanvasLevelParentType(parentType);
+}
 
 /**
  * Said once by a read that holds an artboard, beside the data: an artboard's width alone reads as a
@@ -293,7 +303,7 @@ async function extractNode(
       ...context,
       parent: node,
       parentGrid: gridFacts(node),
-      canvasLevelParent: CANVAS_LEVEL_PARENT_TYPES.has(node.type),
+      canvasLevelParent: isCanvasLevelParentType(node.type),
       depth: context.depth + 1,
     };
     result.children = [];

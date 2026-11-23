@@ -988,6 +988,7 @@ const componentVariants: GetFileNodesResponse = {
                 type: "INSTANCE",
                 componentId: "11:3",
                 clipsContent: true,
+                cornerRadius: 6,
                 componentPropertyReferences: { mainComponent: "Icon#920:4" },
                 absoluteBoundingBox: { x: 0, y: 100, width: 120, height: 40 },
                 layoutSizingHorizontal: "FIXED",
@@ -1048,6 +1049,7 @@ const componentVariants: GetFileNodesResponse = {
                 type: "INSTANCE",
                 componentId: "11:5",
                 clipsContent: true,
+                cornerRadius: 6,
                 componentPropertyReferences: { mainComponent: "Icon#920:4" },
                 absoluteBoundingBox: { x: 300, y: 100, width: 120, height: 40 },
                 layoutSizingHorizontal: "FIXED",
@@ -1566,6 +1568,144 @@ const offTreeComponent = fileResponse(
   } as unknown as Partial<GetFileResponse>,
 );
 
+// An instance of `Pair` with its nested `Dot` swapped to `Star`, one of whose layers it recolours
+// (fig-191): the read states the swap against Star, with no trace of Dot's layers.
+const nestedSwap = fileResponse(
+  "Nested Swap",
+  [
+    node({
+      id: "50:0",
+      name: "Page",
+      type: "CANVAS",
+      children: [
+        node({
+          id: "50:1",
+          name: "Board",
+          type: "FRAME",
+          clipsContent: false,
+          ...fixedBox(0, 0, 300, 100),
+          children: [
+            node({
+              id: "50:2",
+              name: "Dot",
+              type: "COMPONENT",
+              clipsContent: true,
+              ...fixedBox(0, 0, 20, 20),
+              fills: solidFill(1, 0, 0),
+              children: [
+                node({
+                  id: "50:3",
+                  name: "Core",
+                  type: "FRAME",
+                  ...fixedBox(0, 0, 10, 10),
+                  fills: solidFill(0, 0, 0),
+                }),
+              ],
+            }),
+            node({
+              id: "50:4",
+              name: "Star",
+              type: "COMPONENT",
+              clipsContent: true,
+              ...fixedBox(40, 0, 20, 20),
+              fills: solidFill(0, 0, 1),
+              children: [
+                node({
+                  id: "50:5",
+                  name: "Ray",
+                  type: "FRAME",
+                  ...fixedBox(40, 0, 10, 10),
+                  fills: solidFill(1, 1, 1),
+                }),
+              ],
+            }),
+            node({
+              id: "50:6",
+              name: "Pair",
+              type: "COMPONENT",
+              clipsContent: true,
+              ...fixedBox(0, 40, 40, 20),
+              children: [
+                node({
+                  id: "50:7",
+                  name: "Dot",
+                  type: "INSTANCE",
+                  componentId: "50:2",
+                  clipsContent: true,
+                  ...fixedBox(0, 40, 20, 20),
+                  fills: solidFill(1, 0, 0),
+                  children: [
+                    node({
+                      id: "I50:7;50:3",
+                      name: "Core",
+                      type: "FRAME",
+                      ...fixedBox(0, 40, 10, 10),
+                      fills: solidFill(0, 0, 0),
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            node({
+              id: "50:10",
+              name: "Pair A",
+              type: "INSTANCE",
+              componentId: "50:6",
+              clipsContent: true,
+              ...fixedBox(100, 40, 40, 20),
+              children: [
+                node({
+                  id: "I50:10;50:7",
+                  name: "Star",
+                  type: "INSTANCE",
+                  componentId: "50:4",
+                  clipsContent: true,
+                  ...fixedBox(100, 40, 20, 20),
+                  fills: solidFill(0, 0, 1),
+                  children: [
+                    node({
+                      id: "I50:10;50:7;50:5",
+                      name: "Ray",
+                      type: "FRAME",
+                      ...fixedBox(100, 40, 10, 10),
+                      fills: solidFill(0, 1, 0),
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  ],
+  {
+    components: {
+      "50:2": {
+        key: "dot-key",
+        name: "Dot",
+        description: "",
+        documentationLinks: [],
+        remote: false,
+      },
+      "50:4": {
+        key: "star-key",
+        name: "Star",
+        description: "",
+        documentationLinks: [],
+        remote: false,
+      },
+      "50:6": {
+        key: "pair-key",
+        name: "Pair",
+        description: "",
+        documentationLinks: [],
+        remote: false,
+      },
+    },
+  } as unknown as Partial<GetFileResponse>,
+);
+
 // A screen read one level deep. The instance and an icon sit at the cut; under it, a group holds
 // another icon the plugin read stops on, so the group's descendant count reaches through that stop.
 const ellipse = (id: string, x: number, y: number) =>
@@ -2034,4 +2174,5 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
   { name: "targeted-grid", response: targetedGrid, nodeId: "20:3" },
   { name: "off-tree-component", response: offTreeComponent, nodeId: "30:1" },
   { name: "depth-cut", response: depthCut, nodeId: "40:1", depth: 1 },
+  { name: "nested-swap", response: nestedSwap, nodeId: "50:1" },
 ];

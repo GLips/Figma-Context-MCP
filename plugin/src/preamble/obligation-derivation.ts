@@ -11,6 +11,7 @@
 // verdict tables do. A field another deriver owns names it (a closed union), so nothing is dropped
 // by omission.
 
+import { liveSublayerId } from "@framelink/core";
 import { textOfRuns, isTokenRef } from "./ir.js";
 import type {
   Bindable, BuiltNode, ComponentEditWords, ComponentPropertyBinding, ComponentPropertyBindingEdit, CornerRadii, Edges, InstanceEditWords, StyleRef, VariableRef, WriteLayout, WritePaint,
@@ -30,7 +31,7 @@ import type { RealizeOnlyFields } from "./instance-write-authorization.js";
 import type { RealizeOnlyCheck } from "./call-obligations.js";
 import type { EditPlan, GateResources } from "./edit-plan.js";
 import type { ScenePaint } from "./node-to-snapshot.js";
-import type { InstanceEditPlan } from "./instance.js";
+import type { InstanceEditPlan, OverridePlan } from "./instance.js";
 import type { InstancePlan } from "./bridge.js";
 import type { InstanceWriteRuleId } from "./instance-write-policy.js";
 import { patchFieldKey } from "./obligation.js";
@@ -589,9 +590,32 @@ function deriveBuiltInstanceObligations(node: SceneNode, instance: InstancePlan,
   const siteOf = overrideObligationSite(node);
   return [
     ...Object.entries(instance.properties).map(([name, value]) => draft("componentPropertyValue", { name, value }, "componentProperties." + bareName(name), "build", [])),
-    ...instance.overrides.flatMap((override) => deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.key) + ".")
-      .map((d) => ({ ...d, sublayer: override.path }))),
+    ...instance.overrides.flatMap((override) => [
+      ...deriveNestedRetargetObligations(node, override),
+      ...deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.key) + ".").map((d) => ({ ...d, sublayer: override.path })),
+    ]),
   ];
+}
+
+/**
+ * A nested instance's own words, on the sublayer its path names: the component it shows once the
+ * call lands when the call re-points it, and each property value, which the retarget's write point
+ * skips when the instance already shows it.
+ */
+function deriveNestedRetargetObligations(instance: SceneNode, override: OverridePlan): ObligationDraft[] {
+  const retarget = override.retarget;
+  if (!retarget) return [];
+  const at = overrideWordPath(override.path) + ".";
+  const out: ObligationDraft[] = [];
+  if (retarget.retargets) {
+    const component = retarget.becomes;
+    const sublayerPaths = expectedSublayerIds({ id: liveSublayerId(instance.id, override.path) }, component);
+    out.push(draft("instanceComponent", { componentId: component.id, componentName: component.name, sublayerPaths }, at + "componentId", "retarget", []));
+  }
+  for (const [name, value] of Object.entries(retarget.properties)) {
+    out.push(draft("componentPropertyValue", { name, value }, at + "componentProperties." + bareName(name), "retarget", [{ word: `property:${name}` }]));
+  }
+  return out.map((d) => ({ ...d, sublayer: override.path }));
 }
 
 /** The fill a built parent's `alignItems: "stretch"` gave one child, attributed to that parent. */
@@ -619,6 +643,7 @@ function deriveInstanceEditObligations(
   }
   if (words.exposed !== undefined) out.push(draft("exposedInstance", words.exposed, "exposed", "retarget", [{ word: "exposed" }]));
   for (const override of instance.overrides) {
+    out.push(...deriveNestedRetargetObligations(node, override));
     const drafts = deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.key) + ".");
     out.push(...drafts.map((d) => ({ ...d, sublayer: override.path })));
   }

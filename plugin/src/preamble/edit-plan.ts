@@ -107,10 +107,7 @@ import { variableModeFor, type ResolvedTokens } from "./tokens.js";
 import { applyVariableModes } from "./variable-modes.js";
 import { compileNodeLocalProps, compileNodeLayout, compilePathSource } from "./compile-nodes.js";
 import { compileTextStyleWords, compileTextContent, assertRunColorsBesideFillStyle, assertLineClampCount } from "./compile-text.js";
-import {
-  compileComponentPropertyBag, compileOverrideBag, compileSlotsBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
-} from "./compile-component-words.js";
-import { compileSwapTarget } from "./target.js";
+import { compilePropertyDefinitionEditBag, takeInstanceEditWords, DOCUMENT_RESOLVED_EDIT_WORDS } from "./compile-component-words.js";
 import type { EditDelta } from "./schema.js";
 import { wordPathsOf } from "./authored-words.js";
 import { EDIT_WORDS, WORD_GROUPS, aNodeOfType, editWordsOf, referenceSectionOfType } from "./vocabulary.js";
@@ -199,55 +196,6 @@ function compilePathDeltaWords(changes: EditDelta, subject: string): PathVectorS
     throw new FlcmError("authoring", "scale and width/height both size the path, and width/height would stretch it. Give one of them.", { path: subject + ".scale" });
   }
   return compilePathSource({ d, vectorPaths, scale }, subject);
-}
-
-// Split an INSTANCE delta's three component words off the delta: they are LIVE-DOCUMENT questions
-// (which component a target names, which definition owns a property, which sublayer a path reaches),
-// so the sync compile can only judge their SHAPE — the same shape gates INSTANCE runs, called
-// here so the create and edit surfaces can't drift on what a property value or an override delta is.
-// Returns undefined when the delta names none, so a plain recolor stays exactly what it was.
-// (The per-type gate already rejected these words on every non-INSTANCE target.)
-//
-// A bag's CONTENT decides, not its presence: `componentProperties: {}` resolves to zero writes, so
-// counting it as named would carry the delta past the compiled-to-nothing guard below and mint an
-// undo step for nothing. The bags still compile — an empty one is legal shape, a non-object isn't.
-function takeInstanceEditWords(changes: EditDelta, subject: string): InstanceEditWords | undefined {
-  const words: InstanceEditWords = {};
-  if (changes.exposed !== undefined) {
-    if (typeof changes.exposed !== "boolean") throw new FlcmError("authoring", "must be a boolean (true or false) — got " + JSON.stringify(changes.exposed) + ".", { path: subject + ".exposed" });
-    words.exposed = changes.exposed;
-  }
-  let named = changes.exposed !== undefined;
-  const properties = own(changes as Record<string, unknown>, "componentProperties");
-  if (properties != null) {
-    const bag = compileComponentPropertyBag(properties, subject);
-    if (Object.keys(bag).length) {
-      words.componentProperties = bag;
-      named = true;
-    }
-  }
-  const overrides = own(changes as Record<string, unknown>, "overrides");
-  if (overrides != null) {
-    const bag = compileOverrideBag(overrides, subject);
-    if (Object.keys(bag).length) {
-      words.overrides = bag;
-      named = true;
-    }
-  }
-  const slots = own(changes as Record<string, unknown>, "slots");
-  if (slots != null) {
-    const bag = compileSlotsBag(slots, subject);
-    if (Object.keys(bag).length) {
-      words.slots = bag;
-      named = true;
-    }
-  }
-  const componentId = own(changes as Record<string, unknown>, "componentId");
-  if (componentId != null) {
-    words.componentId = compileSwapTarget(componentId, subject);
-    named = true;
-  }
-  return named ? words : undefined;
 }
 
 // Split a delta's COMPONENT words off, exactly as takeInstanceEditWords splits the instance ones and

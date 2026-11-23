@@ -6,7 +6,7 @@
 import type { WriteNode, WriteChild, WriteType, BuiltNode } from "./ir.js";
 import type { NodeSpec, AuthoredTree, FrameProps, TextProps, ShapeProps, EllipseProps, LineProps, PathProps, SvgProps, InstanceProps } from "./schema.js";
 import { isElision, outermostInstanceId, sublayerPrefix } from "@framelink/core";
-import { assertNoComponentPropertyBindings, mergeAgreeingOverrideWords, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
+import { assertNoComponentPropertyBindings, mergeLiftedChildEdits, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
 import { compileFrame, compileRectangle, compileEllipse, compileLine, compileInstance, compileSvg, compilePath } from "./compile-nodes.js";
 import { compileText } from "./compile-text.js";
 import { acceptAuthoringProps, withoutReadRecords, type Accepted } from "./authoring-input.js";
@@ -101,11 +101,22 @@ export function compileTree(input: unknown, subject: string): WriteNode {
     const props = withoutReadRecords(words);
     if (liftedChildEdits) props.overrides = mergeLiftedChildEdits(props.overrides, liftedChildEdits, at);
     const compiledChildren = (children as unknown[] | undefined)?.flatMap((child, i) => isElision(child) ? [] : [visit(child, at + ".children[" + i + "]")]);
+    // A template (an instance read, its root id removed) still lists the source's own placeholder
+    // sublayers among its slot content. The new instance shows its own copy of each, so they are
+    // echoes, not content to move; content with a plain id still moves.
+    const template = type === "INSTANCE" && id === undefined ? templateSourceId(readChildren) : undefined;
+    const inherited = template === undefined ? () => false : (child: unknown) => isBagWithId(child) && child.id.startsWith(sublayerPrefix(template));
+    // Their words are still the author's: lifted to the copy's own placeholder, as an echoed child's are.
+    if (template !== undefined) {
+      const placeholders = statedSlotContentLists(props).flat().filter(inherited);
+      const lifted = liftInheritedChildEdits(template, placeholders, at);
+      if (lifted) props.overrides = mergeLiftedChildEdits(props.overrides, lifted, at);
+    }
     Object.assign(props, compileStatedSlotContent(props, at, (child, where) => {
       const compiled = visit(child, where);
       assertNoComponentPropertyBindings(compiled, where);
       return compiled;
-    }));
+    }, inherited));
     try {
       if (id !== undefined) {
         if (type !== undefined && typeof type !== "string") throw new FlcmError("authoring", "must be a string — got " + showValue(type) + ".", { path: at + ".type" });
@@ -167,7 +178,7 @@ export function placedTreeOf(source: NodeSpec, ids: ReadonlyMap<NodeSpec, string
 export function compileDeltaTrees<T>(delta: T, at: string): T {
   const snapshot = copySpec(delta, at);
   if (!snapshot || typeof snapshot !== "object") return snapshot;
-  return Object.assign(snapshot, compileStatedSlotContent(snapshot as Record<string, unknown>, at, compileTree));
+  return Object.assign(snapshot, compileStatedSlotContent(snapshot as Record<string, unknown>, at, compileTree, () => false));
 }
 
 /**
@@ -176,17 +187,20 @@ export function compileDeltaTrees<T>(delta: T, at: string): T {
  * shape it wants (compile-component-words.ts).
  */
 function compileStatedSlotContent(
-  words: Record<string, unknown>, at: string, compile: (child: unknown, where: string) => WriteNode,
+  words: Record<string, unknown>, at: string, compile: (child: unknown, where: string) => WriteNode, inherited: (child: unknown) => boolean,
 ): { overrides?: unknown; slots?: unknown } {
   const compileList = (list: unknown[], where: string) =>
-    list.flatMap((child, i) => isElision(child) ? [] : [compile(child, where + "[" + i + "]")]);
+    list.flatMap((child, i) => isElision(child) || inherited(child) ? [] : [compile(child, where + "[" + i + "]")]);
   const isBag = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
   const out: { overrides?: unknown; slots?: unknown } = {};
   if (isBag(words.overrides)) {
-    out.overrides = Object.fromEntries(Object.entries(words.overrides).map(([path, delta]) =>
-      isBag(delta) && Array.isArray(delta.children)
-        ? [path, { ...delta, children: compileList(delta.children, at + ".overrides[" + JSON.stringify(path) + "].children") }]
-        : [path, delta]));
+    out.overrides = Object.fromEntries(Object.entries(words.overrides).map(([path, delta]) => {
+      if (!isBag(delta)) return [path, delta];
+      const where = at + ".overrides[" + JSON.stringify(path) + "]";
+      // A nested instance's entry states its own slot content too, by path or by name.
+      const nested = { ...delta, ...compileStatedSlotContent(delta, where, compile, inherited) };
+      return [path, Array.isArray(delta.children) ? { ...nested, children: compileList(delta.children, where + ".children") } : nested];
+    }));
   }
   if (isBag(words.slots)) {
     out.slots = Object.fromEntries(Object.entries(words.slots).map(([name, content]) =>
@@ -199,9 +213,10 @@ function compileStatedSlotContent(
 const isVariableEcho = (value: unknown): boolean => typeof value === "object" && value !== null && !Array.isArray(value) && "variable" in value;
 
 // Words a read echoes onto an inherited sublayer that are the COMPONENT's, never one instance's: a
-// binding says which component property drives this layer, and no override can carry it (the
-// override gate refuses it by name). Lifting it would turn every round-trip into that refusal.
-const ECHO_IDENTITY_WORDS = ["componentPropertyReferences"];
+// binding says which component property drives this layer, and a nested instance's exposure is
+// where the definition places it. No override can carry either (the override gate refuses them by
+// name), so lifting one would turn every round-trip into that refusal.
+const ECHO_IDENTITY_WORDS = ["componentPropertyReferences", "exposed"];
 
 /**
  * Composite sublayer ids identify an inherited echo, independent of how the spec was copied. The
@@ -212,12 +227,20 @@ const ECHO_IDENTITY_WORDS = ["componentPropertyReferences"];
  *
  * Returns undefined when the children are not an inherited echo — those stay children.
  */
+const isBagWithId = (value: unknown): value is { id: string } => !!value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";
+
+// The instance a template was read from, named by its echoed children. Slot content alone names
+// none: a composite id there may be another instance's placeholder this one is given.
+function templateSourceId(children: unknown): string | undefined {
+  const echo = Array.isArray(children) ? children.find((child) => !isElision(child) && isBagWithId(child)) : undefined;
+  return echo ? outermostInstanceId(echo.id) : undefined;
+}
+
 function liftInheritedChildEdits(id: unknown, children: unknown, at: string): Record<string, Record<string, unknown>> | undefined {
   if (children === undefined) return undefined;
   if (!Array.isArray(children)) throw new FlcmError("authoring", "must be an array of node specs — got " + showValue(children) + ".", { path: at + ".children" });
   // Removing an instance's root id makes a template; its echo still names one source instance.
-  const first = children.find(child => !isElision(child));
-  const sourceId = id ?? (first && typeof first.id === "string" ? outermostInstanceId(first.id) : undefined);
+  const sourceId = id ?? templateSourceId(children);
   const prefix = typeof sourceId === "string" ? sublayerPrefix(sourceId) : undefined;
   const lifted: Record<string, Record<string, unknown>> = {};
   const owned = (child: unknown, where: string): boolean => {
@@ -246,30 +269,4 @@ function liftInheritedChildEdits(id: unknown, children: unknown, at: string): Re
     );
   }
   return lifted;
-}
-
-// A read states an instance's differences BOTH ways — as `overrides` and in the echoed child — so
-// the two agreeing on a word is the ordinary case and merges silently. Two DIFFERENT values for one
-// word are two answers to the same question, and neither is obviously the author's: refuse naming
-// the path and the word. The explicit override wins nothing; there is nothing to win.
-function mergeLiftedChildEdits(authored: unknown, lifted: Record<string, Record<string, unknown>>, at: string): unknown {
-  const paths = Object.keys(lifted);
-  if (!paths.length) return authored;
-  if (authored !== undefined && (typeof authored !== "object" || authored === null || Array.isArray(authored))) {
-    throw new FlcmError("authoring", "must be an object keyed by component-relative sublayer path — got " + showValue(authored) + ".", { path: at + ".overrides" });
-  }
-  const merged: Record<string, unknown> = { ...(authored as Record<string, unknown> | undefined) };
-  for (const path of paths) {
-    const explicit = merged[path];
-    if (explicit === undefined) { merged[path] = lifted[path]; continue; }
-    if (!explicit || typeof explicit !== "object" || Array.isArray(explicit)) {
-      throw new FlcmError("authoring", "must be an object of props to change — got " + showValue(explicit) + ".", { path: at + ".overrides[" + JSON.stringify(path) + "]" });
-    }
-    merged[path] = mergeAgreeingOverrideWords(explicit as Record<string, unknown>, lifted[path], (word) => new FlcmError(
-      "authoring",
-      "this override and the inherited child at that sublayer path give different values for " + word + ". Keep one of them — the child's value, or the override.",
-      { path: at + ".overrides[" + JSON.stringify(path) + "]." + word },
-    ));
-  }
-  return merged;
 }

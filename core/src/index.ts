@@ -93,7 +93,7 @@ export {
   type PausableSteps,
 } from "./project.js";
 export type { Elision } from "./types.js";
-export type { DepthCutCounts } from "./snapshot.js";
+export type { DepthCutCounts, SnapshotEasing, SnapshotTransition } from "./snapshot.js";
 
 export { projectNames, projectNamesSteps } from "./project-names.js";
 
@@ -197,3 +197,15 @@ export type {
   PrintedCssProgressiveBlur,
   PrintedCssTexture,
 } from "./css-values/index.js";
+
+// flcm.flow's prototype graph: the plugin decodes reactions into a FlowSnapshot, and the core alone
+// spells the links and checks the graph, so a REST producer would land in the same words.
+export { describePrototypeFlow, flowVariantChangesOf } from "./prototype-flow.js";
+export { isCanvasLevelParentType } from "./simplify.js";
+export type {
+  FlowSnapshot,
+  FlowSnapshotAction,
+  FlowSnapshotReaction,
+  FlowSnapshotTrigger,
+  PrototypeFlow,
+} from "./prototype-flow.js";

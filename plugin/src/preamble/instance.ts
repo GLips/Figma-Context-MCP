@@ -48,7 +48,7 @@ import { allLayers, layerAtPath, layerTreeOf, layersAtNamePath, shortestUniqueNa
 import { WriteNode, BuiltNode, WriteChild, ComponentPropertyInput, InstanceEditWords, OverrideDeltaInput, Target, type WriteProps } from "./ir.js";
 import { ResolvedTargets } from "./target.js";
 import {
-  attachBuiltChild, liveParentAttachFacts, assertBuiltRootLandsUnderParent, assertBuiltInteriorLegal,
+  attachBuiltChild, liveListPlacements, liveParentAttachFacts, assertBuiltRootLandsUnderParent, assertBuiltInteriorLegal,
   InstancePlan, RenderCtx, BatchLayoutDeltas, BecomesContainer,
 } from "./bridge.js";
 import { assertLayoutRealizableForType } from "./layout-legality.js";
@@ -63,16 +63,20 @@ import {
 } from "./identity.js";
 import { assertInstanceRootLayoutMode, type AuthorizedEditPlan, type RealizeOnlyFields } from "./instance-write-authorization.js";
 import { gateCallObligations, type RealizeOnlyCheck } from "./call-obligations.js";
-import { geometryWritesAt, geometryWritesOf, writePointGeometryReads, type GeometryEffect } from "./geometry-dependency.js";
+import { geometryWritesAt, geometryWritesOf, wholeBoxWrites, writePointGeometryReads, type GeometryEffect } from "./geometry-dependency.js";
 import {
   definitionsEditedAt, definitionsInheritedBy, scheduleEditOperations, type EditOperation, type EditOperationPhase, type InstanceMains, type OperationRef,
 } from "./operation-schedule.js";
 import { realizeOnlyChecksOf } from "./obligation-derivation.js";
 import type { Obligation } from "./obligation.js";
 import { realizeAtWritePoint } from "./write-point.js";
-import { SLOT_CONTENT_WORD, mergeAgreeingOverrideWords, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
+import {
+  SLOT_CONTENT_WORD, gatherNestedInstanceOverrides, mergeAgreeingOverrideWords, slotContentPath, splitNestedInstanceWords, statedSlotContentLists,
+  statesNestedInstanceWords, takeInstanceEditWords,
+} from "./compile-component-words.js";
+import { beginMutatingApply } from "./verb-error.js";
 import { own, unknownWordsMessage } from "./validate.js";
-import { matchPropertyNames } from "./component-properties.js";
+import { BINDING_FIELD_WIRE_KEYS, matchPropertyNames } from "./component-properties.js";
 import type { EditDelta } from "./schema.js";
 import { ConcurrentEditError, FlcmError, describeNodeIdentity, locateFailure, type FlcmLocation } from "./flcm-error.js";
 
@@ -110,6 +114,12 @@ const NULL_RESTORE: Record<string, unknown> = {
 export interface OverridePlan {
   path: string; key: string; delta: EditDelta | undefined; plan: EditPlan; slotContent?: WriteNode[];
   realizeOnly: RealizeOnlyFields; context: InstanceContextFacts;
+  /**
+   * At a nested INSTANCE whose own words the override states: what re-points it and sets its
+   * values. It lands before the path's own words and before every path inside it, which the
+   * planner states against the tree it leaves (each one a plan of its own, by its full path).
+   */
+  retarget?: InstanceRetarget;
 }
 
 const NO_REALIZE_ONLY: RealizeOnlyFields = new Map();
@@ -136,8 +146,48 @@ export async function resolveInstanceTreeTargets(tree: WriteNode, targets: Resol
   collectInstanceNodes(tree, instances);
   for (const wn of instances) {
     await targets.resolve(wn.component as Target);
-    await resolveSwapValueTargets(componentNodeOrNull(wn.component as Target, targets), wn.componentProperties || {}, targets);
+    const component = componentNodeOrNull(wn.component as Target, targets);
+    await resolveSwapValueTargets(component, wn.componentProperties || {}, targets);
+    await resolveNestedInstanceTargets(variantsOf(component), wn.overrides, targets);
   }
+}
+
+/**
+ * The targets of every nested instance an `overrides` bag states its own words for, however deep:
+ * its main component (no sync read), the component it swaps to, and its swap-typed values. Which
+ * node a path lands on is the gate's to decide (the live layer, or a definition's when the call
+ * retargets), so the path is resolved in every `hosts` node it may land in.
+ */
+async function resolveNestedInstanceTargets(hosts: readonly any[], overrides: Record<string, OverrideDeltaInput> | undefined, targets: ResolvedTargets): Promise<void> {
+  if (!overrides) return;
+  for (const [path, delta] of Object.entries(gatherNestedInstanceOverrides(overrides, undefined))) {
+    if (!statesNestedInstanceWords(delta)) continue;
+    const words = delta as InstanceEditWords;
+    for (const host of hosts) {
+      const layer = sublayerIn(host, path);
+      if (layer?.type !== "INSTANCE") continue;
+      const main = await targets.resolveMainComponent(layer);
+      if (words.componentId != null) await targets.resolve(words.componentId);
+      const owner = words.componentId != null ? componentNodeOrNull(words.componentId, targets) : main;
+      await resolveSwapValueTargets(owner, words.componentProperties || {}, targets);
+      await resolveNestedInstanceTargets([layer, ...variantsOf(owner)], words.overrides, targets);
+    }
+  }
+}
+
+// Every variant a component target may come to show: a set's, or its own set's when it is a variant.
+function variantsOf(component: any | null): any[] {
+  if (!component) return [];
+  if (component.type === "COMPONENT_SET") return [...component.children];
+  const set = component.type === "COMPONENT" ? variantSetOf(component) : null;
+  return set ? [...set.children] : [component];
+}
+
+// The node a component-relative path names inside `host`: a component's definition, or an instance
+// (a live one, or one nested in a definition), whose sublayers carry its id as their prefix.
+function sublayerIn(host: any, path: string): any | null {
+  const id = host.type === "INSTANCE" ? liveSublayerId(host.id, path) : definitionId(path);
+  return host.findOne((n: any) => n.id === id);
 }
 
 // The resolved component behind a target, or null when the resolution failed — the gate is where
@@ -228,7 +278,7 @@ function planInstanceNode(wn: BuiltNode, planning: InstancePlanning): { plan: In
   if (wn.layout) assertBounds(wn.layout.bounds, component, at);
   if (wn.layout) assertLayoutRealizableForType("INSTANCE", wn.layout, component.layoutMode, at, component.layoutWrap === "WRAP");
   assertInstanceRootLayoutMode(at, null, wn.layout?.mode, layoutModeOf(component));
-  const overrides = planOverrides(definitionRoute(component), wn, at, planning.gate);
+  const overrides = planOverrides(definitionRoute(component), wn, at, planning, { stated: properties, current: null });
   // The instance is sized by its own words before its overrides land, so a realize-only measure can wait on them.
   if (planning.gate) gateCallObligations({ checks: overrideRealizeOnlyChecks(overrides, planning.gate, at), writes: geometryWritesOf(component, { layout: wn.layout }) }, at);
   return {
@@ -431,6 +481,8 @@ interface OverrideRoute {
   contextOf(sublayer: any): InstanceContextFacts;
   /** What a refusal says of an id path the route doesn't hold. */
   missingIdPath: string;
+  /** The definition a nested instance's own paths project from, when the instance doesn't exist yet. */
+  projectedFrom: any | null;
 }
 
 function definitionLayerTree(component: any): LayerTreeNode {
@@ -448,6 +500,7 @@ function definitionRoute(component: any): OverrideRoute {
     sublayerAt: (path) => component.findOne((n: any) => n.id === definitionId(path)),
     layers: () => (tree ??= definitionLayerTree(component)),
     contextOf: (sublayer) => projectedInstanceContextOf(sublayer, component),
+    projectedFrom: component,
     missingIdPath: "this component has no sublayer at that path. Id paths are component-relative, exactly as flcm.get keys an instance's `overrides`, and each variant has its own; " +
       'a layer\'s name path (`{ "Copy/Title": … }`) reaches it in every variant.',
   };
@@ -455,8 +508,10 @@ function definitionRoute(component: any): OverrideRoute {
 
 // The live sublayer IS the target when nothing retargets: it carries the live font and the live
 // wrap mode, which is what a text delta's font enrichment and a clamp's bounded-width gate need to
-// read. Slot content has ordinary ids, not sublayer ids, so neither key kind reaches it.
-function liveRoute(instance: any, component: any): OverrideRoute {
+// read. Slot content has ordinary ids, not sublayer ids, so neither key kind reaches it. An
+// instance nested in a definition (`projectedFrom`) is the same route, its words judged where the
+// copy will sit.
+function liveRoute(instance: any, component: any, projectedFrom: any | null = null): OverrideRoute {
   const prefix = sublayerPrefix(instance.id);
   let tree: LayerTreeNode | undefined;
   return {
@@ -464,7 +519,8 @@ function liveRoute(instance: any, component: any): OverrideRoute {
     site: instance,
     sublayerAt: (path) => instance.findOne((n: any) => n.id === liveSublayerId(instance.id, path)),
     layers: () => (tree ??= layerTreeOf(instance, (n: any) => (n.id.startsWith(prefix) ? componentPath(n.id, instance.id) : undefined))),
-    contextOf: (sublayer) => instanceContextOf(sublayer),
+    contextOf: (sublayer) => (projectedFrom ? projectedInstanceContextOf(sublayer, projectedFrom) : instanceContextOf(sublayer)),
+    projectedFrom,
     missingIdPath: "this instance has no sublayer at that path. Id paths are component-relative, exactly as flcm.get keys this instance's `overrides`, and each variant has its own; " +
       'read the instance to see the ones it has, or key the layer by its name path (`{ "Copy/Title": … }`).',
   };
@@ -486,7 +542,9 @@ interface OverrideEntry { key: string; path: string; sublayer: any; delta: Overr
  */
 function overrideEntriesOf(route: OverrideRoute, words: { overrides?: Record<string, OverrideDeltaInput>; slots?: Record<string, WriteChild[]> }, at: string | undefined): OverrideEntry[] {
   const entries = new Map<string, OverrideEntry>();
-  for (const [key, delta] of Object.entries(words.overrides ?? {})) {
+  // Gathered before any key resolves: a nested instance's own words may swap it, and the layers
+  // its gathered entries name exist only in the incoming component.
+  for (const [key, delta] of Object.entries(gatherNestedInstanceOverrides(words.overrides ?? {}, at))) {
     const where = pathUnder(at, "overrides[" + JSON.stringify(key) + "]");
     const contentAt = where + "." + SLOT_CONTENT_WORD;
     const { path, sublayer } = resolveOverrideKey(route, key, where);
@@ -635,10 +693,82 @@ function slotFrameNamed(component: any, name: string, where: string): any {
   return hole;
 }
 
-// Every override on `route`, compiled against the sublayer its key reached.
-function planOverrides(route: OverrideRoute, words: { overrides?: Record<string, OverrideDeltaInput>; slots?: Record<string, WriteChild[]> }, at: string | undefined, gate: GateResources | undefined): OverridePlan[] {
-  return overrideEntriesOf(route, words, at).map(({ key, path, sublayer, delta, where, contentAt }) =>
-    compileOverride(sublayer, route.variant, delta, path, key, where, contentAt, gate, route.contextOf(sublayer)));
+// Every override on `route`, compiled against the sublayer its key reached. `values` are the
+// property values the same words set, which a bound sublayer word is reconciled with.
+function planOverrides(
+  route: OverrideRoute, words: { overrides?: Record<string, OverrideDeltaInput>; slots?: Record<string, WriteChild[]> }, at: string | undefined,
+  planning: InstancePlanning, values: PropertyValues,
+): OverridePlan[] {
+  return overrideEntriesOf(route, words, at).flatMap((entry) => {
+    const delta = withoutBoundEchoes(entry.sublayer, entry.delta, values, entry.where);
+    if (statesNestedInstanceWords(delta)) return planNestedInstanceOverride({ ...entry, delta }, route, planning);
+    return [compileOverride(entry.sublayer, route.variant, delta, entry.path, entry.key, entry.where, entry.contentAt, planning.gate, route.contextOf(entry.sublayer))];
+  });
+}
+
+/** The property values an instance's words set, by full key, beside the ones it shows now (null on a create). */
+interface PropertyValues { readonly stated: Record<string, string | boolean>; readonly current: Record<string, unknown> | null }
+
+function currentPropertyValues(instance: any): Record<string, unknown> {
+  return Object.fromEntries(Object.entries((instance.componentProperties ?? {}) as Record<string, { value: unknown }>).map(([key, p]) => [key, p.value]));
+}
+
+/**
+ * A read states a bound layer's value twice: as the instance's property and as the layer's own
+ * word (a bound text's `text`). An edit changes one. A word equal to the property, or to what the
+ * layer shows now while the property changes, is the echo and drops; a word changed beside an
+ * unchanged property is the edit, and becomes that property's value, which is how Figma holds it.
+ */
+function withoutBoundEchoes(sublayer: any, delta: OverrideDeltaInput, values: PropertyValues, where: string): OverrideDeltaInput {
+  const refs = (sublayer.componentPropertyReferences ?? {}) as Record<string, string>;
+  let out = delta;
+  for (const field of ["text", "visible"]) {
+    const key = refs[BINDING_FIELD_WIRE_KEYS[field].wire];
+    const word = (delta as Record<string, unknown>)[field];
+    if (!key || word === undefined || !Object.prototype.hasOwnProperty.call(values.stated, key)) continue;
+    const stated = values.stated[key];
+    const shows = field === "text" ? sublayer.characters : sublayer.visible;
+    if (word !== stated && word !== shows) {
+      if (values.current?.[key] !== stated) {
+        throw new FlcmError("authoring",
+          "this layer's `" + field + "` is bound to the property " + JSON.stringify(bareName(key)) + ", and the same call sets that property to " + JSON.stringify(stated) + " and this layer to " + JSON.stringify(word) +
+            ". They are one value: keep the property's, or drop it and keep this one.",
+          { path: where + "." + field },
+        );
+      }
+      values.stated[key] = word as string | boolean;
+    }
+    const { [field]: _echo, ...rest } = out as Record<string, unknown>;
+    out = rest as OverrideDeltaInput;
+  }
+  return out;
+}
+
+/**
+ * An override at a nested INSTANCE that states its own words: that instance's edit, planned by
+ * planInstanceEdit one level down, against the definition it is nested in or the live layer. The
+ * path's own words compile beside it, and its sublayers' plans follow under their full paths.
+ */
+function planNestedInstanceOverride(entry: OverrideEntry, route: OverrideRoute, planning: InstancePlanning): OverridePlan[] {
+  const { sublayer } = entry;
+  const { instance: raw, sublayer: words } = splitNestedInstanceWords(entry.delta);
+  if (sublayer.type !== "INSTANCE") {
+    throw new FlcmError("authoring",
+      "`" + Object.keys(raw).join("`, `") + "` edit" + (Object.keys(raw).length > 1 ? "" : "s") + " a nested INSTANCE's own component, and this layer is " + aLayerOfType(sublayer.type) +
+        ", not an instance. Drop " + (Object.keys(raw).length > 1 ? "them" : "it") + ", or name a nested instance's path.",
+      { path: entry.where, node: { type: sublayer.type, name: sublayer.name, id: sublayer.id } },
+    );
+  }
+  const nested = planInstanceEdit(
+    sublayer, takeInstanceEditWords(raw as EditDelta, entry.where) ?? {}, planning.targets.mainComponent(sublayer.id, entry.where), planning, entry.where, route.projectedFrom,
+  );
+  const self = compileOverride(sublayer, route.variant, words, entry.path, entry.key, entry.where, entry.contentAt, planning.gate, route.contextOf(sublayer));
+  const retarget: InstanceRetarget = { swapTo: nested.swapTo, becomes: nested.becomes, properties: nested.properties, retargets: nested.retargets };
+  return [{ ...self, retarget }, ...nested.overrides.map((o) => ({ ...o, path: entry.path + ";" + o.path, key: entry.key + ";" + o.key }))];
+}
+
+function aLayerOfType(type: string): string {
+  return (/^[AEIOU]/.test(type) ? "an " : "a ") + type;
 }
 
 // The fill word splits off FIRST: `children` is not an edit word (the sublayer compile would
@@ -782,18 +912,30 @@ export interface OverrideOperationContext {
  */
 export function overrideOperationsOf(instance: SceneNode, overrides: readonly OverridePlan[], at: OverrideOperationContext): OverrideOperation[] {
   const defines = definitionsEditedAt(instance);
+  const retargeted = overrides.filter((o) => o.retarget);
   return overrides.flatMap((override) => {
     const layer = liveSublayerId(instance.id, override.path);
     const live = override.context.basis === "live";
     const sublayer = override.plan.node;
+    // A nested instance re-pointed in this call replaces the layers beneath it, so every path
+    // inside one waits on its retarget, as every path waits on the instance's own.
+    const within = retargeted.filter((o) => override.path.startsWith(o.path + ";"));
     const inherits = definitionsInheritedBy(layer, sublayer.type === "INSTANCE", at.mains).add(at.becomes.id);
+    for (const o of within) inherits.add(o.retarget!.becomes.id);
     const unwritten = new Set(override.realizeOnly.keys());
     const phases: EditOperationPhase[] = [...EDIT_PLAN_PHASES];
     if (override.slotContent) phases.splice(phases.indexOf("percent-size"), 0, "slot-content");
+    if (override.retarget) phases.unshift("retarget");
+    const waitsFor = [
+      { entry: at.entry, layer: instance.id, phase: "retarget" as const },
+      ...within.map((o) => ({ entry: at.entry, layer: liveSublayerId(instance.id, o.path), phase: "retarget" as const })),
+      ...(at.attachedBy ? [at.attachedBy] : []),
+    ];
+    const retargetWrites = live && (override.retarget?.retargets || Object.keys(override.retarget?.properties ?? {}).length) ? wholeBoxWrites(sublayer) : [];
     return phases.map((phase) => ({
-      entry: at.entry, phase, layer, defines, inherits, override, waitsFor: [{ entry: at.entry, layer: instance.id, phase: "retarget" as const }, ...(at.attachedBy ? [at.attachedBy] : [])],
-      writes: !live ? [] : phase === "slot-content" ? [{ node: sublayer, aspect: "flow" as const }] : geometryWritesAt(sublayer, override.plan.patch, phase, unwritten),
-      reads: live ? writePointGeometryReads(sublayer, phase, at.obligations) : [],
+      entry: at.entry, phase, layer, defines, inherits, override, waitsFor,
+      writes: !live ? [] : phase === "retarget" ? retargetWrites : phase === "slot-content" ? [{ node: sublayer, aspect: "flow" as const }] : geometryWritesAt(sublayer, override.plan.patch, phase, unwritten),
+      reads: live && phase !== "retarget" ? writePointGeometryReads(sublayer, phase as EditPlanPhase, at.obligations) : [],
       label: at.tag + " overrides[" + JSON.stringify(override.key) + "] (" + phase + ")",
     }));
   });
@@ -808,8 +950,8 @@ export function overrideOperationsOf(instance: SceneNode, overrides: readonly Ov
  */
 export function beginOverrideApply(instance: any, ctx: RenderCtx, at: FlcmLocation): (operation: OverrideOperation) => void {
   const acquired = new Map<OverridePlan, { editPlan: AuthorizedEditPlan; fail: EditPlanFailure; where: string }>();
-  const acquire = ({ path, key, delta, slotContent }: OverridePlan) => {
-    const where = pathUnder(at.path, "overrides[" + JSON.stringify(key) + "]");
+  const whereOf = (key: string) => pathUnder(at.path, "overrides[" + JSON.stringify(key) + "]");
+  const sublayerAt = (path: string, where: string) => {
     const liveId = liveSublayerId(instance.id, path);
     const node = instance.findOne((n: any) => n.id === liveId);
     if (!node) {
@@ -818,6 +960,11 @@ export function beginOverrideApply(instance: any, ctx: RenderCtx, at: FlcmLocati
         { path: where, node: { type: instance.type, name: instance.name, id: instance.id } },
       );
     }
+    return node;
+  };
+  const acquire = ({ path, key, delta, slotContent }: OverridePlan) => {
+    const where = whereOf(key);
+    const node = sublayerAt(path, where);
     // The gate judged the path a slot on the tree it could see; a retarget in this span may have
     // put something else there. Asked again on the live node, loud, before a child is touched.
     if (slotContent && node.type !== "SLOT") {
@@ -839,6 +986,19 @@ export function beginOverrideApply(instance: any, ctx: RenderCtx, at: FlcmLocati
   };
   return (operation) => {
     const { override } = operation;
+    // Ahead of the path's own words, which are compiled against the tree it leaves.
+    if (operation.phase === "retarget") {
+      const where = whereOf(override.key);
+      const node = sublayerAt(override.path, where);
+      if (node.type !== "INSTANCE") {
+        throw new FlcmError("authoring",
+          "this layer is no longer an instance: componentId or a variant in componentProperties in the same call replaced the instance's layers. Make that change in one call, read the instance again, then edit the nested instance in the next.",
+          { path: where, node: { type: node.type, name: node.name, id: node.id } },
+        );
+      }
+      applyInstanceRetarget(beginMutatingApply(node, { path: where }), node, override.retarget!);
+      return;
+    }
     let landing = acquired.get(override);
     if (!landing) acquired.set(override, (landing = acquire(override)));
     if (operation.phase === "slot-content") placeSlotContent(landing.fail, landing.editPlan.node, override.slotContent!, ctx, landing.where);
@@ -855,21 +1015,23 @@ function applyOverridePlans(instance: any, overrides: OverridePlan[], component:
   for (const operation of scheduleEditOperations(operations, tag)) land(operation);
 }
 
-// Replace a live SLOT's content: every current child goes — the definition's placeholder sublayers
-// on a fresh instance, or whatever an earlier fill put there — then the content nodes, in order, through
-// the attach-then-size entry every insert rides. Removing a placeholder sublayer is an ASSUMPTION
-// on the live checklist: if Figma refuses, the refusal surfaces from this span and the whole call
-// rolls back — loud, never a half-filled slot.
+// Fill a live SLOT: the content nodes, in order, appended after what it holds through the
+// attach-then-size entry every insert rides. Nothing is removed: unmentioned content (a fresh
+// instance's placeholder included) stays ahead of it, and a listed node already in place stays put.
 function placeSlotContent(fail: EditPlanFailure, slot: any, slotContent: readonly WriteNode[], ctx: RenderCtx, path: string): void {
   try {
     const facts = liveParentAttachFacts(slot, path);
-    for (const content of slotContent) attachBuiltChild(slot, content, ctx, facts, (child) => slot.appendChild(child));
+    const placeAt = liveListPlacements(slot, slotContent, ctx, (child) => slot.appendChild(child));
+    slotContent.forEach((content, i) => attachBuiltChild(slot, content, ctx, facts, placeAt(i)));
   } catch (cause) {
     throw fail(cause);
   }
 }
 
 // ---- editing a live instance ----
+
+/** What re-points an instance and sets its property values: the retarget phase's whole input. */
+export type InstanceRetarget = Pick<InstanceEditPlan, "swapTo" | "becomes" | "properties" | "retargets" | "exposed">;
 
 /**
  * One instance delta's component half, resolved. `swapTo` is the component to `swapComponent` to
@@ -926,6 +1088,9 @@ export async function resolveInstanceEditTargets(node: SceneNode, words: Instanc
   for (const content of statedSlotContentLists(words)) {
     for (const tree of content as WriteChild[]) if (tree && typeof tree === "object") await resolveInstanceTreeTargets(tree, targets);
   }
+  // The live layers when the delta leaves the instance where it is; the incoming variant's otherwise.
+  const hosts = [instance, ...variantsOf(owner)];
+  await resolveNestedInstanceTargets(hosts, words.overrides, targets);
   return current;
 }
 
@@ -935,7 +1100,7 @@ export async function resolveInstanceEditTargets(node: SceneNode, words: Instanc
  * their sublayers. Everything the component can refuse is refused here, with zero writes. `at` is
  * the spec path the instance's words sit at, rooted at the call.
  */
-export function planInstanceEdit(node: SceneNode, words: InstanceEditWords, current: any | null, planning: InstancePlanning, at: string): InstanceEditPlan {
+export function planInstanceEdit(node: SceneNode, words: InstanceEditWords, current: any | null, planning: InstancePlanning, at: string, projectedFrom: any | null = null): InstanceEditPlan {
   const instance: any = node;
   if (words.exposed !== undefined) assertExposureTarget(node, at);
   if (!current) {
@@ -960,7 +1125,10 @@ export function planInstanceEdit(node: SceneNode, words: InstanceEditWords, curr
   const swapTo = words.componentId != null && retargets ? component : null;
   // A retarget replaces the sublayers the keys name, so they resolve against the incoming
   // definition and the apply span re-acquires the live sublayers after the retarget lands.
-  const overrides = planOverrides(retargets ? definitionRoute(component) : liveRoute(instance, component), words, at, planning.gate);
+  const overrides = planOverrides(
+    retargets ? definitionRoute(component) : liveRoute(instance, component, projectedFrom), words, at, planning,
+    { stated: properties, current: retargets ? null : currentPropertyValues(instance) },
+  );
   return {
     swapTo,
     becomes: component,
@@ -1010,7 +1178,7 @@ export function instanceStillShows(instance: any, component: any): boolean {
  * BEFORE the node-local writes so this delta's own root words land on top of what the new component
  * brought, and before the overrides so their sublayers are the ones the retarget produced.
  */
-export function applyInstanceRetarget(fail: EditPlanFailure, node: SceneNode, plan: InstanceEditPlan): void {
+export function applyInstanceRetarget(fail: EditPlanFailure, node: SceneNode, plan: InstanceRetarget): void {
   const instance: any = node;
   try {
     if (plan.swapTo) instance.swapComponent(plan.swapTo);
