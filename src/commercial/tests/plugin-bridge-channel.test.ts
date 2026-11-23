@@ -390,7 +390,7 @@ it.each([false, true])(
         session: TEST_SESSION_REQUEST,
         documentId,
         // Only this test's server/preamble knows the capability. No image-shaped fields or host edits.
-        preamble: `(host) => ({ flcm: { test: payload => host.callServer("test.future.v19", payload) }, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, projectForEgress: (value) => value, agentFigma: () => figma })`,
+        preamble: `(host) => ({ flcm: { test: payload => host.callServer("test.future.v19", payload) }, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, agentFigma: () => figma })`,
         code: `try { await flcm.test(${JSON.stringify(request)}); } catch (error) { return JSON.stringify({ detail: error.detail, message: error.message }); }`,
       },
       executionId,
