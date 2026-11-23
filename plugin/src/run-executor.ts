@@ -249,6 +249,9 @@ export function createRunExecutor({
       let settled = false;
       let runtime: typeof SandboxRuntime | undefined;
       let landedAfterReturn = 0;
+      // What the agent's code returned, projected and sent only once the queue drained and the canvas
+      // conditions settled, so a handle in it carries the warnings the reply's summary is judged against.
+      let returned: { raw: unknown; session: Record<string, unknown> } | undefined;
       let documentChanged = false;
       let documentChanges: DocumentChangeObserver | undefined;
       try {
@@ -304,10 +307,7 @@ export function createRunExecutor({
           (0, eval)(wrapAgentCode(code))(flcm, session, built.agentFigma()),
           "your code was still awaiting",
         );
-        // A live node anywhere in the result is refused here, with its path (serialize.ts).
-        result = await serializeForWire(runtime.projectForEgress(raw, "result"), isFigmaNode, "result");
-        // Session capture is optional; its narrower data contract must not reject a valid wire result.
-        try { session.last = raw; } catch { session.last = undefined; }
+        returned = { raw, session };
       } catch (err) {
         errorMessage = formatFailureForAgent(err);
       } finally {
@@ -334,6 +334,16 @@ export function createRunExecutor({
         console.warn = originalConsole.warn;
         console.error = originalConsole.error;
         settled = true;
+      }
+      if (returned && runtime) {
+        try {
+          // A live node anywhere in the result is refused here, with its path (serialize.ts).
+          result = await serializeForWire(runtime.projectForEgress(returned.raw, "result"), isFigmaNode, "result");
+          // Session capture is optional; its narrower data contract must not reject a valid wire result.
+          try { returned.session.last = returned.raw; } catch { returned.session.last = undefined; }
+        } catch (err) {
+          errorMessage = formatFailureForAgent(err);
+        }
       }
       if (landedAfterReturn > 0) {
         runtime!.warnings.add({ id: null, message:

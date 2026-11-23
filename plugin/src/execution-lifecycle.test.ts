@@ -1402,6 +1402,19 @@ test("a raw figma.* fix after the last verb clears the condition at the run's en
   assert.equal(reply.console.length, 0);
 });
 
+test("a returned handle carries the warnings of the canvas the run left, after an unawaited fix lands", async () => {
+  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
+  const h = host(createFigmaMock());
+  await h.connect(1);
+  const reply = await execute(h, `const r = await flcm.render({ type: "FRAME", name: "Header", width: 100, height: 100,
+    children: [{ type: "RECTANGLE", name: "Scrim", width: 200, height: 100 }] });
+    flcm.edit(r, { width: 300 });
+    return r;`) as any;
+  assert.equal(reply.errors, null);
+  assert.equal(reply.result.warnings, undefined);
+  assert.deepEqual(reply.console.filter((line: string) => !/finished after your code returned/.test(line)).length, 0);
+});
+
 test("a rolled-back vector creation publishes no provisional divergences", async () => {
   const { createFigmaMock } = await import("../harness/figma-mock.mjs");
   const h = host(createFigmaMock());
