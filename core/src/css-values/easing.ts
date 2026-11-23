@@ -22,7 +22,8 @@ const EASING_KEYWORD: Readonly<Record<NamedEasing, string>> = {
   BOUNCY: "bouncy",
   SLOW: "slow",
 };
-const EASING_BY_KEYWORD: Readonly<Record<string, NamedEasing>> = Object.fromEntries(
+// A Map, so an author's word is never looked up on Object.prototype (`constructor`, `toString`).
+const EASING_BY_KEYWORD: ReadonlyMap<string, NamedEasing> = new Map(
   Object.entries(EASING_KEYWORD).map(([type, keyword]) => [keyword, type as NamedEasing]),
 );
 
@@ -50,16 +51,29 @@ export function printCssEasing(easing: SnapshotEasing): string {
 /** One component value as an easing; anything that is not one is undefined, for an any-order read. */
 export function readCssEasing(text: string, value: CssComponentValue): SnapshotEasing | undefined {
   if (value.kind === "ident") {
-    const type = EASING_BY_KEYWORD[value.keyword];
+    const type = EASING_BY_KEYWORD.get(value.keyword);
     return type ? { type } : undefined;
   }
   if (value.kind !== "function") return undefined;
   if (value.name === "cubic-bezier") {
     const [x1, y1, x2, y2] = readNumberArgs(text, value, BEZIER_ARGS);
+    // css-easing-1: x is time, so it stays in [0, 1]; y may overshoot.
+    if (![x1, x2].every((x) => x >= 0 && x <= 1))
+      throw new CssValueError(
+        text,
+        value.offset,
+        "cubic-bezier(x1, y1, x2, y2) with x1 and x2 from 0 to 1",
+      );
     return { type: "CUSTOM_CUBIC_BEZIER", bezier: { x1, y1, x2, y2 } };
   }
   if (value.name === "spring") {
     const [mass, stiffness, damping, initialVelocity] = readNumberArgs(text, value, SPRING_ARGS);
+    if (!(mass > 0 && stiffness > 0 && damping >= 0))
+      throw new CssValueError(
+        text,
+        value.offset,
+        "spring(mass, stiffness, damping, initialVelocity) with mass and stiffness above 0 and damping 0 or more",
+      );
     return { type: "CUSTOM_SPRING", spring: { mass, stiffness, damping, initialVelocity } };
   }
   return undefined;

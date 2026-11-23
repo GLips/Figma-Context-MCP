@@ -69,6 +69,10 @@ describe("the CSS transition codec", () => {
     expect(
       print({ type: "MOVE_OUT", direction: "LEFT", matchLayers: true, durationMs: 300, easing }),
     ).toBe("move-out to-left match-layers 300ms ease-out");
+    // Canonical, not lossless: whole ms and 3-place curve numbers.
+    expect(
+      printCssTransition(parseCssTransition("dissolve 300.4ms cubic-bezier(0.12345, 0, 0.2, 1)")),
+    ).toBe("dissolve 300ms cubic-bezier(0.123, 0, 0.2, 1)");
     // A write takes the parts in any order after the kind, and seconds as CSS does.
     expect(parseCssTransition("move-in ease-in-out 0.25s from-bottom")).toEqual({
       type: "MOVE_IN",
@@ -94,6 +98,22 @@ describe("the CSS transition codec", () => {
     );
     expect(refusal(() => parseCssTransition("fade 300ms linear")).expected).toMatch(
       /a transition kind/,
+    );
+    // Keywords never resolve through Object.prototype.
+    expect(refusal(() => parseCssTransition("constructor 300ms linear")).expected).toMatch(
+      /a transition kind/,
+    );
+    expect(refusal(() => parseCssTransition("dissolve 300ms toString")).expected).toMatch(
+      /an easing/,
+    );
+    expect(
+      refusal(() => parseCssTransition("dissolve 300ms cubic-bezier(-1, 0, 2, 1)")).expected,
+    ).toMatch(/x1 and x2 from 0 to 1/);
+    expect(
+      refusal(() => parseCssTransition("dissolve 300ms spring(0, -1, -1, 0)")).expected,
+    ).toMatch(/mass and stiffness above 0/);
+    expect(refusal(() => parseCssTransition("dissolve 1e308s linear")).expected).toMatch(
+      /a finite time/,
     );
   });
 });

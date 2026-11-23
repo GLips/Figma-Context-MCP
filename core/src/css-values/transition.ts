@@ -18,6 +18,9 @@ import { printCssTimeMs, readCssTimeMs } from "./time.js";
  * own; the kind, the edge and Figma's springs are flcm's. A read prints the parts in that order; a
  * write takes them in any order after the kind, and needs the time and easing: Figma's defaults for
  * them are nothing an author can be expected to know.
+ *
+ * The printed form is canonical, not lossless: whole ms and curve numbers to 3 places, the finest
+ * steps a prototype shows. A finer value parses, and prints rounded to that.
  */
 export type CssTransition = CssBranded<"CssTransition", SnapshotTransition>;
 
@@ -37,9 +40,13 @@ const KIND_KEYWORD: Readonly<Record<SnapshotTransition["type"], string>> = {
   SLIDE_IN: "slide-in",
   SLIDE_OUT: "slide-out",
 };
-const KIND_BY_KEYWORD: Readonly<Record<string, SnapshotTransition["type"]>> = Object.fromEntries(
-  Object.entries(KIND_KEYWORD).map(([type, keyword]) => [keyword, type]),
-) as Record<string, SnapshotTransition["type"]>;
+// Maps, so an author's word is never looked up on Object.prototype (`constructor`, `toString`).
+const KIND_BY_KEYWORD: ReadonlyMap<string, SnapshotTransition["type"]> = new Map(
+  Object.entries(KIND_KEYWORD).map(([type, keyword]) => [
+    keyword,
+    type as SnapshotTransition["type"],
+  ]),
+);
 
 const DIRECTIONAL: ReadonlySet<string> = new Set<DirectionalKind>([
   "MOVE_IN",
@@ -69,9 +76,9 @@ const OPPOSITE: Readonly<Record<SnapshotTransitionDirection, SnapshotTransitionD
   TOP: "BOTTOM",
   BOTTOM: "TOP",
 };
-const DIRECTION_BY_EDGE = Object.fromEntries(
-  Object.entries(EDGE).map(([direction, edge]) => [edge, direction]),
-) as Readonly<Record<string, SnapshotTransitionDirection>>;
+const DIRECTION_BY_EDGE: ReadonlyMap<string, SnapshotTransitionDirection> = new Map(
+  Object.entries(EDGE).map(([direction, edge]) => [edge, direction as SnapshotTransitionDirection]),
+);
 
 function edgeWord(type: DirectionalKind, direction: SnapshotTransitionDirection): string {
   return OUTGOING.has(type) ? "to-" + EDGE[direction] : "from-" + EDGE[OPPOSITE[direction]];
@@ -102,7 +109,7 @@ export function parseCssTransition(text: unknown): CssTransition {
   if (typeof text !== "string") throw CssValueError.notText(text, expectedWhole);
   const [first, ...rest] = parseCssComponentValues(text);
   if (!first) throw new CssValueError(text, 0, expectedWhole);
-  const type = first.kind === "ident" ? KIND_BY_KEYWORD[first.keyword] : undefined;
+  const type = first.kind === "ident" ? KIND_BY_KEYWORD.get(first.keyword) : undefined;
   if (!type) throw new CssValueError(text, first.offset, KINDS_EXPECTED);
   const kind = KIND_KEYWORD[type];
   const directional = isDirectional(type);
@@ -151,7 +158,7 @@ export function parseCssTransition(text: unknown): CssTransition {
           `${edgePrefix}${edge[2]}: ${kind} names the edge its screen ${edgePrefix === "to-" ? "leaves by" : "comes from"}`,
         );
       once(direction !== undefined, value.offset, "edge");
-      const named = DIRECTION_BY_EDGE[edge[2]];
+      const named = DIRECTION_BY_EDGE.get(edge[2])!;
       direction = edgePrefix === "to-" ? named : OPPOSITE[named];
       continue;
     }
