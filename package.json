@@ -62,6 +62,7 @@
     "probe:constraints-stretch": "tsx scripts/probes/constraints-stretch.ts",
     "probe:queued-writes": "tsx scripts/probes/queued-writes.ts",
     "probe:vector": "tsx scripts/probes/vector.ts",
+    "probe:nested-instance-paste-back": "tsx scripts/probes/nested-instance-paste-back.ts",
     "probe:layout-flip": "tsx scripts/probes/layout-flip.ts",
     "probe:narrow-frame": "tsx scripts/probes/narrow-frame.ts",
     "probe:page-root-landing": "tsx scripts/probes/page-root-landing.ts",
