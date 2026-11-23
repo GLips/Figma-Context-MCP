@@ -5,7 +5,7 @@
 // LIVE PROBE for fig-177: where new and copied page roots land on a live page. Unplaced renders
 // line up right of everything already there, a clone of a top-level frame lands beside the
 // content instead of on its original, a render onto an empty page stays at the origin, and an
-// authored overlapping `left`/`top` is kept with a console note.
+// authored overlapping `left`/`top` is kept with a warning.
 //
 // Runbook: open the Framelink plugin in a scratch file, then `pnpm probe:page-root-landing` and
 // click Allow. PROBE_PAGE names a page id to draw on (a busy one shows the most); the probe
@@ -75,8 +75,8 @@ void defineLiveProbe({
     reportProbeChecks(probe, result.result as never, 9);
     const notes = result.console.filter((line) => line.includes("landed on top of"));
     for (const line of result.console) console.log("console: " + line);
-    if (notes.length !== 1 || !notes[0]!.startsWith("[log] flcm.render:"))
-      probe.fail(`expected one flcm.render overlap note, got ${JSON.stringify(notes)}`);
-    return "unplaced roots and copies land clear; the authored overlap is kept and noted once.";
+    if (notes.length !== 1 || !notes[0]!.startsWith("[warn] flcm.render:"))
+      probe.fail(`expected one flcm.render overlap warning, got ${JSON.stringify(notes)}`);
+    return "unplaced roots and copies land clear; the authored overlap is kept and warned once.";
   },
 });
