@@ -508,8 +508,10 @@ test("HELLO tells any peer the plugin's versions, and skew advice shows only whi
   assert.match(lastSkew()?.advice ?? "", /protocol v0\b.*Update the Framelink MCP server/);
   assert(!lastSkew()?.advice.includes("evil.example"));
 
-  // A compatible server linking makes the older one a bystander: no advice.
+  // A compatible server linking makes the older one a bystander: no advice, even before its HELLO.
   h.sendControl({ type: "WS_CONNECTED", connKey: 2 });
+  h.sendControl({ type: "UI_TOGGLE" });
+  assert.equal(lastSkew(), null);
   await h.ask(2, { type: "HELLO", serverProtocol: PROTOCOL_VERSION });
   assert.equal(lastSkew(), null);
   h.sendControl({ type: "WS_CLOSED", connKey: 2 });

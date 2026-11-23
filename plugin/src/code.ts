@@ -201,6 +201,7 @@ function handlePanelControl(msg: PanelControl): void {
       presence.changed();
       return;
     case "WS_CONNECTED":
+      serverSkew.connected(msg.connKey);
       gate.connected(msg.connKey);
       return;
     case "WS_CLOSED":

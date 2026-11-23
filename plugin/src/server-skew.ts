@@ -10,8 +10,12 @@ import { PROTOCOL_VERSION } from "./protocol.js";
 import type { ConnKey } from "./panel.js";
 
 export function createServerSkewTracker() {
-  const helloProtocols = new Map<ConnKey, number>();
+  // Null until the link's HELLO is answered: an open link may yet be a compatible server.
+  const helloProtocols = new Map<ConnKey, number | null>();
   return {
+    connected(key: ConnKey): void {
+      helloProtocols.set(key, null);
+    },
     hello(key: ConnKey, serverProtocol: number): void {
       helloProtocols.set(key, serverProtocol);
     },
@@ -19,13 +23,14 @@ export function createServerSkewTracker() {
       helloProtocols.delete(key);
     },
     /**
-     * The protocol to advise on when no linked server speaks this plugin's, else null. The newest
+     * The protocol to advise on when no linked server speaks this plugin's, else null. Waits for every
+     * open link's HELLO, so a compatible server answering second doesn't flash the advice. The newest
      * wins: reopening this plugin loads the newest server's files, and that fixes at least one link.
      */
     unusableServerProtocol(): number | null {
       let newest: number | null = null;
       for (const protocol of helloProtocols.values()) {
-        if (protocol === PROTOCOL_VERSION) return null;
+        if (protocol === null || protocol === PROTOCOL_VERSION) return null;
         if (newest === null || protocol > newest) newest = protocol;
       }
       return newest;
