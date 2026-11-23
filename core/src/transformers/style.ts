@@ -323,5 +323,5 @@ export function parsePaint(
       ...(blendMode ? { blendMode } : {}),
     };
   }
-  return printCssPaint(cssPaintFromSnapshot(raw, "read"), box);
+  return printCssPaint(cssPaintFromSnapshot(raw), box);
 }

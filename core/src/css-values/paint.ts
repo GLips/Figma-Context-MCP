@@ -75,6 +75,10 @@ const makeCssPaint = (
   value: CssSolidPaintValue | CssGradientPaintValue | CssHandleGradientPaintValue,
 ): CssPaint => brandCssValue("CssPaint", value);
 
+const makeHandleGradientPaint = (
+  value: CssHandleGradientPaintValue,
+): Extract<CssPaint, { kind: "handleGradient" }> => brandCssValue("CssPaint", value);
+
 const withBlend = (blendMode: CssBlendMode | undefined) => (blendMode ? { blendMode } : {});
 
 // ---- parse ----
@@ -148,66 +152,63 @@ export function parseCssPaintLeaf(leaf: {
 
 // ---- from a snapshot (a read, or a native alias the plugin decoded) ----
 
-/**
- * How a snapshot paint is taken. `alias` is author input (a native Figma paint pasted into a fill):
- * malformed handles, a hidden paint or an unknown blend are refused. `read` reports what a node
- * holds, so it never refuses: malformed handles print as the type's default geometry, and the blend
- * it has no keyword for (PASS_THROUGH) is the default it omits.
- */
-export type SnapshotPaintSource = "alias" | "read";
+type SnapshotStop = SnapshotGradientPaint["stops"][number];
 
-export function cssPaintFromSnapshot(
+function cssPaintFromSnapshotWith(
   paint: SnapshotSolidPaint | SnapshotGradientPaint,
-  source: SnapshotPaintSource = "alias",
+  geometry: (paint: SnapshotGradientPaint) => GradientHandleGeometry,
 ): CssPaint {
-  if (source === "alias" && paint.visible === false) {
-    throw CssValueError.notText(
-      paint.visible,
-      "a visible paint (a hidden native paint cannot be written)",
-    );
-  }
-  const blendMode = cssBlendModeFromFigma(paint.blendMode);
-  if (
-    source === "alias" &&
-    paint.blendMode !== undefined &&
-    paint.blendMode !== "PASS_THROUGH" &&
-    !blendMode
-  ) {
-    throw CssValueError.notText(paint.blendMode, "a Figma BlendMode");
-  }
+  const blend = withBlend(cssBlendModeFromFigma(paint.blendMode));
   if (paint.type === "SOLID") {
     return makeCssPaint({
       kind: "solid",
       color: cssColorFromSnapshot(paint.color, paint.opacity ?? 1),
-      ...withBlend(blendMode),
+      ...blend,
     });
   }
-  const stops = paint.stops.map((stop) => ({
-    position: stop.position,
-    color: cssColorFromSnapshot(stop.color),
-  }));
-  const geometry =
-    source === "alias"
-      ? makeGradientHandleGeometry(paint.type, paint.handles, stops)
-      : readGeometry(paint, stops);
-  return makeCssPaint({
+  return makeHandleGradientPaint({
     kind: "handleGradient",
-    geometry,
+    geometry: geometry(paint),
     opacity: paint.opacity ?? 1,
-    ...withBlend(blendMode),
+    ...blend,
   });
 }
 
-function readGeometry(
-  paint: SnapshotGradientPaint,
-  stops: { position: number; color: CssColor }[],
-): GradientHandleGeometry {
-  const clamped = stops.map((s) => ({ ...s, position: Math.min(1, Math.max(0, s.position)) }));
-  // A node's own gradient with collapsed handles still prints; its true field is undefined.
-  const handles = areUsableGradientHandles(paint.handles)
-    ? paint.handles
-    : defaultGradientHandles(paint.type);
-  return makeGradientHandleGeometry(paint.type, handles, clamped);
+const handleStops = (stops: readonly SnapshotStop[]) =>
+  stops.map((stop) => ({ position: stop.position, color: cssColorFromSnapshot(stop.color) }));
+
+/**
+ * What a node holds, for the read to print. It never refuses: collapsed handles print as the type's
+ * default geometry, stops at non-finite positions drop (a gradient left with none prints one
+ * transparent stop), and a blend with no keyword (PASS_THROUGH) is the default the print omits.
+ */
+export function cssPaintFromSnapshot(paint: SnapshotSolidPaint | SnapshotGradientPaint): CssPaint {
+  return cssPaintFromSnapshotWith(paint, (gradient) => {
+    const finiteStops = gradient.stops.filter((s) => Number.isFinite(s.position));
+    const stops = finiteStops.length
+      ? handleStops(finiteStops).map((s) => ({
+          ...s,
+          position: Math.min(1, Math.max(0, s.position)),
+        }))
+      : [{ position: 0, color: makeCssColor(0, 0, 0, 0) }];
+    // A node's own gradient with collapsed handles still prints; its true field is undefined.
+    const handles = areUsableGradientHandles(gradient.handles)
+      ? gradient.handles
+      : defaultGradientHandles(gradient.type);
+    return makeGradientHandleGeometry(gradient.type, handles, stops);
+  });
+}
+
+/**
+ * A Figma-native paint an author pasted, which the plugin has already checked attribute by
+ * attribute. The codec refuses only what it alone can judge: handles with no gradient transform.
+ */
+export function cssPaintFromNativeAlias(
+  paint: SnapshotSolidPaint | SnapshotGradientPaint,
+): CssPaint {
+  return cssPaintFromSnapshotWith(paint, (gradient) =>
+    makeGradientHandleGeometry(gradient.type, gradient.handles, handleStops(gradient.stops)),
+  );
 }
 
 // ---- resolve and print ----
@@ -216,12 +217,12 @@ const CSS_PAINT_RESOLVERS: KindHandlerTable<CssPaint, [CssBox], ResolvedCssPaint
   solid: (paint) => paint,
   handleGradient: (paint) => paint,
   cssGradient: (paint, box) =>
-    makeCssPaint({
+    makeHandleGradientPaint({
       kind: "handleGradient",
       geometry: resolveCssGradientHandles(paint.gradient, box, paint.diamond),
       opacity: 1,
       ...withBlend(paint.blendMode),
-    }) as ResolvedCssPaint,
+    }),
 };
 
 /** A paint against the box it lands on: CSS gradient geometry becomes Figma handles. */

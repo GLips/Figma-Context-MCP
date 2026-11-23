@@ -8,7 +8,7 @@
 // (ADR 0015: accepted, never documented).
 
 import {
-  cssBlendModeFromFigma, cssPaintFromSnapshot, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
+  cssBlendModeFromFigma, cssPaintFromNativeAlias, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
   type GradientType,
 } from "@framelink/core";
 import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint } from "./ir.js";
@@ -301,14 +301,14 @@ function nativeGradient(value: Record<string, unknown>, field: string): NativeWr
   return fromScene(scene);
 }
 
-// Through the read's own decoder, then the codec's alias check: a native gradient keeps its exact
+// Through the read's own decoder, then the codec's handle check: a native gradient keeps its exact
 // handles (box-free), so its transform converts straight back.
 function fromScene(scene: ScenePaint): NativeWritePaint {
   const snapshot = decodeScenePaint(scene);
   if (!snapshot || snapshot.type === "IMAGE" || snapshot.type === "PATTERN") {
     throw new FlcmError("internal", "a native paint decoded to something other than a solid or gradient.");
   }
-  return cssPaintFromSnapshot(snapshot, "alias");
+  return cssPaintFromNativeAlias(snapshot);
 }
 
 const NATIVE_SCALE_MODES: ReadonlySet<string> = new Set(["FILL", "FIT", "TILE"]);

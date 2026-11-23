@@ -44,6 +44,7 @@ export type {
   GradientType,
 } from "./gradient-geometry.js";
 export {
+  cssPaintFromNativeAlias,
   cssPaintFromSnapshot,
   parseCssPaint,
   parseCssPaintLeaf,
@@ -57,5 +58,4 @@ export type {
   CssSolidPaintValue,
   PrintedCssPaint,
   ResolvedCssPaint,
-  SnapshotPaintSource,
 } from "./paint.js";
