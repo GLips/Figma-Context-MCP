@@ -9,6 +9,7 @@
 import type { ActivityFeed } from "./activity-feed.js";
 import type { AgentSession, AgentSessions } from "./agent-sessions.js";
 import { captureScreenshot, type CaptureOptions } from "./screenshot-capture.js";
+import { createThreadPacer } from "./thread-pacer.js";
 import { resolveWireSnapshot, serializeForWire, snapshotForWire, type IsFigmaNode, type WireSnapshot } from "./serialize.js";
 import { resolveScreenshotTarget, type ScreenshotTarget } from "./screenshot-target.js";
 import { createRunRegistry, type ConnectionCancelCause, type RunLabel, type RunRef } from "./run-registry.js";
@@ -211,7 +212,7 @@ export function createRunExecutor({
   ): Promise<void> {
     const admitted = await admitAtDequeue(to, documentId, (reason) => codeNotRun(to, reason));
     if (!admitted) {
-      sessions.release(agentSession);
+      void sessions.release(agentSession);
       return;
     }
     beginRun(to);
@@ -290,6 +291,7 @@ export function createRunExecutor({
           typeof built.committedVerbCount !== "function" ||
           typeof built.settleCanvasConditions !== "function" ||
           typeof built.projectForEgress !== "function" ||
+          typeof built.projectResultForEgress !== "function" ||
           typeof built.agentFigma !== "function"
         ) {
           throw new FlcmError(
@@ -336,10 +338,15 @@ export function createRunExecutor({
         console.error = originalConsole.error;
         settled = true;
       }
+      // The reply takes as long to build as the read it carries, so it pauses as the read did: one
+      // pacer from the result's copy to the session's measure. A cancel no longer stops anything here:
+      // the run's code is done, and its reply goes out.
+      const replyPace = createThreadPacer();
       if (returned && runtime) {
         try {
           // A live node anywhere in the result is refused here, with its path (serialize.ts).
-          result = await serializeForWire(runtime.projectForEgress(returned.raw, "result"), isFigmaNode, "result");
+          const copy = await runtime.projectResultForEgress(returned.raw, replyPace);
+          result = await serializeForWire(copy, isFigmaNode, "result", replyPace);
           // Session capture is optional; its narrower data contract must not reject a valid wire result.
           try { returned.session.last = returned.raw; } catch { returned.session.last = undefined; }
         } catch (err) {
@@ -367,7 +374,7 @@ export function createRunExecutor({
       }
       if (runtime) consoleLog.push(...runtime.warnings.summary());
       // After `last` is captured and the run settled, so the budgets see everything the run kept.
-      const sessionNotice = sessions.release(agentSession);
+      const sessionNotice = await sessions.release(agentSession, replyPace);
       if (sessionNotice) consoleLog.push(`[warn] ${sessionNotice}`);
 
       activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : errorMessage === null ? "done" : "failed");
@@ -427,7 +434,7 @@ export function createRunExecutor({
       enqueueWrite(to, {
         start: () => executeCode(to, documentId, session, code, preamble),
         withdraw: () => {
-          sessions.release(session);
+          void sessions.release(session);
           return () => codeNotRun(to, WITHDRAWN_WHILE_QUEUED);
         },
       });

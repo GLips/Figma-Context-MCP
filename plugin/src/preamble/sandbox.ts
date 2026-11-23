@@ -16,4 +16,4 @@ export { committedVerbCount } from "./verb-error.js";
 export { warnings } from "./warnings.js";
 export { settleCanvasConditions } from "./canvas-conditions.js";
 // The host's too: every result and console line leaves the run through it (egress.ts).
-export { projectForEgress } from "./egress.js";
+export { projectForEgress, projectResultForEgress } from "./egress.js";

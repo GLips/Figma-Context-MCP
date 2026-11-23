@@ -16,7 +16,7 @@ function undefinedFieldsWarningOf(raw: unknown): string | null {
 
 test("an untouched read leaves projected; an edit anywhere inside it makes it the agent's, whole", () => {
   const nested = { id: "1:2", shape: { d: "M0 0 L8 0" } };
-  registerRead(nested, () => ({ id: "1:2", elided: { d: 9 } }));
+  registerRead(nested, function* () { return { id: "1:2", elided: { d: 9 } }; });
   assert.deepEqual(projectForEgress({ nested }, "result"), { nested: { id: "1:2", elided: { d: 9 } } });
   nested.shape.d = "M0 0 L1 1";
   assert.deepEqual(projectForEgress({ nested }, "result"), { nested: { id: "1:2", shape: { d: "M0 0 L1 1" } } });
@@ -24,7 +24,7 @@ test("an untouched read leaves projected; an edit anywhere inside it makes it th
 
 test("undefined fields of the agent's own return are named by path; a read's own are not, unless the agent set them", () => {
   const read: Record<string, unknown> = { id: "1:2", name: "Card", fill: { scalingFactor: undefined } };
-  registerRead(read, () => read);
+  registerRead(read, function* () { return read; });
   const raw = { cardId: "1:2", slotId: undefined, slot: { name: undefined }, items: [{ ref: undefined }, undefined], read, fill: read.fill };
   assert.equal(
     undefinedFieldsWarningOf(raw),

@@ -71,3 +71,35 @@ export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<
     stats: () => ({ ...stats, longestStretchMs: Math.max(stats.longestStretchMs, pending ? 0 : Date.now() - resumedAt) }),
   };
 }
+
+/**
+ * Work written once for two callers: one that must finish it now, synchronously (a console line,
+ * captured as it is logged), and one that can wait (a reply). It yields each pause its pacer asks for,
+ * and a pacer is given only by the caller that waits.
+ */
+export type PausableWork<T> = Generator<Promise<void>, T, void>;
+
+/**
+ * Inside pausable work, before each item: `if (pace?.due()) yield* pausesDue(pace);`. The check
+ * first, so an item with no pause due makes no generator. Asks again after each pause.
+ */
+export function* pausesDue(pace: ThreadPacer | undefined): Generator<Promise<void>, void, void> {
+  for (let pause = pace?.due(); pause; pause = pace?.due()) yield pause;
+}
+
+/** Finish work now. Work given no pacer yields nothing, so nothing is skipped. */
+export function finishWorkNow<T>(work: PausableWork<T>): T {
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Finish work, waiting out each pause it yields. */
+export async function finishWorkPaced<T>(work: PausableWork<T>): Promise<T> {
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+    await step.value;
+  }
+}

@@ -27,7 +27,7 @@ import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
 import { uniquelyNamedModes } from "./variable-modes.js";
 import { emptySceneReadTimings, recordSceneReadPhases, timeSceneReadPhase } from "./read-phases.js";
-import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, readHasArtboard, type SimplifiedNode } from "@framelink/core";
+import { ARTBOARD_READ_NOTE, simplify, projectSteps, projectNamesSteps, projectReadNodeSteps, readHasArtboard, type SimplifiedNode } from "@framelink/core";
 
 /**
  * Token names for one read. Cached per id because a token repeats across a tree — every run of a
@@ -86,9 +86,13 @@ async function simplifyScene(
     const trees = [...full.nodes, ...Object.values(full.components).flatMap((entry) => entry.children ?? [])];
     for (const node of childrenFirst(trees)) {
       for (let pause = pace.due(); pause; pause = pace.due()) await pause;
-      registerRead(node, () => projectNames(projectReadNode(node, full)));
+      registerRead(node, function* (pace) {
+        return yield* projectNamesSteps(yield* projectReadNodeSteps(node, full, pace?.due), {}, pace?.due);
+      });
     }
-    registerRead(full.components, () => project(full).components);
+    registerRead(full.components, function* (pace) {
+      return (yield* projectSteps(full, pace?.due)).components;
+    });
   });
   recordSceneReadPhases(nodes.length, timings, pace.stats());
   return full;
@@ -217,9 +221,10 @@ export async function get(target: Target, options?: GetOptions): Promise<GetResu
   const result: GetResult = { node: asReadNode(nodes[0]) };
   if (Object.keys(components).length > 0) result.components = components;
   if (note) result.note = note;
-  registerRead(result, () => {
-    const projected = project(full);
-    const output: GetResult = { node: asReadNode(projectNames(projected.nodes[0] ?? projectReadNode(nodes[0], full))) };
+  registerRead(result, function* (pace) {
+    const projected = yield* projectSteps(full, pace?.due);
+    const root = projected.nodes[0] ?? (yield* projectReadNodeSteps(nodes[0], full, pace?.due));
+    const output: GetResult = { node: asReadNode(yield* projectNamesSteps(root, {}, pace?.due)) };
     if (Object.keys(projected.components).length) output.components = projected.components;
     if (note) output.note = note;
     return output;
@@ -295,7 +300,9 @@ function projectSlim(node: SceneNode, simplified: SimplifiedNode, categories: Re
   if (simplified.top !== undefined) slim.top = simplified.top;
   const childCount = "children" in node ? readableChildren(node)?.length : 0;
   if (childCount) slim.childCount = childCount;
-  registerRead(slim, () => slim);
+  registerRead(slim, function* () {
+    return slim;
+  });
   return slim;
 }
 

@@ -13,6 +13,9 @@ import { edit } from "./edit.js";
 import { installIdleFlcmHost } from "./test-support/paste-back.js";
 import type { RunCancelCause } from "./host.js";
 import { warnings } from "./warnings.js";
+import { projectForEgress, projectResultForEgress } from "./egress.js";
+import { serializeForWire } from "../serialize.js";
+import { createThreadPacer } from "../thread-pacer.js";
 
 // Enough nodes that the mock's read runs well past one stretch of work.
 function buildLargeFrame(figma: any): string {
@@ -111,4 +114,34 @@ test("a write of the run's own that lands mid-read, with no event for it yet, st
   const said = warnings.events.slice(before).map((record) => record.message);
   assert.equal(said.length, 1);
   assert.match(said[0], /flcm\.get: a write of this run's landed while this read ran/);
+});
+
+test("a long read's reply pauses as it is built, and carries what an unpaused one does", async () => {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  const read = await get(buildLargeFrame(figma));
+  const isFigmaNode = async () => false;
+  const unpaced = await serializeForWire(projectForEgress(read, "result"), isFigmaNode, "result");
+  // A pause every thousandth ask, so even the mock's quick copy pauses; asked again before it ends,
+  // the same pause, as the real pacer answers.
+  const pace = createThreadPacer();
+  let asked = 0;
+  let pending: Promise<void> | undefined;
+  const due = (): Promise<void> | undefined => {
+    if (!pending && ++asked % 1000 === 0) pending = pace.pauseNow()?.then(() => (pending = undefined));
+    return pending;
+  };
+  const everyItem = { ...pace, due };
+  let ranMidReply = 0;
+  let building = true;
+  const tick = (): void => {
+    if (!building) return;
+    ranMidReply++;
+    setTimeout(tick, 0);
+  };
+  setTimeout(tick, 0);
+  const paced = await serializeForWire(await projectResultForEgress(read, everyItem), isFigmaNode, "result", everyItem);
+  building = false;
+  assert.deepEqual(paced, unpaced);
+  assert.ok(ranMidReply > 1, `a timer ran ${ranMidReply} time(s) while the reply was built`);
 });

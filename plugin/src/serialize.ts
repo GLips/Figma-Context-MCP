@@ -17,6 +17,7 @@
 import { isPlainData } from "./preamble/plain-data.js";
 import type { EgressChannel } from "./preamble/egress.js";
 import { FlcmError } from "./preamble/flcm-error.js";
+import { finishWorkNow, finishWorkPaced, pausesDue, type PausableWork, type ThreadPacer } from "./thread-pacer.js";
 
 /**
  * Whether `value` is a node Figma made: asked once of each object that could be one, and whose answer
@@ -78,7 +79,7 @@ declare const wireSnapshotBrand: unique symbol;
 /** A value serialized when it was taken, its possible nodes still awaiting Figma's answer. */
 export type WireSnapshot = { readonly [wireSnapshotBrand]: true };
 
-function snapshotTree(value: unknown, figma: FigmaAsked, ancestors: Set<object>): unknown {
+function* snapshotTree(value: unknown, figma: FigmaAsked, ancestors: Set<object>, pace: ThreadPacer | undefined): PausableWork<unknown> {
   if (value === null || value === undefined) return value;
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
   if (typeof value === "bigint") return value.toString();
@@ -88,15 +89,22 @@ function snapshotTree(value: unknown, figma: FigmaAsked, ancestors: Set<object>)
   // Not descended now: a live node's internals are huge and circular.
   if (isNodeCandidate(value)) return pendingCandidate(value, figma);
 
-  return snapshotContents(value, figma, ancestors);
+  return yield* snapshotContents(value, figma, ancestors, pace);
 }
 
-function snapshotContents(value: object, figma: FigmaAsked, ancestors: Set<object>): unknown {
+function* snapshotContents(value: object, figma: FigmaAsked, ancestors: Set<object>, pace: ThreadPacer | undefined): PausableWork<unknown> {
   if (ancestors.has(value)) throw new FlcmError("authoring", CYCLIC_VALUE_REFUSAL);
+  if (pace?.due()) yield* pausesDue(pace);
   ancestors.add(value);
   try {
-    if (Array.isArray(value)) return value.map(item => snapshotTree(item, figma, ancestors));
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshotTree(item, figma, ancestors)]));
+    if (Array.isArray(value)) {
+      const items: unknown[] = [];
+      for (const item of value) items.push(yield* snapshotTree(item, figma, ancestors, pace));
+      return items;
+    }
+    const entries: [string, unknown][] = [];
+    for (const [key, item] of Object.entries(value)) entries.push([key, yield* snapshotTree(item, figma, ancestors, pace)]);
+    return Object.fromEntries(entries);
   } finally { ancestors.delete(value); }
 }
 
@@ -105,7 +113,7 @@ function snapshotContents(value: object, figma: FigmaAsked, ancestors: Set<objec
  * reports what was logged. Shared references stay whole; a cycle is refused here.
  */
 export function snapshotForWire(value: unknown, isFigmaNode: IsFigmaNode): WireSnapshot {
-  return snapshotTree(value, { isFigmaNode, asked: new Map() }, new Set()) as WireSnapshot;
+  return finishWorkNow(snapshotTree(value, { isFigmaNode, asked: new Map() }, new Set(), undefined)) as WireSnapshot;
 }
 
 // A returned node is refused rather than collapsed as on the console: the result is the agent's data,
@@ -129,7 +137,8 @@ const childPath = (path: string, key: string | number): string =>
 
 // `disowned` holds the candidates Figma disowned on the way down, which is how a cycle through one is caught.
 // Resolved in path order, so a refusal names the first node; the snapshot's questions are already in flight.
-async function resolveTree(tree: unknown, channel: EgressChannel, path: string, disowned: ReadonlySet<object>): Promise<unknown> {
+async function resolveTree(tree: unknown, channel: EgressChannel, path: string, disowned: ReadonlySet<object>, pace: ThreadPacer | undefined): Promise<unknown> {
+  for (let pause = pace?.due(); pause; pause = pace?.due()) await pause;
   if (tree instanceof PendingNodeCandidate) {
     const { candidate, identity, figma } = tree;
     if (disowned.has(candidate)) throw new FlcmError("authoring", CYCLIC_VALUE_REFUSAL);
@@ -138,17 +147,17 @@ async function resolveTree(tree: unknown, channel: EgressChannel, path: string, 
       return identity;
     }
     // Figma disowns it, so it is data like any other object: its own enumerable entries.
-    const contents = snapshotContents(candidate, figma, new Set());
-    return resolveTree(contents, channel, path, new Set(disowned).add(candidate));
+    const contents = finishWorkNow(snapshotContents(candidate, figma, new Set(), undefined));
+    return resolveTree(contents, channel, path, new Set(disowned).add(candidate), pace);
   }
   if (Array.isArray(tree)) {
     const items: unknown[] = [];
-    for (const [i, item] of tree.entries()) items.push(await resolveTree(item, channel, childPath(path, i), disowned));
+    for (const [i, item] of tree.entries()) items.push(await resolveTree(item, channel, childPath(path, i), disowned, pace));
     return items;
   }
   if (tree === null || typeof tree !== "object") return tree;
   const entries: [string, unknown][] = [];
-  for (const [key, item] of Object.entries(tree)) entries.push([key, await resolveTree(item, channel, childPath(path, key), disowned)]);
+  for (const [key, item] of Object.entries(tree)) entries.push([key, await resolveTree(item, channel, childPath(path, key), disowned, pace)]);
   return Object.fromEntries(entries);
 }
 
@@ -157,11 +166,18 @@ async function resolveTree(tree: unknown, channel: EgressChannel, path: string, 
  * { id, name, type } on the console, or { id, removed: true } if it was removed when snapshotted.
  * Rejects on a cycle through an object Figma disowned, the one cycle a snapshot can't see.
  */
-export function resolveWireSnapshot(snapshot: WireSnapshot, channel: EgressChannel): Promise<unknown> {
-  return resolveTree(snapshot, channel, "", new Set());
+export function resolveWireSnapshot(snapshot: WireSnapshot, channel: EgressChannel, pace?: ThreadPacer): Promise<unknown> {
+  return resolveTree(snapshot, channel, "", new Set(), pace);
 }
 
-/** The wire form of `value` on `channel`, snapshotted and resolved in one step. */
-export function serializeForWire(value: unknown, isFigmaNode: IsFigmaNode, channel: EgressChannel): Promise<unknown> {
-  return resolveWireSnapshot(snapshotForWire(value, isFigmaNode), channel);
+/**
+ * The wire form of `value` on `channel`, snapshotted and resolved in one step. Given `pace`, it pauses
+ * as it goes, so a whole-page result doesn't hold Figma's thread. Only for a value nothing else holds,
+ * such as the result's egress copy: one the agent's code could still reach may change at a pause.
+ */
+export async function serializeForWire(value: unknown, isFigmaNode: IsFigmaNode, channel: EgressChannel, pace?: ThreadPacer): Promise<unknown> {
+  const snapshot = pace
+    ? await finishWorkPaced(snapshotTree(value, { isFigmaNode, asked: new Map() }, new Set(), pace))
+    : snapshotForWire(value, isFigmaNode);
+  return resolveWireSnapshot(snapshot as WireSnapshot, channel, pace);
 }
