@@ -117,13 +117,55 @@ check("narrowed below two minWidths: one per line at full width", (await sizes(b
 return { checks };
 `;
 
+// NARROWING: the docs passage's two moves, each in a run of its own because the overflow warning
+// reaches only the run's summary. A row of fixed cards narrowed past them squeezes the fill sibling
+// to 1px and overflows; three cards across become a 2-up grid with the passage's own editMany.
+const narrowingCode = ({ nodeName }: LiveProbe) => `
+const card = { type: "RECTANGLE", width: 250, height: 40, fill: "#A1A1AA" };
+const squeezed = await flcm.render({ type: "FRAME", name: ${JSON.stringify(nodeName("squeezed"))}, left: -6000, top: -600, width: 600, height: 60,
+  layout: { mode: "row", gap: 10 }, children: [card, { type: "RECTANGLE", width: "fill", height: 40 }, card] });
+await flcm.edit(squeezed, { width: 300 });
+const cards = { type: "FRAME", name: ${JSON.stringify(nodeName("cards"))}, left: -5000, top: -600, width: 600,
+  layout: { mode: "row", gap: 12 }, children: [card, card, card].map(c => ({ ...c, width: 192 })) };
+const row = await flcm.render(cards);
+// sample: N across → a wrapping grid
+await flcm.editMany([
+  { id: row.id, width: 340, layout: { wrap: true, gap: 12 } },
+  ...row.children.map((card) => ({ id: card.id, width: "fill", minWidth: 148 })),
+]);
+const sizes = await Promise.all(row.children.map(async (c) => { const m = await flcm.measure(c); return [Math.round(m.width), Math.round(m.y)]; }));
+return { fill: Math.round((await flcm.measure(squeezed.children[1])).width), sizes };
+`;
+
 void defineLiveProbe({
   name: "narrow-frame",
   banner:
     "Framelink probe: responsive layouts in narrower frames (fig-170). Open the plugin in a scratch file and allow this project when it asks.",
   async run(probe) {
     const { checks } = await probe.evaluate<{ checks: ProbeCheck[] }>(probeCode(probe));
-    reportProbeChecks(probe, checks, 20);
+    const narrowing = await probe.execute(narrowingCode(probe));
+    if (narrowing.errors) probe.fail(`the narrowing run errored:\n${narrowing.errors}`);
+    const { fill, sizes } = narrowing.result as { fill: number; sizes: number[][] };
+    const outcome = (name: string, actual: unknown, expected: unknown): ProbeCheck => ({
+      name,
+      actual,
+      expected,
+      pass: JSON.stringify(actual) === JSON.stringify(expected),
+    });
+    checks.push(
+      outcome("narrowed past its fixed children, the fill sibling shrinks to 1px", fill, 1),
+      outcome(
+        "the run summary reports the overflow",
+        narrowing.console.some((line) => line.includes("overflows")),
+        true,
+      ),
+      outcome("three across become a 2-up grid", sizes, [
+        [164, 0],
+        [164, 0],
+        [340, 52],
+      ]),
+    );
+    reportProbeChecks(probe, checks, 23);
     return "every narrower-frame check held in live Figma.";
   },
 });
