@@ -18,8 +18,30 @@
     "layoutSizingVertical": "FIXED",
     "clipsContent": true,
     "layoutMode": "GRID",
-    "gridColumnsSizing": "80px 80px 80px",
-    "gridRowsSizing": "60px 60px",
+    "gridColumnTracks": [
+      {
+        "kind": "fixed",
+        "px": 80
+      },
+      {
+        "kind": "fixed",
+        "px": 80
+      },
+      {
+        "kind": "fixed",
+        "px": 80
+      }
+    ],
+    "gridRowTracks": [
+      {
+        "kind": "fixed",
+        "px": 60
+      },
+      {
+        "kind": "fixed",
+        "px": 60
+      }
+    ],
     "gridRowGap": 10,
     "gridColumnGap": 10,
     "children": [

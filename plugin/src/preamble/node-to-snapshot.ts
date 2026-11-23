@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { serializeGridTracks } from "./grid-tracks.js";
+import { snapshotGridTracks } from "./grid-tracks.js";
 // node-to-snapshot — the plugin adapter to `NodeSnapshot` (Invariant 2), the counterpart of the REST
 // adapter (src/adapters/rest/decode/node-to-snapshot.ts). It decodes plugin-native forms DIRECTLY onto the
 // plan-neutral snapshot the shared `simplify` core consumes — it never fabricates REST wire structures
@@ -548,8 +548,8 @@ async function sceneSubtreeToSnapshot(
     layoutWrap: node.layoutWrap,
     itemSpacing: node.itemSpacing,
     counterAxisSpacing: node.counterAxisSpacing ?? undefined,
-    gridColumnsSizing: node.layoutMode === "GRID" ? (node.gridColumnSizes && serializeGridTracks(node.gridColumnSizes)) : undefined,
-    gridRowsSizing: node.layoutMode === "GRID" ? (node.gridRowSizes && serializeGridTracks(node.gridRowSizes)) : undefined,
+    gridColumnTracks: node.layoutMode === "GRID" ? (node.gridColumnSizes && snapshotGridTracks(node.gridColumnSizes)) : undefined,
+    gridRowTracks: node.layoutMode === "GRID" ? (node.gridRowSizes && snapshotGridTracks(node.gridRowSizes)) : undefined,
     gridRowGap: node.gridRowGap,
     gridColumnGap: node.gridColumnGap,
 

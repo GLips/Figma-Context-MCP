@@ -185,8 +185,26 @@
     "layoutSizingHorizontal": "FIXED",
     "layoutSizingVertical": "FIXED",
     "layoutMode": "GRID",
-    "gridColumnsSizing": "80px 1fr",
-    "gridRowsSizing": "1fr 1fr",
+    "gridColumnTracks": [
+      {
+        "kind": "fixed",
+        "px": 80
+      },
+      {
+        "kind": "flex",
+        "fr": 1
+      }
+    ],
+    "gridRowTracks": [
+      {
+        "kind": "flex",
+        "fr": 1
+      },
+      {
+        "kind": "flex",
+        "fr": 1
+      }
+    ],
     "gridRowGap": 8,
     "gridColumnGap": 16,
     "children": []

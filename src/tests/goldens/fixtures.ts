@@ -1892,8 +1892,10 @@ const lengthWords = fileResponse("Length Words", [
     layoutSizingHorizontal: "FIXED",
     layoutSizingVertical: "FIXED",
     layoutMode: "GRID",
-    gridColumnsSizing: "80px 1fr",
-    gridRowsSizing: "1fr 1fr",
+    // REST folds equal flexible tracks into repeat()/minmax(); the read prints one per track,
+    // as the plugin's parity scene does.
+    gridColumnsSizing: "80px minmax(0px, 1fr)",
+    gridRowsSizing: "repeat(2, minmax(0px, 1fr))",
     gridRowGap: 8,
     gridColumnGap: 16,
     children: [],

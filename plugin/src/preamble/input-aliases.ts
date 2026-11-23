@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { FlcmError } from "./flcm-error.js";
-import { parseGridPlacement, parseGridTracks, serializeGridTracks, type GridTrack } from "./grid-tracks.js";
+import { parseGridPlacement, parseGridTracks, printNativeGridTemplate, type GridTrack } from "./grid-tracks.js";
 
 type Bag = Record<string, unknown>;
 // Where an alias is folded: the canonical word's path, and the alias keys that fed it.
@@ -60,10 +60,10 @@ function nativeTracks(raw: unknown, site: AliasSite): GridTrack[] {
 }
 function templateAlias([sizing, tracks]: readonly unknown[], canonical: unknown, site: AliasSite): string {
   const text = (value: unknown) => {
-    return serializeGridTracks(parseGridTracks(value, site.path));
+    return printNativeGridTemplate(parseGridTracks(value, site.path));
   };
   let template = canonical === undefined ? undefined : text(canonical);
-  for (const value of [sizing === undefined ? undefined : text(sizing), tracks === undefined ? undefined : serializeGridTracks(nativeTracks(tracks, site))]) {
+  for (const value of [sizing === undefined ? undefined : text(sizing), tracks === undefined ? undefined : printNativeGridTemplate(nativeTracks(tracks, site))]) {
     if (value !== undefined) template = mergeValue(value, template, site) as string;
   }
   return template!;

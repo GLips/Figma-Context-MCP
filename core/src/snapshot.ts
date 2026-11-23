@@ -131,6 +131,12 @@ export interface SnapshotPatternPaint {
   visible?: boolean;
 }
 
+/** One grid track: hugs its content, a fixed px size, or a flexible fraction of the free space. */
+export type SnapshotGridTrack =
+  | { readonly kind: "hug" }
+  | { readonly kind: "fixed"; readonly px: number }
+  | { readonly kind: "flex"; readonly fr: number };
+
 export type SnapshotPaint =
   | SnapshotSolidPaint
   | SnapshotGradientPaint
@@ -545,8 +551,9 @@ export interface NodeSnapshot {
   layoutWrap?: "NO_WRAP" | "WRAP";
   itemSpacing?: number;
   counterAxisSpacing?: number;
-  gridColumnsSizing?: string;
-  gridRowsSizing?: string;
+  /** A grid's tracks, one per track: each producer expands its own spelling (REST's repeat()). */
+  gridColumnTracks?: SnapshotGridTrack[];
+  gridRowTracks?: SnapshotGridTrack[];
   gridRowGap?: number;
   gridColumnGap?: number;
 

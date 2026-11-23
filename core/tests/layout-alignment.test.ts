@@ -368,11 +368,13 @@ describe("layout alignment", () => {
 });
 
 describe("grid layout", () => {
+  const fr = (count: number) => Array.from({ length: count }, () => ({ kind: "flex", fr: 1 }));
+
   function makeGridParent(overrides: Record<string, unknown> = {}) {
     return makeFrame({
       layoutMode: "GRID",
-      gridColumnsSizing: "repeat(3,minmax(0,1fr))",
-      gridRowsSizing: "auto",
+      gridColumnTracks: fr(3),
+      gridRowTracks: [{ kind: "hug" }],
       children: [],
       ...overrides,
     });
@@ -398,32 +400,20 @@ describe("grid layout", () => {
       const node = makeFrame({
         layoutMode: "GRID",
         absoluteBoundingBox: { x: 0, y: 0, width: 300, height: 200 },
-        gridColumnsSizing: "repeat(3,minmax(0,1fr))",
-        gridRowsSizing: "auto",
+        gridColumnTracks: fr(3),
+        gridRowTracks: [{ kind: "hug" }],
         gridRowGap: 10,
         gridColumnGap: 10,
       });
       const result = layoutOf(node);
       expect(result.mode).toBe("grid");
-      expect(result.gridTemplateColumns).toBe("repeat(3,minmax(0,1fr))");
-      expect(result.gridTemplateRows).toBe("auto");
+      expect(result.gridTemplateColumns).toBe("1fr 1fr 1fr");
+      expect(result.gridTemplateRows).toBe("fit-content(100%)");
       expect(result.gap).toBe("10px");
       // Flex-specific props should NOT be present
       expect(result.justifyContent).toBeUndefined();
       expect(result.alignItems).toBeUndefined();
       expect(result.wrap).toBeUndefined();
-    });
-
-    test("trims whitespace from grid template strings", () => {
-      const node = makeFrame({
-        layoutMode: "GRID",
-        absoluteBoundingBox: { x: 0, y: 0, width: 300, height: 200 },
-        gridColumnsSizing: "  100px 200px  ",
-        gridRowsSizing: "  auto  ",
-      });
-      const result = layoutOf(node);
-      expect(result.gridTemplateColumns).toBe("100px 200px");
-      expect(result.gridTemplateRows).toBe("auto");
     });
 
     test("unequal row/column gaps produce CSS shorthand", () => {
@@ -709,7 +699,7 @@ describe("grid layout", () => {
       const gridContainer = makeFrame({
         layoutMode: "GRID",
         layoutAlign: "CENTER",
-        gridColumnsSizing: "1fr 1fr",
+        gridColumnTracks: fr(2),
         absoluteBoundingBox: { x: 0, y: 0, width: 200, height: 100 },
         layoutSizingHorizontal: "FIXED",
         layoutSizingVertical: "FIXED",
@@ -742,7 +732,7 @@ describe("grid layout", () => {
       });
       const gridParent = makeFrame({
         layoutMode: "GRID",
-        gridColumnsSizing: "1fr 1fr 1fr",
+        gridColumnTracks: fr(3),
         children: [flexChild],
       });
       const result = layoutOf(flexChild, gridParent);

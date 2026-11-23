@@ -34,12 +34,13 @@ export type {
 export { parseCssFontWeight, readCssFontWeightName } from "./font-weight.js";
 export type { CssFontWeight } from "./font-weight.js";
 export {
+  cssGridTrackFromSnapshot,
   parseCssGridPlacement,
   parseCssGridTemplate,
   printCssGridPlacement,
   printCssGridTemplate,
 } from "./grid.js";
-export type { CssGridPlacement, CssGridTrack, CssGridTrackFields } from "./grid.js";
+export type { CssGridPlacement, CssGridTrack } from "./grid.js";
 export { resolveNodeCssBox, UNIT_CSS_BOX } from "./box.js";
 export type { CssBox } from "./box.js";
 export { dispatchByKind } from "./handler-table.js";

@@ -3,11 +3,13 @@ import type {
   NodeSnapshot,
   SnapshotComponentPropertyDefinition,
   SnapshotComponentPropertyValue,
+  SnapshotGridTrack,
   SnapshotNodeVariableField,
   SnapshotNodeVariables,
   SnapshotStyleSlot,
 } from "@framelink/core/snapshot";
-import { isCoordinateTransparentType } from "@framelink/core";
+import { isCoordinateTransparentType, parseCssGridTemplate } from "@framelink/core";
+import { Logger } from "~/utils/logger.js";
 import { ROOT_SPACE, solveOwnBox, type RestParentSpace } from "./own-box.js";
 import { rotateIntoParentFrame } from "@framelink/core";
 import { decodePaints, decodeEffects, restVariableRef, type RestVariableAlias } from "./paint.js";
@@ -39,8 +41,28 @@ type RawStructuralFields = Partial<
     | "componentProperties"
     | "componentPropertyDefinitions"
     | "overrides"
+    | "gridColumnTracks"
+    | "gridRowTracks"
   >
->;
+> & {
+  /** REST spells a grid's tracks as CSS, folding equal ones into repeat()/minmax(). */
+  gridColumnsSizing?: string;
+  gridRowsSizing?: string;
+};
+
+/**
+ * REST's track template, expanded to one track each. A template outside the subset Figma's grid
+ * holds is logged and dropped, as an unknown paint type is: REST input never fails a read.
+ */
+function decodeGridTracks(sizing: string | undefined): SnapshotGridTrack[] | undefined {
+  if (sizing === undefined) return undefined;
+  try {
+    return parseCssGridTemplate(sizing);
+  } catch (error) {
+    Logger.log(`Dropping a grid template the codec can't read: ${String(error)}`);
+    return undefined;
+  }
+}
 
 /**
  * The wire shape of component properties, as REST actually sends it — wider than
@@ -183,8 +205,8 @@ function restSubtreeToSnapshot(
     layoutWrap: raw.layoutWrap,
     itemSpacing: raw.itemSpacing,
     counterAxisSpacing: raw.counterAxisSpacing,
-    gridColumnsSizing: raw.gridColumnsSizing,
-    gridRowsSizing: raw.gridRowsSizing,
+    gridColumnTracks: decodeGridTracks(raw.gridColumnsSizing),
+    gridRowTracks: decodeGridTracks(raw.gridRowsSizing),
     gridRowGap: raw.gridRowGap,
     gridColumnGap: raw.gridColumnGap,
 

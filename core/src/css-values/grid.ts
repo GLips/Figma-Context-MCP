@@ -1,3 +1,4 @@
+import type { SnapshotGridTrack } from "../snapshot.js";
 import { brandCssValue, type CssBranded } from "./brand.js";
 import { CssValueError } from "./errors.js";
 import { dispatchByKind, type KindHandlerTable } from "./handler-table.js";
@@ -10,20 +11,19 @@ import { formatCssNumber } from "./number.js";
  * flexible fraction, or one that hugs its content.
  */
 
-type CssGridTrackValue =
-  | { readonly kind: "hug" }
-  | { readonly kind: "fixed"; readonly px: number }
-  | { readonly kind: "flex"; readonly fr: number };
-export type CssGridTrack = CssBranded<"CssGridTrack", CssGridTrackValue>;
-/** A track as a printer takes it: a producer's track needs no parse to be printed. */
-export type CssGridTrackFields = CssGridTrackValue;
+export type CssGridTrack = CssBranded<"CssGridTrack", SnapshotGridTrack>;
 
 const GRID_TRACK_FORMS = "Npx, Nfr, auto, fit-content(100%), repeat(N, tracks), or minmax(0, Nfr)";
 // Each repeat() expands in place, so a template stays small enough to write natively.
 const MAX_GRID_REPEAT = 10000;
 
-function makeCssGridTrack(track: CssGridTrackValue): CssGridTrack {
+function makeCssGridTrack(track: SnapshotGridTrack): CssGridTrack {
   return brandCssValue("CssGridTrack", track);
+}
+
+/** A producer's track, as the template printer takes it. */
+export function cssGridTrackFromSnapshot(track: SnapshotGridTrack): CssGridTrack {
+  return makeCssGridTrack(track);
 }
 
 function refuseTrack(text: string, value: CssComponentValue): CssValueError {
@@ -126,7 +126,7 @@ export function parseCssGridTemplate(text: unknown): CssGridTrack[] {
   return readTracks(text, values);
 }
 
-const GRID_TRACK_PRINTERS: KindHandlerTable<CssGridTrackFields, [], string> = {
+const GRID_TRACK_PRINTERS: KindHandlerTable<CssGridTrack, [], string> = {
   hug: () => "fit-content(100%)",
   fixed: ({ px }) => `${formatCssNumber(px)}px`,
   // 4 places: a fraction is a ratio between tracks, where 2 places would skew a third.
@@ -134,7 +134,7 @@ const GRID_TRACK_PRINTERS: KindHandlerTable<CssGridTrackFields, [], string> = {
 };
 
 /** Tracks as a template, one per track: a read never folds them into repeat(). */
-export function printCssGridTemplate(tracks: readonly CssGridTrackFields[]): string {
+export function printCssGridTemplate(tracks: readonly CssGridTrack[]): string {
   return tracks.map((track) => dispatchByKind(GRID_TRACK_PRINTERS, track)).join(" ");
 }
 

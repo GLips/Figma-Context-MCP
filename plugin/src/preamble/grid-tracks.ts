@@ -3,9 +3,10 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import {
-  dispatchByKind, parseCssGridPlacement, parseCssGridTemplate, printCssGridTemplate,
-  type CssGridTrack, type CssGridTrackFields, type KindHandlerTable,
+  cssGridTrackFromSnapshot, dispatchByKind, parseCssGridPlacement, parseCssGridTemplate, printCssGridTemplate,
+  type CssGridTrack, type KindHandlerTable,
 } from "@framelink/core";
+import type { SnapshotGridTrack } from "@framelink/core/snapshot";
 import { locatedParse } from "./flcm-error.js";
 
 // Figma's native tracks and the read template are two representations of the same tracks; core's
@@ -24,15 +25,17 @@ export function parseGridTracks(raw: unknown, path: string): GridTrack[] {
   return locatedParse(() => parseCssGridTemplate(raw), path).map((track) => dispatchByKind(NATIVE_GRID_TRACKS, track));
 }
 
-// A FLEX track Figma reports without a value is one fraction.
-function cssGridTrackFields(track: NativeGridTrackInput): CssGridTrackFields {
-  if (track.type === "HUG") return { kind: "hug" };
-  return track.type === "FIXED" ? { kind: "fixed", px: track.value ?? 0 } : { kind: "flex", fr: track.value ?? 1 };
+/** Figma's tracks as the snapshot's; a FLEX track Figma reports without a value is one fraction. */
+export function snapshotGridTracks(tracks: readonly NativeGridTrackInput[]): SnapshotGridTrack[] {
+  return tracks.map((track) => {
+    if (track.type === "HUG") return { kind: "hug" };
+    return track.type === "FIXED" ? { kind: "fixed", px: track.value ?? 0 } : { kind: "flex", fr: track.value ?? 1 };
+  });
 }
 
-/** Figma's tracks as the read's template. */
-export function serializeGridTracks(tracks: readonly NativeGridTrackInput[]): string {
-  return printCssGridTemplate(tracks.map(cssGridTrackFields));
+/** Figma's tracks in the template's one spelling, so an alias compares with a canonical word. */
+export function printNativeGridTemplate(tracks: readonly NativeGridTrackInput[]): string {
+  return printCssGridTemplate(snapshotGridTracks(tracks).map(cssGridTrackFromSnapshot));
 }
 
 /** The author boundary's one placement parser, for canonical words and composed input aliases. */

@@ -1,4 +1,4 @@
-import type { NodeSnapshot } from "../snapshot.js";
+import type { NodeSnapshot, SnapshotGridTrack } from "../snapshot.js";
 import {
   isFrameFamily,
   isInAutoLayoutFlow,
@@ -18,7 +18,12 @@ import { buildFlexGap, convertAlignItems, convertJustifyContent } from "./layout
 import { buildGridChildPositioning, gridFacts, type GridFacts } from "./layout/grid.js";
 import { bindNumber, bindParts } from "./bound-values.js";
 import { variableReference } from "../tokens.js";
-import { printCssBoxShorthand, resolveNodeCssBox } from "../css-values/index.js";
+import {
+  cssGridTrackFromSnapshot,
+  printCssBoxShorthand,
+  printCssGridTemplate,
+  resolveNodeCssBox,
+} from "../css-values/index.js";
 import type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";
 
 export type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";
@@ -87,11 +92,11 @@ function buildSimplifiedFrameValues(n: NodeSnapshot): SimplifiedLayout {
   }
 
   if (mode === "grid") {
-    const cols = n.gridColumnsSizing?.trim();
-    if (cols) frameValues.gridTemplateColumns = cols;
+    const cols = n.gridColumnTracks;
+    if (cols?.length) frameValues.gridTemplateColumns = printGridTemplate(cols);
 
-    const rows = n.gridRowsSizing?.trim();
-    if (rows) frameValues.gridTemplateRows = rows;
+    const rows = n.gridRowTracks;
+    if (rows?.length) frameValues.gridTemplateRows = printGridTemplate(rows);
 
     setIfDefined(frameValues, "gap", gapShorthand(n.gridRowGap, n.gridColumnGap));
     return frameValues;
@@ -274,4 +279,8 @@ function resolveAxisDimension(
 ): SimplifiedDimension | undefined {
   if (sizing === "hug" || sizing === "fill") return sizing;
   return emitFixedNumber ? pixelRound(boxSize) : undefined;
+}
+
+function printGridTemplate(tracks: readonly SnapshotGridTrack[]): string {
+  return printCssGridTemplate(tracks.map(cssGridTrackFromSnapshot));
 }
