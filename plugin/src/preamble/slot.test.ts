@@ -162,6 +162,23 @@ test("a read states filled slots by name, and writing it back unchanged round-tr
   assert.deepEqual((await flcm.get(instance)).node, read);
 });
 
+test("a nested instance's slot reads and fills at its path, and its component's own fill is no difference", async () => {
+  const { component, path, slotOf } = await fixture();
+  const outer = await flcm.component({
+    type: "FRAME", width: 300, height: 300,
+    children: [{ type: "INSTANCE", componentId: component.id, slots: { Body: [{ type: "TEXT", text: "Nested" }] } }],
+  });
+  const plain = await flcm.render({ type: "INSTANCE", componentId: outer.id, left: 400 });
+  assert.equal((await flcm.get(plain)).node.overrides, undefined);
+
+  const nestedSlot = outer.children![0].id + ";" + path;
+  const filled = await flcm.render({ type: "INSTANCE", componentId: outer.id, left: 800, overrides: { [nestedSlot]: { children: [{ type: "TEXT", text: "Mine" }] } } });
+  assert.deepEqual((await slotOf(filled)).children.map((n: any) => n.characters), ["Placeholder", "Nested", "Mine"]);
+  const { node: read } = await flcm.get(filled);
+  assert.equal(read.slots, undefined);
+  assert.deepEqual(read.overrides?.[nestedSlot].children?.map((n) => n.text), ["Placeholder", "Nested", "Mine"]);
+});
+
 test("an unknown slot name is refused listing the component's slots", async () => {
   const { figma, set } = await variantFixture();
   const before = [...figma.undoLog];

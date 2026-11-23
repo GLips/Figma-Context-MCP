@@ -201,7 +201,7 @@ Nodes are data with type FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, VECTOR or INSTAN
 
 ### Children and composition
 
-Use `children: [{ type: "TEXT", text: "Hi" }]` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances expose editable content through slot paths in overrides. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. `children: []` on a live node is a no-op.
+Use `children: [{ type: "TEXT", text: "Hi" }]` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances take content through `slots`, by slot name. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. `children: []` on a live node is a no-op.
 
 ### render(), keys & handles
 

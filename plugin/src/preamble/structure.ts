@@ -488,7 +488,7 @@ function compileCloneProps(node: any, props: EditDelta) {
   const plan = compileEditPlan(node, props, "flcm.clone");
   if (plan.instanceWords || plan.componentWords) {
     throw new FlcmError("authoring",
-      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
+      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides, slot content and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
       { node: layerOf(node) },
     );
   }

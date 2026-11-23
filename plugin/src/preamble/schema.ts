@@ -621,7 +621,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
 });
 const EditSchema = z.object(EDIT_FIELDS);
 export type EditDelta = z.infer<typeof EditSchema>;
-type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
+type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "slots" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
 
 // One entry of an flcm.editMany batch — the plain-data node shape the whole surface uses: `id` is
 // live identity (exactly as in a render spec), and every other key is an flcm.edit delta word. A key

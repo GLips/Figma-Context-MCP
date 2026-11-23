@@ -131,10 +131,10 @@ export function compileTree(input: unknown, subject: string): WriteNode {
 
 /**
  * The refusal of `children` on a node that can't hold them, created or live. Wrapping in a FRAME is
- * the one fix both cases share; an instance's content goes in its slot overrides instead.
+ * the one fix both cases share; an instance's content goes in its `slots` instead.
  */
 export function childrenRefusal(type: string, site: FlcmErrorSite): FlcmError {
-  return new FlcmError("authoring", aNodeOfType(type) + " can't have children. Wrap them in a FRAME, or put an instance's content in its slot overrides.", site);
+  return new FlcmError("authoring", aNodeOfType(type) + " can't have children. Wrap them in a FRAME, or put an instance's content in its `slots`, by slot name.", site);
 }
 
 /** The nodes placed directly into `tree`: its children, then the slot content its words state. */

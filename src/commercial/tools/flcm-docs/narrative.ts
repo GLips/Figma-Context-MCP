@@ -96,7 +96,7 @@ A warning is \`{ id, message, prop?, authored?, realized? }\`: a divergence name
 
 Warnings on nodes you neither returned nor logged appear as \`[warn]\` lines in the reply's summary; logging a node prints its warnings with it and drops them from the summary, and a later warning appears even for a node already logged. Overflow, and writes that land after your code returns, are reported only in the summary. Warnings describe this run, not the document.`;
 
-export const CHILDREN = `Use \`children: [{ type: "TEXT", text: "Hi" }]\` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances expose editable content through slot paths in overrides. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. \`children: []\` on a live node is a no-op.`;
+export const CHILDREN = `Use \`children: [{ type: "TEXT", text: "Hi" }]\` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances take content through \`slots\`, by slot name. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. \`children: []\` on a live node is a no-op.`;
 
 export const RICH_TEXT = `\`TEXT\` takes **either** a plain string **or** an array of **runs** — one text node, several styles.
 

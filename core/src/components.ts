@@ -461,6 +461,11 @@ function diffNode(
     // Every instance shows its component's slot frame as a SLOT, while the plugin reads that
     // frame in the definition as the FRAME it is: the same layer, not an override.
     if (key === "type" && after === "SLOT") continue;
+    // A nested instance read with its children (the plugin read) states its differences through
+    // them, which the walk below descends into; its own `overrides`/`slots` summarize the same
+    // thing against ITS component, so comparing them would report the component's content as a
+    // difference of this instance, in words an override path can't carry.
+    if ((key === "overrides" || key === "slots") && actual.children) continue;
     if (overrideIdentity(before) !== overrideIdentity(after)) delta[key] = after;
   }
 
