@@ -332,6 +332,10 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   blendMode: { authoredBy: ["mixBlendMode"], derive: (mode, ctx) => [draft("blendMode", mode, pathOf(ctx, ["mixBlendMode"]), "appearance", appearance("blendMode"))] },
   borderRadius: { authoredBy: ["borderRadius"], derive: (radii, ctx) => [draft("cornerRadii", cornersRequest(radii, ctx.gate.tokens), pathOf(ctx, ["borderRadius"]), "appearance", appearance("borderRadius"))] },
   clip: { authoredBy: ["clip", "clipsContent"], derive: (clip, ctx) => [draft("clip", clip, pathOf(ctx, ["clip", "clipsContent"]), "appearance", appearance("clip"))] },
+  scrolls: {
+    authoredBy: ["overflow", "overflowX", "overflowY"],
+    derive: (scrolls, ctx) => [draft("scrolls", scrolls, pathOf(ctx, ["overflow", "overflowX", "overflowY"]), "appearance", appearance("scrolls"))],
+  },
   rotation: {
     authoredBy: ["rotation"],
     derive: (rotation, ctx) => [draft("rotation", rotation, pathOf(ctx, ["rotation"]), "appearance", appearance("rotation"), lockedBy(ctx, "instance.transform"))],

@@ -18,6 +18,7 @@ import { normalizePathData } from "./path.js";
 import { AXES, layoutModeOf, type Axis } from "./layout-mode.js";
 import { readKey } from "./identity.js";
 import { describeExportSettings } from "./export-settings.js";
+import { scrollAxesOf, type ScrollAxes } from "./ir.js";
 import { fontHonoursWords } from "./fonts.js";
 import { toFigmaPaint, boundSolidPlaceholder, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import type { ApplySpan, StyleSlot } from "./apply-span.js";
@@ -411,6 +412,7 @@ interface ObligationReadings {
   effects: { held: string; styleId: string };
   rotation: number;
   clip: boolean | undefined;
+  scrolls: Required<ScrollAxes>;
   annotations: string;
   variableModes: Readonly<Record<string, string>>;
   characters: string;
@@ -563,6 +565,13 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
     describeReading: (reading) => String(pixelRound(reading)),
   },
   clip: equalityObserver((node) => node.clipsContent),
+  // Only the axes the call named: one it left out may scroll or not.
+  scrolls: {
+    read: (node: any) => scrollAxesOf(node.overflowDirection),
+    realizes: (held, asked) => (asked.x === undefined || asked.x === held.x) && (asked.y === undefined || asked.y === held.y),
+    describeRequest: (request) => JSON.stringify(request),
+    describeReading: (reading) => JSON.stringify(reading),
+  },
   annotations: {
     read: (node: any) => stableStringify((node.annotations ?? []).map((a: any) => ({
       text: a.labelMarkdown ?? a.label ?? undefined,

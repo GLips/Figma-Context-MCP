@@ -85,6 +85,21 @@ export interface VariableModeRef {
   word: string;
 }
 export type TokenRef = VariableRef | StyleRef | VariableModeRef;
+
+/** Which axes a frame scrolls on; an absent axis is one the write leaves as it stands. */
+export interface ScrollAxes { x?: boolean; y?: boolean }
+type FigmaOverflowDirection = "NONE" | "HORIZONTAL" | "VERTICAL" | "BOTH";
+
+export function scrollAxesOf(direction: FigmaOverflowDirection | undefined): Required<ScrollAxes> {
+  return { x: direction === "HORIZONTAL" || direction === "BOTH", y: direction === "VERTICAL" || direction === "BOTH" };
+}
+
+/** The direction `scrolls` lands as over a node now scrolling `live`. */
+export function overflowDirectionFor(scrolls: ScrollAxes, live: FigmaOverflowDirection | undefined): FigmaOverflowDirection {
+  const held = scrollAxesOf(live);
+  const x = scrolls.x ?? held.x, y = scrolls.y ?? held.y;
+  return x && y ? "BOTH" : x ? "HORIZONTAL" : y ? "VERTICAL" : "NONE";
+}
 // A leaf a variable can stand in for: the literal, or the variable bound in its place.
 export type Bindable<T = number> = T | VariableRef;
 
@@ -427,6 +442,8 @@ export interface WriteProps {
   blendMode?: WriteBlendMode; // author `blend` (CSS mix-blend-mode → Figma BlendMode); applied in buildNode (shared: every node has one)
   borderRadius?: CornerRadii<Bindable>;
   clip?: boolean;     // clipsContent
+  // overflowDirection, per axis: an axis left out keeps the live node's, so the bridge merges.
+  scrolls?: ScrollAxes;
   rotation?: number;  // degrees (write-add; read does not surface it)
   // On every SceneNode, like blendMode — part of the shared vocabulary edit allows even on node
   // types flcm can't create (GROUP/INSTANCE/…). The read side never surfaces either: find/get

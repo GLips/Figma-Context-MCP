@@ -10,7 +10,7 @@
 
 import { liveSublayerId } from "@framelink/core";
 import { describeNodeIdentity } from "./flcm-error.js";
-import type { Align, CornerRadii, Edges, Justify, WriteLayout, WritePaint, WriteProps, WriteBoundSolid, WriteExportSetting } from "./ir.js";
+import type { Align, CornerRadii, Edges, Justify, ScrollAxes, WriteLayout, WritePaint, WriteProps, WriteBoundSolid, WriteExportSetting } from "./ir.js";
 import type { GridTrack } from "./grid-tracks.js";
 import type { Axis } from "./layout-mode.js";
 import type { ScenePaint } from "./node-to-snapshot.js";
@@ -80,6 +80,7 @@ export interface ObligationRequests {
   effects: { effects: readonly Effect[]; spelled: string };
   rotation: number;
   clip: boolean;
+  scrolls: ScrollAxes;
   annotations: readonly { text?: string; categoryId?: string; properties?: readonly string[] }[];
   /** `modeId` null: the collection inherits again. `collection` and `mode` are the agent's spelling. */
   variableModes: readonly { collectionId: string; collection: string; modeId: string | null; mode: string | null }[];
