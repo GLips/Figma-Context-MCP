@@ -4,7 +4,6 @@ export type {
   SimplifiedNode,
   SimplifyOptions,
   SimplifyResult,
-  ProjectOptions,
   Elision,
   TraversalOptions,
   WalkScheduler,

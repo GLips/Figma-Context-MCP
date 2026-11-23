@@ -43,10 +43,39 @@ test("hidden roots and depth cuts have addresses; full reads have neither limit"
   expect(wire.elided).toEqual([
     { id: "hidden", elided: { node: JSON.stringify(full.nodes[0]).length } },
   ]);
-  const visible = await simplify([{ id: "root", name: "Root", type: "FRAME", children: [path] }]);
-  expect(project(visible, { maxDepth: 0 }).nodes[0].elided).toEqual({
-    children: JSON.stringify(visible.nodes[0].children).length,
+  const visible = await simplify([{ id: "root", name: "Root", type: "FRAME", children: [path] }], {
+    maxDepth: 0,
   });
+  expect(project(visible).nodes[0].elided).toEqual({
+    depth: { children: 1, descendants: 1 },
+  });
+});
+
+test("a depth cut counts everything below, hidden layers too, through where the producer stopped", async () => {
+  const hidden = { id: "h", name: "Hidden", type: "RECTANGLE", visible: false };
+  const stopped: NodeSnapshot = {
+    id: "deep",
+    name: "Deep",
+    type: "FRAME",
+    depthCutCounts: { children: 3, descendants: 40 },
+  };
+  const full = await simplify(
+    [
+      {
+        id: "root",
+        name: "Root",
+        type: "FRAME",
+        children: [{ id: "card", name: "Card", type: "FRAME", children: [path, hidden, stopped] }],
+      },
+    ],
+    { maxDepth: 1 },
+  );
+  // The agent holds the cut tree, counts and all; the wire says the same.
+  const held = full.nodes[0].children![0];
+  expect(held.children).toBeUndefined();
+  expect(held.elided).toEqual({ depth: { children: 3, descendants: 43 } });
+  expect(projectReadNode(held, full).elided).toEqual(held.elided);
+  expect(project(full).nodes[0].children![0].elided).toEqual(held.elided);
 });
 
 test("disabled paint/effect stacks, exact geometry and named-style identities remain inspectable", async () => {
@@ -144,9 +173,9 @@ test("solid paint stacks flatten only in project", async () => {
 });
 
 test("upstream depth omissions are marked with unknown size, not mistaken for empty containers", async () => {
-  const full = await simplify([{ id: "page", name: "Page", type: "CANVAS" }]);
-  const wire = project(full, { maxDepth: 1 });
-  expect(wire.nodes[0].elided).toEqual({ children: null });
+  const full = await simplify([{ id: "page", name: "Page", type: "CANVAS" }], { maxDepth: 1 });
+  const wire = project(full);
+  expect(wire.nodes[0].elided).toEqual({ depth: { children: null, descendants: null } });
 });
 
 test("ordinary nodes, empty children and stripped names need no markers", async () => {
@@ -193,4 +222,24 @@ test("a stacked solid stroke folds to the one color a viewer sees, as fill does"
   const [node] = project(full).nodes;
   expect(typeof node.stroke).toBe("string");
   expect(node.stroke).toBe(node.fill);
+});
+
+test("a component set at a depth cut still names its variants on the wire", async () => {
+  const variant = (id: string, name: string): NodeSnapshot => ({
+    id,
+    name,
+    type: "COMPONENT",
+    componentKey: `k-${id}`,
+  });
+  const set: NodeSnapshot = {
+    id: "set",
+    name: "State",
+    type: "COMPONENT_SET",
+    children: [variant("v1", "State=A"), variant("v2", "State=B")],
+  };
+  const wire = project(
+    await simplify([{ id: "f", name: "F", type: "FRAME", children: [set] }], { maxDepth: 1 }),
+  );
+  expect(Object.keys(wire.components).sort()).toEqual(["set", "v1", "v2"]);
+  expect(wire.components.v1).toMatchObject({ name: "State=A", componentSetId: "set" });
 });

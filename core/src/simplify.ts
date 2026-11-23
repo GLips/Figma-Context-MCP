@@ -22,6 +22,7 @@ import {
   simplifyPropertyReferences,
 } from "./transformers/component.js";
 import { rememberRead, type ReadContext } from "./read-context.js";
+import { depthCutCounts } from "./depth-cut.js";
 import {
   createComponentNotes,
   componentCatalog,
@@ -44,13 +45,20 @@ export interface SimplifyOptions {
   nodeCounter?: NodeCounter;
   /** Definitions for components the snapshots instantiate but don't contain (`offTreeComponentIds`). */
   componentDefinitions?: NodeSnapshot[];
-  placement?: PlacementContext;
+  /** Each targeted root's placement, keyed by the root's id; a root without one reads with no parent. */
+  placements?: ReadonlyMap<string, PlacementContext>;
+  /**
+   * Levels of children kept below each root (and below each definition's own root). A node at the
+   * limit is still simplified from its full snapshot, so its own words can depend on its children,
+   * but emits none: it carries `elided.depth` instead, so the tree an agent holds is the cut tree.
+   */
+  maxDepth?: number;
 }
 
 /**
  * Where a targeted read's roots sit, never emitted, so a nested node keeps the fill/hug/fixed sizing
- * and parent-relative position it has when read through its parent. A page or section parent gives
- * no layout context; it only marks a FRAME root as an artboard.
+ * and parent-relative position it has when read through its parent. A page or section parent also
+ * marks a FRAME root as an artboard.
  */
 export interface PlacementContext {
   /** Without `children`: the parent's child list is `siblings`, stated on its own. */
@@ -96,7 +104,7 @@ export async function simplify(
 ): Promise<SimplifyResult> {
   const notes = createComponentNotes();
   const context: ReadContext = { notes, snapshots: new Map(), definitions: [] };
-  const nodes = await walkNodes(snapshots, options, notes, context, options.placement);
+  const nodes = await walkNodes(snapshots, options, notes, context, options.placements);
   context.definitions = await walkNodes(
     options.componentDefinitions ?? [],
     options,
@@ -124,12 +132,14 @@ interface SimplifyContext {
   components: ComponentNotes;
   parent?: NodeSnapshot;
   /**
-   * The node's real parent is a page or section. Kept apart from `parent`: a canvas-level parent
-   * marks an artboard but gives no layout context (a root on one has no `parent` at all).
+   * The node's real parent is a page or section, which marks an artboard. It decides nothing about
+   * layout: a section places its children like any parent with a box, and a page has no box.
    */
   canvasLevelParent?: boolean;
   /** `parent`'s grid facts, computed once for all its children rather than per child. */
   parentGrid?: GridFacts;
+  /** This node's distance from its read root, for `SimplifyOptions.maxDepth`. */
+  depth: number;
   read: ReadContext;
   /**
    * Per-call mutable counter shared with the caller. Lives on the context so
@@ -145,40 +155,46 @@ interface SimplifyContext {
 // one. The core itself never touches the event loop (Invariant 4).
 const YIELD_INTERVAL = 100;
 
-async function maybeYield(
+// Counts the node, and returns the scheduler's promise only when one is due, so the walk awaits
+// nothing on every other node: in the plugin's interpreter each await costs a turn of the job queue.
+function yieldIfDue(
   counter: NodeCounter,
   scheduler: WalkScheduler | undefined,
-): Promise<void> {
+): void | Promise<void> {
   counter.count++;
-  if (scheduler && counter.count % YIELD_INTERVAL === 0) {
-    await scheduler();
-  }
+  return scheduler && counter.count % YIELD_INTERVAL === 0 ? scheduler() : undefined;
 }
 
-/** Preserve every node and its sibling order; projection owns traversal cuts. */
+/** Preserve every node and its sibling order; only a depth limit cuts here, projection owns the rest. */
 async function walkNodes(
   nodes: NodeSnapshot[],
   options: SimplifyOptions,
   notes: ComponentNotes,
   read: ReadContext,
-  placement?: PlacementContext,
+  placements?: ReadonlyMap<string, PlacementContext>,
 ): Promise<SimplifiedNode[]> {
   const context: SimplifyContext = {
     components: notes,
+    depth: 0,
     read,
     nodeCounter: options.nodeCounter ?? { count: 0 },
   };
 
   const processedNodes: SimplifiedNode[] = [];
-  const canvasLevelParent = !!placement && CANVAS_LEVEL_PARENT_TYPES.has(placement.parent.type);
   for (const node of nodes) {
-    const parent = placement && !canvasLevelParent ? rootParent(node, placement) : undefined;
+    const placement = placements?.get(node.id);
+    const parent = placement && rootParent(node, placement);
     processedNodes.push(
       await extractNode(
         node,
         parent
-          ? { ...context, parent, parentGrid: gridFacts(parent) }
-          : { ...context, canvasLevelParent },
+          ? {
+              ...context,
+              parent,
+              parentGrid: gridFacts(parent),
+              canvasLevelParent: CANVAS_LEVEL_PARENT_TYPES.has(parent.type),
+            }
+          : context,
         options,
       ),
     );
@@ -188,8 +204,8 @@ async function walkNodes(
 }
 
 // A page (REST's CANVAS, the plugin's PAGE) or a section: a FRAME directly inside one is an
-// artboard, a screen drawn at a fixed size. A targeted read's root here takes no layout parent:
-// a section has a bounding box, and reading against it would give the root `left`/`top`.
+// artboard, a screen drawn at a fixed size. A targeted root reads under one exactly as it does
+// inside a tree read of that page or section, so `get`, find and the tree agree on its position.
 const CANVAS_LEVEL_PARENT_TYPES = new Set(["CANVAS", "PAGE", "SECTION"]);
 
 /**
@@ -223,7 +239,8 @@ async function extractNode(
   context: SimplifyContext,
   options: SimplifyOptions,
 ): Promise<SimplifiedNode> {
-  await maybeYield(context.nodeCounter, options.scheduler);
+  const due = yieldIfDue(context.nodeCounter, options.scheduler);
+  if (due) await due;
 
   const result: SimplifiedNode = {
     id: node.id,
@@ -256,12 +273,19 @@ async function extractNode(
       result.d = node.vectorPaths[0].data;
     else result.vectorPaths = node.vectorPaths;
   }
-  if (node.children) {
+  const atDepthLimit = options.maxDepth !== undefined && context.depth >= options.maxDepth;
+  // Where the producer stopped short of the limit, its missing list is a cut all the same.
+  if (atDepthLimit || (options.maxDepth !== undefined && !node.children)) {
+    const counts = depthCutCounts(node);
+    if (counts) result.elided = { depth: counts };
+  }
+  if (node.children && !atDepthLimit) {
     const childContext = {
       ...context,
       parent: node,
       parentGrid: gridFacts(node),
       canvasLevelParent: CANVAS_LEVEL_PARENT_TYPES.has(node.type),
+      depth: context.depth + 1,
     };
     result.children = [];
     for (const child of node.children)

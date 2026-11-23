@@ -21,11 +21,19 @@ import { snapshotGridTracks } from "./grid-tracks.js";
 // deliberately NOT a `{...node}` spread — so undeclared plugin fields cannot ride through at runtime.
 
 import { decodeAnnotations, type SceneAnnotation } from "./annotations.js";
-import { isReadableSceneNode, readableChildren } from "./scene-readability.js";
+import {
+  readSceneFields,
+  sceneChildLayoutOf,
+  sceneTypeDeclares,
+  type SceneChildLayout,
+  type SceneFields,
+} from "./scene-fields.js";
+import { isReadableSceneNode, readableChildren, readableName } from "./scene-readability.js";
 import { isCoordinateTransparentType, rotateIntoParentFrame, type PlacementContext } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
 import { handlesFromTransform } from "./gradient-transform.js";
 import type {
+  DepthCutCounts,
   NodeSnapshot,
   SnapshotColor,
   SnapshotBackgroundBlurEffect,
@@ -327,7 +335,7 @@ export interface MainComponentLike extends SceneNodeLike {
 }
 
 /** The node's own top-left corner as the live node states it, or undefined if it has none. */
-function ownXY(node: SceneNodeLike): SnapshotPoint | undefined {
+function ownXY(node: Pick<SceneNodeLike, "x" | "y">): SnapshotPoint | undefined {
   return typeof node.x === "number" && typeof node.y === "number"
     ? { x: node.x, y: node.y }
     : undefined;
@@ -348,11 +356,23 @@ function ownXY(node: SceneNodeLike): SnapshotPoint | undefined {
  * multiply by its transpose. An unrotated group — the common case — leaves the delta
  * exactly as it is.
  */
-function ownOriginIn(node: SceneNodeLike, parentSpace: SceneParentSpace): SnapshotPoint | undefined {
+function ownOriginIn(node: Pick<SceneNodeLike, "x" | "y">, parentSpace: SceneParentSpace): SnapshotPoint | undefined {
   const own = ownXY(node);
   if (!own || !parentSpace.transparent) return own;
   if (!parentSpace.origin) return undefined;
   return rotateIntoParentFrame(own, parentSpace.origin, parentSpace.rotation ?? 0);
+}
+
+/**
+ * A node's own origin and rotation stated against `parent`, exactly as a full read states them, for
+ * a read of the node alone (slim-read.ts). No parent: stated against its container, as a root reads.
+ */
+export function sceneOwnPlacement(
+  node: SceneNodeLike,
+  parent?: SceneNodeLike,
+): Pick<NodeSnapshot, "ownOrigin" | "rotation"> {
+  const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
+  return { ownOrigin: ownOriginIn(node, space), rotation: (node.rotation ?? 0) - space.rotation || undefined };
 }
 
 /**
@@ -368,6 +388,18 @@ export type SceneTokenResolver = (
   id: string,
 ) => Promise<{ name: string; key?: string; nameSuffices?: boolean } | null>;
 
+/** How far a read goes: the levels of children still to read, and how to count what lies past them. */
+export interface SceneReadLimit {
+  levels: number;
+  /**
+   * Every descendant Figma lists under a node, counted below scene access (read.ts) so a cut of
+   * thousands of layers builds no view for each. A fixture has no native listing; its children are walked.
+   */
+  countDescendants?: (node: SceneNodeLike) => number;
+}
+
+const READ_EVERYTHING: SceneReadLimit = { levels: Infinity };
+
 /**
  * Plugin adapter: decode a live-shaped scene node (and its subtree) into the plan-neutral
  * `NodeSnapshot` for `simplify`. All `figma.*` liveness stays with the caller (the read walk) — by
@@ -380,9 +412,10 @@ export async function sceneNodeToSnapshot(
   annotationCategories: ReadonlyMap<string, string> = new Map(),
   unreadable?: UnreadableSink,
   parent?: SceneNodeLike,
+  limit = READ_EVERYTHING,
 ): Promise<NodeSnapshot> {
-  const space = parent ? spaceUnder(parent) : CONTAINER_PARENT_SPACE;
-  return sceneSubtreeToSnapshot(node, resolveToken, space, mainComponents, annotationCategories, unreadable);
+  const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
+  return sceneSubtreeToSnapshot(node, node.name, resolveToken, space, mainComponents, annotationCategories, unreadable, limit);
 }
 
 /**
@@ -424,8 +457,8 @@ export type MainComponentSink = Map<string, MainComponentLike>;
 
 /**
  * Where a node's `x`/`y` are measured from, relative to the parent the snapshot
- * EMITS. They are the same point whenever the emitted parent is a container parent
- * — which is the common case, and what `CONTAINER_PARENT_SPACE` says.
+ * EMITS, and how that parent lays it out. They are the same point whenever the
+ * emitted parent is a container parent, which is the common case.
  *
  * They part company under a coordinate-transparent parent (see
  * `isCoordinateTransparentType`): a group child's `x`/`y` are stated in the
@@ -444,16 +477,22 @@ interface SceneParentSpace {
   readonly origin?: SnapshotPoint;
   /** That parent's own rotation in degrees, the frame its children's offsets land in. */
   readonly rotation: number;
+  /** How that parent lays its children out: which child-layout fields are worth reading. */
+  readonly childLayout: SceneChildLayout;
 }
 
-/** The ordinary case: the emitted parent IS the container parent, so `x`/`y` need no fixup. */
-const CONTAINER_PARENT_SPACE: SceneParentSpace = { transparent: false, rotation: 0 };
+/** A root with no placement parent: nothing to subtract, nothing laying it out. */
+const ROOT_SPACE: SceneParentSpace = { transparent: false, rotation: 0, childLayout: "free" };
 
 /** The space a node's children are stated in. */
-function spaceUnder(node: SceneNodeLike): SceneParentSpace {
-  return isCoordinateTransparentType(node.type)
-    ? { transparent: true, origin: ownXY(node), rotation: node.rotation ?? 0 }
-    : CONTAINER_PARENT_SPACE;
+function spaceUnder(
+  type: string,
+  node: Pick<SceneNodeLike, "x" | "y" | "rotation" | "layoutMode">,
+): SceneParentSpace {
+  const childLayout = sceneChildLayoutOf(node.layoutMode);
+  return isCoordinateTransparentType(type)
+    ? { transparent: true, origin: ownXY(node), rotation: node.rotation ?? 0, childLayout }
+    : { transparent: false, rotation: 0, childLayout };
 }
 
 /**
@@ -463,129 +502,135 @@ function spaceUnder(node: SceneNodeLike): SceneParentSpace {
  */
 async function sceneSubtreeToSnapshot(
   node: SceneNodeLike,
+  // Read by the parent's readability check, which is a read of `name`; reading it again costs a host call.
+  name: string,
   resolveToken: SceneTokenResolver,
   parentSpace: SceneParentSpace,
   mainComponents?: MainComponentSink,
   annotationCategories: ReadonlyMap<string, string> = new Map(),
   unreadable?: UnreadableSink,
+  limit = READ_EVERYTHING,
 ): Promise<NodeSnapshot> {
-  const text = node.type === "TEXT" ? decodeSceneText(node) : undefined;
-  const main = await mainComponentOf(node);
+  // Every property below comes out of `fields`, read once; only the on-demand ones (scene-fields.ts)
+  // go back to the node, behind the value that asks for them.
+  const type = node.type;
+  const fields = readSceneFields(node, type, parentSpace.childLayout);
+  const text = type === "TEXT" ? decodeSceneText(node, fields) : undefined;
+  // Only an instance waits on Figma here: an await costs every node a turn of the job queue.
+  const main = type === "INSTANCE" ? await mainComponentOf(node) : null;
   if (main && mainComponents && !mainComponents.has(main.id)) {
     mainComponents.set(main.id, main);
   }
 
-  const childSpace = spaceUnder(node);
-  const listed = readableChildren(node);
-  if (!listed) unreadable?.add(node.id);
-  const readable = (listed ?? []).filter((child) => {
-    if (isReadableSceneNode(child)) return true;
-    unreadable?.add(child.id);
-    return false;
-  });
-  const children = await Promise.all(
-    readable.map((child) =>
-      sceneSubtreeToSnapshot(child, resolveToken, childSpace, mainComponents, annotationCategories, unreadable),
-    ),
-  );
+  const childSpace = spaceUnder(type, fields);
+  // `in` as well as the type: a fixture or the mock may leave an empty container's list out, and a
+  // container without one reads differently from an empty one (see `children` below).
+  const hasChildList = sceneTypeDeclares(type, "children") && "children" in node;
+  const listed = hasChildList ? readableChildren(node) : [];
+  // At the read's depth limit a child list is counted, not read: simplify reports the counts.
+  const stopHere = limit.levels <= 0 && hasChildList && listed?.length !== 0;
+  const childLimit = limit.levels === Infinity ? limit : { ...limit, levels: limit.levels - 1 };
+  if (!listed && !stopHere) unreadable?.add(node.id);
+  const readable: Promise<NodeSnapshot>[] = [];
+  for (const child of stopHere ? [] : (listed ?? [])) {
+    const childName = readableName(child);
+    if (childName === undefined) unreadable?.add(child.id);
+    else readable.push(sceneSubtreeToSnapshot(child, childName, resolveToken, childSpace, mainComponents, annotationCategories, unreadable, childLimit));
+  }
+  const children = await Promise.all(readable);
 
+  const { width, height, strokeWeight, cornerRadius, layoutMode } = fields;
+  const styleIds = styleSlotIds(fields);
+  const styles = styleIds.length ? await decodeStyleSlots(styleIds, resolveToken) : undefined;
   const snapshot: NodeSnapshot = {
-    annotations: decodeAnnotations(node.annotations, annotationCategories),
+    annotations: decodeAnnotations(fields.annotations, annotationCategories),
     id: node.id,
-    name: node.name,
-    type: node.type === "POLYGON" ? "REGULAR_POLYGON" : node.type,
-    visible: node.visible,
-    locked: node.locked,
-    blendMode: node.blendMode,
-    constraints: node.constraints ? { ...node.constraints } : undefined,
-    vectorPaths: node.vectorPaths?.map(path => ({ data: path.data, windingRule: path.windingRule })),
-    componentPropertyReferences: node.componentPropertyReferences ?? undefined,
+    name,
+    type: type === "POLYGON" ? "REGULAR_POLYGON" : type,
+    visible: fields.visible,
+    locked: fields.locked,
+    blendMode: fields.blendMode,
+    constraints: fields.constraints ? { ...fields.constraints } : undefined,
+    vectorPaths: fields.vectorPaths?.map(path => ({ data: path.data, windingRule: path.windingRule })),
+    componentPropertyReferences: fields.componentPropertyReferences ?? undefined,
 
     // Layout traits
-    absoluteBoundingBox: node.absoluteBoundingBox,
+    absoluteBoundingBox: fields.absoluteBoundingBox,
     // The node's own geometry, straight off the live node — the read side's answer to
     // width/height/left/top, and the same numbers `geometryOf` writes back (bridge.ts).
     // No inversion needed here: rotation lives in relativeTransform, not in these. The
     // origin is the one value that needs a parent to interpret it — see `ownOriginIn`.
-    ownSize:
-      typeof node.width === "number" && typeof node.height === "number"
-        ? { width: node.width, height: node.height }
-        : undefined,
-    ownOrigin: ownOriginIn(node, parentSpace),
-    minWidth: node.minWidth,
-    maxWidth: node.maxWidth,
-    minHeight: node.minHeight,
-    maxHeight: node.maxHeight,
-    layoutSizingHorizontal: node.layoutSizingHorizontal,
-    layoutSizingVertical: node.layoutSizingVertical,
-    layoutAlign: node.layoutAlign,
-    layoutGrow: node.layoutGrow === 1 ? 1 : undefined,
-    layoutPositioning: node.layoutPositioning,
+    ownSize: typeof width === "number" && typeof height === "number" ? { width, height } : undefined,
+    ownOrigin: ownOriginIn(fields, parentSpace),
+    minWidth: fields.minWidth,
+    maxWidth: fields.maxWidth,
+    minHeight: fields.minHeight,
+    maxHeight: fields.maxHeight,
+    layoutSizingHorizontal: fields.layoutSizingHorizontal,
+    layoutSizingVertical: fields.layoutSizingVertical,
+    layoutAlign: fields.layoutAlign,
+    layoutGrow: fields.layoutGrow === 1 ? 1 : undefined,
+    layoutPositioning: fields.layoutPositioning,
     // Never read the boolean `constrainProportions` for this: Figma logs a deprecation warning on
     // every access, once per node, which floods the plugin console during a tree read.
-    preserveRatio: node.targetAspectRatio ? true : undefined,
-    textAutoResize: node.type === "TEXT" ? node.textAutoResize : undefined,
+    preserveRatio: fields.targetAspectRatio ? true : undefined,
+    textAutoResize: type === "TEXT" ? fields.textAutoResize : undefined,
     // Group children report a container-relative angle; normalize it like their origin.
-    rotation: (node.rotation ?? 0) - parentSpace.rotation || undefined,
-    gridColumnAnchorIndex: node.gridColumnAnchorIndex,
-    gridRowAnchorIndex: node.gridRowAnchorIndex,
-    gridColumnSpan: node.gridColumnSpan,
-    gridRowSpan: node.gridRowSpan,
-    gridChildHorizontalAlign: node.gridChildHorizontalAlign,
-    gridChildVerticalAlign: node.gridChildVerticalAlign,
+    rotation: (fields.rotation ?? 0) - parentSpace.rotation || undefined,
+    gridColumnAnchorIndex: fields.gridColumnAnchorIndex,
+    gridRowAnchorIndex: fields.gridRowAnchorIndex,
+    gridColumnSpan: fields.gridColumnSpan,
+    gridRowSpan: fields.gridRowSpan,
+    gridChildHorizontalAlign: fields.gridChildHorizontalAlign,
+    gridChildVerticalAlign: fields.gridChildVerticalAlign,
 
     // Convert plugin track objects to the same template strings supplied by REST.
-    clipsContent: node.clipsContent,
-    layoutMode: node.layoutMode,
-    overflowDirection: decodeOverflow(node.overflowDirection),
-    paddingTop: node.paddingTop,
-    paddingRight: node.paddingRight,
-    paddingBottom: node.paddingBottom,
-    paddingLeft: node.paddingLeft,
-    primaryAxisAlignItems: node.primaryAxisAlignItems,
-    counterAxisAlignItems: node.counterAxisAlignItems,
-    counterAxisAlignContent: node.counterAxisAlignContent,
-    layoutWrap: node.layoutWrap,
-    itemSpacing: node.itemSpacing,
-    counterAxisSpacing: node.counterAxisSpacing ?? undefined,
-    gridColumnTracks: node.layoutMode === "GRID" ? (node.gridColumnSizes && snapshotGridTracks(node.gridColumnSizes)) : undefined,
-    gridRowTracks: node.layoutMode === "GRID" ? (node.gridRowSizes && snapshotGridTracks(node.gridRowSizes)) : undefined,
-    gridRowGap: node.gridRowGap,
-    gridColumnGap: node.gridColumnGap,
+    clipsContent: fields.clipsContent,
+    layoutMode,
+    overflowDirection: decodeOverflow(fields.overflowDirection),
+    paddingTop: fields.paddingTop,
+    paddingRight: fields.paddingRight,
+    paddingBottom: fields.paddingBottom,
+    paddingLeft: fields.paddingLeft,
+    primaryAxisAlignItems: fields.primaryAxisAlignItems,
+    counterAxisAlignItems: fields.counterAxisAlignItems,
+    counterAxisAlignContent: fields.counterAxisAlignContent,
+    layoutWrap: fields.layoutWrap,
+    itemSpacing: fields.itemSpacing,
+    counterAxisSpacing: fields.counterAxisSpacing ?? undefined,
+    gridColumnTracks: layoutMode === "GRID" ? (node.gridColumnSizes && snapshotGridTracks(node.gridColumnSizes)) : undefined,
+    gridRowTracks: layoutMode === "GRID" ? (node.gridRowSizes && snapshotGridTracks(node.gridRowSizes)) : undefined,
+    gridRowGap: fields.gridRowGap,
+    gridColumnGap: fields.gridColumnGap,
 
     // Scalar appearance
-    strokeWeight: typeof node.strokeWeight === "number" ? node.strokeWeight : undefined,
-    strokeDashes: node.dashPattern?.length ? [...node.dashPattern] : undefined,
-    strokeAlign: node.strokeAlign,
-    individualStrokeWeights:
-      typeof node.strokeWeight === "symbol" ? decodePerSideWeights(node) : undefined,
-    opacity: node.opacity,
-    cornerRadius: typeof node.cornerRadius === "number" ? node.cornerRadius : undefined,
-    rectangleCornerRadii:
-      typeof node.cornerRadius === "symbol" ? decodePerCornerRadii(node) : undefined,
+    strokeWeight: typeof strokeWeight === "number" ? strokeWeight : undefined,
+    strokeDashes: fields.dashPattern?.length ? [...fields.dashPattern] : undefined,
+    strokeAlign: fields.strokeAlign,
+    individualStrokeWeights: typeof strokeWeight === "symbol" ? decodePerSideWeights(node) : undefined,
+    opacity: fields.opacity,
+    cornerRadius: typeof cornerRadius === "number" ? cornerRadius : undefined,
+    rectangleCornerRadii: typeof cornerRadius === "symbol" ? decodePerCornerRadii(node) : undefined,
 
     // Component metadata
     componentId: main?.id,
     mainComponent: mainComponentRef(main),
-    componentKey:
-      node.type === "COMPONENT" || node.type === "COMPONENT_SET" ? node.key || undefined : undefined,
-    componentDescription:
-      node.type === "COMPONENT" || node.type === "COMPONENT_SET" ? node.description || undefined : undefined,
-    isExposedInstance: node.type === "INSTANCE" ? node.isExposedInstance : undefined,
-    componentProperties: decodeComponentProps(node),
-    componentPropertyDefinitions: decodePropertyDefinitions(node),
+    componentKey: type === "COMPONENT" || type === "COMPONENT_SET" ? fields.key || undefined : undefined,
+    componentDescription: type === "COMPONENT" || type === "COMPONENT_SET" ? fields.description || undefined : undefined,
+    isExposedInstance: type === "INSTANCE" ? fields.isExposedInstance : undefined,
+    componentProperties: decodeComponentProps({ type, componentProperties: fields.componentProperties }),
+    componentPropertyDefinitions: decodePropertyDefinitions(node, type),
     overrides:
-      node.type === "INSTANCE" && node.overrides?.length
-        ? node.overrides.map((entry) => ({ id: entry.id, fields: [...entry.overriddenFields] }))
+      type === "INSTANCE" && fields.overrides?.length
+        ? fields.overrides.map((entry) => ({ id: entry.id, fields: [...entry.overriddenFields] }))
         : undefined,
 
     // Wire-divergent encodings, decoded rather than carried. Mixed TEXT fills
     // (per-run colors) fall back to the base run's fills — REST does the same,
     // carrying the base color on the node and the divergent runs as overrides.
-    fills:
-      typeof node.fills === "symbol" ? text?.style.fills : decodeScenePaints(node.fills),
-    strokes: decodeScenePaints(node.strokes),
-    effects: node.effects?.length ? decodeSceneEffects(node.effects) : undefined,
+    fills: typeof fields.fills === "symbol" ? text?.style.fills : decodeScenePaints(fields.fills),
+    strokes: decodeScenePaints(fields.strokes),
+    effects: fields.effects?.length ? decodeSceneEffects(fields.effects) : undefined,
 
     // Text — override tables have no plugin spelling; the resolved segments
     // decode straight into per-line runs (Invariant 2)
@@ -593,18 +638,35 @@ async function sceneSubtreeToSnapshot(
 
     // Tokens: style slots named through the injected resolver; variable names are filled in below,
     // once every binding on this node (node fields, paints, text runs) has been decoded.
-    styles: await decodeStyleSlots(node, resolveToken),
-    boundVariables: decodeNodeVariables(node.boundVariables),
+    styles,
+    boundVariables: decodeNodeVariables(fields.boundVariables),
 
     // A container that HAS a child list keeps it even when it is empty — `[]` and `undefined` mean
     // different things downstream: core's `emptiedContainers` only records a node whose snapshot
     // had children and whose simplified output has none, which is how an emptied slot reads back
     // as emptied instead of as untouched. The REST adapter's `raw.children?.map(...)` preserves the
     // same distinction; collapsing `[]` to `undefined` here would split the two producers.
-    children: "children" in node ? children : undefined,
+    children: hasChildList && !stopHere ? children : undefined,
+    depthCutCounts: stopHere ? countBelow(node, listed, limit.countDescendants) : undefined,
   };
-  await nameVariables(snapshot, resolveToken);
+  const variables = variableRefsOf(snapshot);
+  if (variables.length) await nameVariables(variables, resolveToken);
   return snapshot;
+}
+
+/**
+ * What lies under a node the read stopped at, counted without reading it: hidden and unreadable
+ * layers included, as Figma lists them. A container Figma cannot list counts as unknown.
+ */
+function countBelow(
+  node: SceneNodeLike,
+  listed: ReadonlyArray<SceneNodeLike> | undefined,
+  countDescendants: SceneReadLimit["countDescendants"],
+): DepthCutCounts {
+  if (!listed) return { children: null, descendants: null };
+  const walked = (below: ReadonlyArray<SceneNodeLike>): number =>
+    below.reduce((total, child) => total + 1 + walked(readableChildren(child) ?? []), 0);
+  return { children: listed.length, descendants: countDescendants ? countDescendants(node) : walked(listed) };
 }
 
 // ---------------------------------------------------------------------------
@@ -735,18 +797,18 @@ const LINE_BREAKS = /[\n\u2029]/;
  * base style relates to override id 0 in the committed parity fixtures. The
  * properties that cannot vary per run (alignment) join the base from the node.
  */
-function decodeSceneText(node: SceneNodeLike): SnapshotText {
+function decodeSceneText(node: SceneNodeLike, fields: SceneFields): SnapshotText {
   if (!node.getStyledTextSegments) {
-    throw new FlcmError("internal", "this text layer's styled text runs couldn't be read.", { node: { type: node.type, name: node.name, id: node.id } });
+    throw new FlcmError("internal", "this text layer's styled text runs couldn't be read.", { node: { type: "TEXT", name: node.name, id: node.id } });
   }
-  const characters = node.characters ?? "";
+  const characters = fields.characters ?? "";
   const segments = node.getStyledTextSegments(TEXT_SEGMENT_FIELDS);
 
   const base: SnapshotTextStyle = segments.length ? decodeSegmentStyle(segments[0]) : {};
-  if (node.textAlignHorizontal !== undefined) base.textAlignHorizontal = node.textAlignHorizontal;
-  if (node.textAlignVertical !== undefined) base.textAlignVertical = node.textAlignVertical;
-  if (node.textTruncation !== undefined) base.textTruncation = node.textTruncation;
-  if (node.maxLines != null) base.maxLines = node.maxLines;
+  if (fields.textAlignHorizontal !== undefined) base.textAlignHorizontal = fields.textAlignHorizontal;
+  if (fields.textAlignVertical !== undefined) base.textAlignVertical = fields.textAlignVertical;
+  if (fields.textTruncation !== undefined) base.textTruncation = fields.textTruncation;
+  if (fields.maxLines != null) base.maxLines = fields.maxLines;
 
   // Accumulated per line, projected onto SnapshotText's parallel arrays at the end.
   interface SceneLine {
@@ -1013,7 +1075,7 @@ function decodeOverflow(
 // ---------------------------------------------------------------------------
 
 async function mainComponentOf(node: SceneNodeLike): Promise<MainComponentLike | null> {
-  if (node.type !== "INSTANCE" || !node.getMainComponentAsync) return null;
+  if (!node.getMainComponentAsync) return null;
   return await node.getMainComponentAsync();
 }
 
@@ -1043,7 +1105,9 @@ function isScalarPropertyValue(value: unknown): value is boolean | string {
  * container, which is already the SLOT node in this instance's subtree — the REST adapter drops them
  * the same way.
  */
-export function decodeComponentProps(node: SceneNodeLike): NodeSnapshot["componentProperties"] {
+export function decodeComponentProps(
+  node: Pick<SceneNodeLike, "type" | "componentProperties">,
+): NodeSnapshot["componentProperties"] {
   if (node.type !== "INSTANCE" || !node.componentProperties) return undefined;
   const out: Record<string, { type: string; value: boolean | string }> = {};
   for (const [key, { type, value }] of Object.entries(node.componentProperties)) {
@@ -1061,10 +1125,10 @@ export function decodeComponentProps(node: SceneNodeLike): NodeSnapshot["compone
  * in a main component it is always the bound layer's own content, which the tree carries. `preferredValues` / `slotSettings` / `description` are
  * deliberately not carried — nothing downstream needs them to reproduce or modify an instance.
  */
-function decodePropertyDefinitions(node: SceneNodeLike): NodeSnapshot["componentPropertyDefinitions"] {
+function decodePropertyDefinitions(node: SceneNodeLike, type: string): NodeSnapshot["componentPropertyDefinitions"] {
   const owns =
-    node.type === "COMPONENT_SET" ||
-    (node.type === "COMPONENT" && node.parent?.type !== "COMPONENT_SET");
+    type === "COMPONENT_SET" ||
+    (type === "COMPONENT" && node.parent?.type !== "COMPONENT_SET");
   if (!owns || !node.componentPropertyDefinitions) return undefined;
   const out: NonNullable<NodeSnapshot["componentPropertyDefinitions"]> = {};
   for (const [key, def] of Object.entries(node.componentPropertyDefinitions)) {
@@ -1087,23 +1151,31 @@ const STYLE_SLOTS = [
   ["text", "textStyleId"],
   ["effect", "effectStyleId"],
   ["grid", "gridStyleId"],
-] as const satisfies ReadonlyArray<readonly [SnapshotStyleSlot, keyof SceneNodeLike]>;
+] as const satisfies ReadonlyArray<readonly [SnapshotStyleSlot, keyof SceneFields]>;
+
+/** The node's styled slots with their style ids, in slot order. */
+function styleSlotIds(node: SceneFields): [SnapshotStyleSlot, string][] {
+  const ids: [SnapshotStyleSlot, string][] = [];
+  for (const [slot, prop] of STYLE_SLOTS) {
+    const styleId = node[prop];
+    if (typeof styleId === "string" && styleId) ids.push([slot, styleId]);
+  }
+  return ids;
+}
 
 async function decodeStyleSlots(
-  node: SceneNodeLike,
+  ids: [SnapshotStyleSlot, string][],
   resolveToken: SceneTokenResolver,
 ): Promise<NodeSnapshot["styles"]> {
   const resolved: NonNullable<NodeSnapshot["styles"]> = {};
-  for (const [slot, prop] of STYLE_SLOTS) {
-    const styleId = node[prop];
-    if (typeof styleId !== "string" || !styleId) continue;
+  for (const [slot, styleId] of ids) {
     const style = await resolveToken("style", styleId);
     // A style's KEY is its id in the read: REST knows a style only by key (its node-local styleId
     // is a REST-only number), and the write side resolves a key as well as a plugin `S:` id.
     const id = style?.key || styleId;
     resolved[slot] = style?.name ? namedRef(id, style) : { id };
   }
-  return Object.keys(resolved).length ? resolved : undefined;
+  return resolved;
 }
 
 function namedRef(id: string, token: { name: string; nameSuffices?: boolean }): SnapshotTokenRef {
@@ -1167,18 +1239,18 @@ function decodeNodeVariables(bound: SceneNodeVariables | undefined): SnapshotNod
 }
 
 /**
- * Name every variable ref this node's own snapshot carries — node fields, paints, the text base and
- * each run. Runs after the decode because paints and segments decode synchronously; the refs are the
- * ones this node just built, so filling in `name` mutates nothing anyone else holds.
+ * Every variable ref this node's own snapshot carries — node fields, paints, the text base and each
+ * run. Gathered after the decode because paints and segments decode synchronously; the refs are the
+ * ones this node just built, so naming them mutates nothing anyone else holds.
  */
-async function nameVariables(snapshot: NodeSnapshot, resolveToken: SceneTokenResolver): Promise<void> {
+function variableRefsOf(snapshot: NodeSnapshot): SnapshotTokenRef[] {
   const paintRefs = (paints: SnapshotPaint[] | undefined) =>
     (paints ?? []).flatMap((paint) => (paint.type === "SOLID" && paint.colorVariable ? [paint.colorVariable] : []));
   const textRefs = (style: SnapshotTextStyle) => [
     ...Object.values(style.boundVariables ?? {}),
     ...paintRefs(style.fills),
   ];
-  const refs = [
+  return [
     ...Object.values(snapshot.boundVariables ?? {}),
     ...paintRefs(snapshot.fills),
     ...paintRefs(snapshot.strokes),
@@ -1186,6 +1258,9 @@ async function nameVariables(snapshot: NodeSnapshot, resolveToken: SceneTokenRes
       ? [snapshot.text.style, ...snapshot.text.lines.flat().map((run) => run.delta)].flatMap(textRefs)
       : []),
   ];
+}
+
+async function nameVariables(refs: SnapshotTokenRef[], resolveToken: SceneTokenResolver): Promise<void> {
   for (const ref of refs) {
     const variable = await resolveToken("variable", ref.id);
     if (variable?.name) Object.assign(ref, namedRef(ref.id, variable));

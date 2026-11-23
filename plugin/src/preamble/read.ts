@@ -2,16 +2,17 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { sceneFigma as figma, invalidateSceneAccess } from "./scene-access.js";
+import { sceneFigma as figma, invalidateSceneAccess, nativeSceneNode } from "./scene-access.js";
 
 import { readAnnotationCategoryNames } from "./annotation-categories.js";
 import { decodeAnnotations } from "./annotations.js";
 import { readCommentCounts } from "./comment-counts.js";
-import { Target, FindQuery, SlimHandle, ReadPredicate, GetResult, ReadNode } from "./ir.js";
+import { Target, FindQuery, SlimHandle, ReadPredicate, GetOptions, GetResult, ReadNode } from "./ir.js";
 import { keyedDescendants, readKey, identityOf } from "./identity.js";
 import { resolveTarget, resolveScanRoot, type ScanRoot } from "./target.js";
 import { type UnreadableSink, type SceneNodeLike, type SceneTokenResolver } from "./node-to-snapshot.js";
-import { readSceneDesign, type CommentCounts } from "./scene-read.js";
+import { readSceneDesign, type SceneReadRoot } from "./scene-read.js";
+import { readSlimLayouts } from "./slim-read.js";
 import { rejectUnknownKeys, showValue } from "./validate.js";
 import { registerRead } from "./egress.js";
 import { FlcmError, callAgentCode } from "./flcm-error.js";
@@ -20,6 +21,7 @@ import { warnings } from "./warnings.js";
 import { mapInBatches } from "./batches.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
+import { emptySceneReadTimings, recordSceneReadPhases, timeSceneReadPhase } from "./read-phases.js";
 import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, readHasArtboard, type SimplifiedNode } from "@framelink/core";
 
 /**
@@ -44,20 +46,32 @@ function liveTokenResolver(): SceneTokenResolver {
   };
 }
 
-// The adapter's structural view narrows plugin typings at this boundary. The resulting data is
-// complete in the sandbox; registration defers every lossy decision until host egress.
-// `inContext` reads the node under its live parent (simplify's `placement`), so a nested target
-// keeps the sizing and position it has as a child. A scan root takes none: it is never a hit.
+// Every root reads under its live parent (simplify's placement), so a nested target keeps the sizing
+// and position it has as a child. The resulting data is complete in the sandbox; registration defers
+// every lossy decision until host egress.
 async function simplifyScene(
-  node: PageNode | SceneNode,
+  nodes: readonly (PageNode | SceneNode)[],
   unreadable: UnreadableSink,
   categories?: ReadonlyMap<string, string>,
-  inContext = false,
+  depth?: number,
 ): Promise<import("@framelink/core").SimplifyResult> {
-  const full = await simplifyLive(node, unreadable, categories, inContext, await readCommentCounts());
-  for (const node of full.nodes) registerNode(node);
-  for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
-  registerRead(full.components, () => project(full).components);
+  const timings = emptySceneReadTimings();
+  const comments = await timeSceneReadPhase("comments", timings, readCommentCounts);
+  const full = await readSceneDesign(nodes.map(inContext), {
+    resolveToken: liveTokenResolver(),
+    annotationCategories: categories ?? await readAnnotationCategoryNames(),
+    unreadable,
+    comments,
+    depth,
+    countDescendants: (node) => (nativeSceneNode(node as SceneNode) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: [] }).length,
+    timings,
+  });
+  await timeSceneReadPhase("register", timings, () => {
+    for (const node of full.nodes) registerNode(node);
+    for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
+    registerRead(full.components, () => project(full).components);
+  });
+  recordSceneReadPhases(nodes.length, timings);
   return full;
   function registerNode(node: SimplifiedNode): void {
     registerRead(node, () => projectNames(projectReadNode(node, full)));
@@ -65,21 +79,10 @@ async function simplifyScene(
   }
 }
 
-async function simplifyLive(
-  node: PageNode | SceneNode,
-  unreadable: UnreadableSink,
-  categories: ReadonlyMap<string, string> | undefined,
-  inContext: boolean,
-  comments?: CommentCounts,
-): Promise<import("@framelink/core").SimplifyResult> {
+// A page's parent is the document, which gives a read no context.
+function inContext(node: PageNode | SceneNode): SceneReadRoot {
   const parent = node.parent;
-  return readSceneDesign([sceneView(node)], {
-    parent: inContext && parent && parent.type !== "DOCUMENT" ? sceneView(parent) : undefined,
-    resolveToken: liveTokenResolver(),
-    annotationCategories: categories ?? await readAnnotationCategoryNames(),
-    unreadable,
-    comments,
-  });
+  return { node: sceneView(node), parent: parent && parent.type !== "DOCUMENT" ? sceneView(parent) : undefined };
 }
 
 /**
@@ -109,11 +112,29 @@ function reportUnreadable(verb: string, unreadable: UnreadableSink): void {
 // whole as a NodeSpec (ir.ts ReadNode).
 const asReadNode = (node: SimplifiedNode): ReadNode => node as ReadNode;
 
-/** Read the complete subtree, including hidden targets and instance descendants. */
-export async function get(target: Target): Promise<GetResult> {
+const GET_OPTION_KEYS: ReadonlySet<string> = new Set(["depth"]);
+
+// Agent input: a depth that isn't a whole number of levels would cut somewhere nobody asked for.
+function readGetDepth(options: unknown): number | undefined {
+  if (options === undefined) return undefined;
+  rejectUnknownKeys(options, GET_OPTION_KEYS, "the options", { noun: "option", reference: "reads" });
+  const { depth } = options as GetOptions;
+  if (depth === undefined) return undefined;
+  if (typeof depth !== "number" || !Number.isInteger(depth) || depth < 1) {
+    throw new FlcmError("authoring", "must be a positive whole number of levels below the target — got " + showValue(depth) + ".", { path: "depth" });
+  }
+  return depth;
+}
+
+/**
+ * Read the subtree, including hidden targets and instance descendants: all of it, or `depth`
+ * levels of children, each cut node marked with how much lies under it.
+ */
+export async function get(target: Target, options?: GetOptions): Promise<GetResult> {
+  const depth = readGetDepth(options);
   const node = await resolveTarget(target);
   const unreadable: UnreadableSink = new Set();
-  const full = await simplifyScene(node, unreadable, undefined, true);
+  const full = await simplifyScene([node], unreadable, undefined, depth);
   reportUnreadable("get", unreadable);
   const { nodes, components } = full;
   const note = readHasArtboard(nodes) ? ARTBOARD_READ_NOTE : undefined;
@@ -132,16 +153,10 @@ export async function get(target: Target): Promise<GetResult> {
 
 // ---- locate: find / findOne / selection → SlimHandle[] ----
 //
-// The slim shape is a SPARSE PROJECTION of `get`'s full canonical shape (Invariant 1): every sizing/layout
-// leaf is the ONE core's own output, so slim and get can't drift. To get each hit its IN-CONTEXT geometry
-// (a real px on an authored-fixed axis, "fill"/"hug" intent otherwise, out-of-flow position/left/top), the
-// core must see the hit with its real parent — so we simplify the whole scan-root subtree ONCE and index
-// every node by id, rather than simplifying each hit with its own context parent. `findAll` only ever returns
-// DESCENDANTS of the scan root, so every hit is a non-root node in that index and reads in-context.
-//
-// v1 cost: a query find still materializes the whole scan scope to build the index. Phase 4's hybrid filter
-// (declarative query pre-filters cheaply; only survivors materialize) is where that gets cut — `within`
-// scopes the scan today.
+// A locate costs what it returns. The query filters live nodes by cheap facets. A slim hit is then read
+// alone under its live parent, so the core still computes its in-context sizing words (Invariant 1)
+// from only the fields they take (slim-read.ts). A predicate needs the full shape: only the outermost
+// candidates are read in full, each under its parent, and every nested candidate is taken from there.
 
 const FIND_KEYS = ["type", "name", "key", "within", "hasAnnotations"] as const;
 // Tie the runtime allow-list to FindQuery: a new facet on the type that isn't listed here fails typecheck,
@@ -172,18 +187,6 @@ function matchesQuery(node: SceneNode, query: FindQuery): boolean {
     if (!pattern.test(node.name)) return false;
   } else if (query.name && !node.name.toLowerCase().includes(query.name.toLowerCase())) return false;
   return true;
-}
-
-// Index every descendant so predicates receive the same full shape as get.
-async function simplifiedIndex(root: ScanRoot, unreadable: UnreadableSink, categories: ReadonlyMap<string, string>): Promise<Map<string, SimplifiedNode>> {
-  const { nodes } = await simplifyScene(root, unreadable, categories);
-  const index = new Map<string, SimplifiedNode>();
-  const walk = (node: SimplifiedNode): void => {
-    index.set(node.id, node);
-    node.children?.forEach(walk);
-  };
-  nodes.forEach(walk);
-  return index;
 }
 
 // Project a live hit + its core-simplified twin into a SlimHandle. IDENTITY (id/type/name/key/text) comes
@@ -220,21 +223,22 @@ function projectSlim(node: SceneNode, simplified: SimplifiedNode, categories: Re
   return slim;
 }
 
-// Project a set of hits into SlimHandles against ONE simplify index built over `indexRoot` (the hits'
-// common ancestor, so each reads in-context). Empty stays empty without paying to materialize the scope.
-async function projectHits(hits: readonly SceneNode[], indexRoot: ScanRoot, unreadable: UnreadableSink): Promise<SlimHandle[]> {
-  if (!hits.length) return [];
+// Each hit read alone, under its live parent. Empty stays empty without reading anything.
+async function projectHits(hits: readonly SceneNode[], unreadable: UnreadableSink): Promise<SlimHandle[]> {
+  const readable = hits.filter((hit) => {
+    if (isReadableSceneNode(hit)) return true;
+    unreadable.add(hit.id);
+    return false;
+  });
+  if (!readable.length) return [];
   const categories = await readAnnotationCategoryNames();
-  const index = await simplifiedIndex(indexRoot, unreadable, categories);
-  return readHits(hits, index, unreadable).map(([node, simplified]) => projectSlim(node, simplified, categories));
+  const layouts = await readSlimLayouts(readable.map(inContext), liveTokenResolver(), await readCommentCounts());
+  return readable.map((hit, i) => projectSlim(hit, layouts[i], categories));
 }
 
-// The predicate path of find (the hybrid filter). The declarative query has already pre-filtered live nodes
-// cheaply; each surviving candidate now needs its FULL EXPANDED read shape to hand to the predicate. That
-// shape is the same core-simplified SimplifiedNode projectHits reads for the slim projection, so ONE
-// whole-scope simplify feeds both — the predicate adds no second per-candidate materialization pass. A
-// candidate the core dropped (a collapsed-SVG interior with no standalone read shape) can't satisfy a
-// styling predicate and is excluded rather than handed an `undefined` the closure would crash dereferencing.
+// The predicate path of find. Each candidate is handed its full read shape, as `get` would give it. Only
+// the outermost candidates are read, each with its subtree under its own parent, in one read sharing
+// one pass over component definitions; a nested candidate's shape is its node inside that read.
 async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: ReadPredicate, unreadable: UnreadableSink): Promise<SlimHandle[]> {
   if (hits.length > FIND_MATERIALIZE_CAP) {
     throw new FlcmError(
@@ -245,12 +249,31 @@ async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: R
   }
   if (!hits.length) return [];
   const categories = await readAnnotationCategoryNames();
-  const index = await simplifiedIndex(root, unreadable, categories);
-  const read = readHits(hits, index, unreadable);
+  const { nodes } = await simplifyScene(outermost(hits, root), unreadable, categories);
+  const read = readHits(hits, indexById(nodes), unreadable);
   // Awaited because an async predicate's Promise is always truthy. Batched, so a predicate that calls flcm
   // per candidate doesn't open thousands of reads at once.
   const verdicts = await mapInBatches(read, ([, simplified]) => callAgentCode(predicate, simplified));
   return read.filter((_, i) => verdicts[i]).map(([hit, simplified]) => projectSlim(hit, simplified, categories));
+}
+
+// The candidates with no candidate above them, up to the scan root.
+function outermost(hits: readonly SceneNode[], root: ScanRoot): SceneNode[] {
+  const ids = new Set(hits.map((hit) => hit.id));
+  return hits.filter((hit) => {
+    for (let up = hit.parent; up && up.id !== root.id; up = up.parent) if (ids.has(up.id)) return false;
+    return true;
+  });
+}
+
+function indexById(nodes: readonly SimplifiedNode[]): Map<string, SimplifiedNode> {
+  const index = new Map<string, SimplifiedNode>();
+  const walk = (node: SimplifiedNode): void => {
+    index.set(node.id, node);
+    node.children?.forEach(walk);
+  };
+  nodes.forEach(walk);
+  return index;
 }
 
 // A bare string is deliberately NOT accepted as a query (ruled 2026-08-08). Target resolution can
@@ -278,8 +301,8 @@ function rejectStringQuery(query: unknown, verb: string): void {
  * alongside the layout projection.
  *
  * An optional `predicate` filters by anything in the full read shape ("every frame with a white fill"): the
- * query pre-filters live nodes, then a whole-scope simplify supplies their expanded canonical shapes.
- * A predicate-only find materializes every candidate, up to the admission cap (see FIND_MATERIALIZE_CAP).
+ * query pre-filters live nodes, then each candidate is read in full, as `get` reads it. A predicate-only
+ * find reads every candidate, up to the admission cap (see FIND_MATERIALIZE_CAP).
  */
 export async function find(query: FindQuery = {}, predicate?: ReadPredicate): Promise<SlimHandle[]> {
   invalidateSceneAccess();
@@ -313,7 +336,7 @@ export async function find(query: FindQuery = {}, predicate?: ReadPredicate): Pr
     unreadable.add(node.id);
     return false;
   });
-  const result = predicate ? await filterByPredicate(hits, root, predicate, unreadable) : await projectHits(hits, root, unreadable);
+  const result = predicate ? await filterByPredicate(hits, root, predicate, unreadable) : await projectHits(hits, unreadable);
   reportUnreadable("find", unreadable);
   return result;
 }
@@ -338,20 +361,19 @@ export async function findOne(query: FindQuery = {}, predicate?: ReadPredicate):
 
 /**
  * flcm.selection — the user's current selection as SlimHandles (same shape as find). The primary on-ramp
- * for "edit the selected frame/button/text" tasks. Selection lives on the current page, so the page is
- * read once; selected nodes are its descendants and read in-context.
+ * for "edit the selected frame/button/text" tasks. Each selected node is read alone, in context.
  */
 export async function selection(): Promise<SlimHandle[]> {
   invalidateSceneAccess();
   const selected = figma.currentPage.selection;
   const unreadable: UnreadableSink = new Set();
-  const result = await projectHits(selected, figma.currentPage, unreadable);
+  const result = await projectHits(selected, unreadable);
   reportUnreadable("selection", unreadable);
   return result;
 }
 
 
-// Pair each live hit with its read shape. A hit the read omitted sits inside a container Figma could
+// Pair each live candidate with its read shape. One the read omitted sits inside a container Figma could
 // not list; it joins the unreadable report rather than failing the whole search.
 function readHits(hits: readonly SceneNode[], index: ReadonlyMap<string, SimplifiedNode>, unreadable: UnreadableSink): [SceneNode, SimplifiedNode][] {
   const read: [SceneNode, SimplifiedNode][] = [];

@@ -172,7 +172,7 @@ At the `return` and `console` boundary, unchanged read objects are projected whe
 {"id":"12:34","elided":{"children":4200}}
 ```
 
-A null size means a REST depth limit dropped the list upstream, so its size is unknown. To see what was cut, `flcm.get` it in a fresh call and return the field or a summary — `return (await flcm.get("12:34")).node.children.map(n => ({ id: n.id, type: n.type, name: n.name }));` — never rerun editing code to expand output. A marker-only object such as `{ elided: { children: 4200 } }` left in a spec's `children` keeps the live children it stands for; it is never a node to create or edit.
+To orient in a large or unfamiliar file, list the pages (`flcm.page.current()` returns them), read one at `await flcm.get(pageId, { depth: 1 })`, then open the big frames. `depth` keeps that many levels of children, and each node cut there carries `elided.depth: { children, descendants }` in the read your code holds, not only in what reaches you: the count of layers under it, hidden ones included, so the sizes show which branch to open: `return (await flcm.get(pageId, { depth: 1 })).node.children.map(n => ({ id: n.id, name: n.name, layers: n.elided?.depth?.descendants }));`. A count is null where nothing could count it: a node Figma couldn't list, or data from a whole-file REST depth read. To see a field cut for size, `flcm.get` the node in a fresh call and return the field or a summary; never rerun editing code to expand output. A depth-cut node pasted back keeps the live children it didn't read, and so does a marker-only object such as `{ elided: { children: 4200 } }` left in a spec's `children`; neither is ever a node to create or edit.
 
 `session.last` holds a detached snapshot of the full return of the previous successful call in this session, from before projection, when that return was plain data; otherwise it is undefined, as it is after a call that returns nothing. A failed call leaves it, and any session writes the call made, in place. Survey `session.last` instead of re-reading, and return a summary of it to keep output small.
 
@@ -209,7 +209,7 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 | `await flcm.detach(target)` | a FRAME handle | Detach an instance. Root and descendant ids change. |
 | `await flcm.edit(target, changes)` | an updated handle | Apply only the named props. Structure changes use placement verbs. |
 | `await flcm.editMany(entries)` | updated handles in entry order | One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes. |
-| `await flcm.get(target)` | { node, components? } | Expanded read data. Pass node directly to a placement verb to move and edit it. components contains shared definitions. |
+| `await flcm.get(target, { depth? })` | { node, components? } | Expanded read data. Pass node directly to a placement verb to move and edit it. components contains shared definitions. depth keeps that many levels of children; each node cut there gets elided.depth: { children, descendants }, so get(page, { depth: 1 }) shows which top-level frames are big before you open one. |
 | `await flcm.find(query?, predicate?)` | slim handles[] | Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it. |
 | `await flcm.findOne(query?, predicate?)` | one slim handle | Like find; throws unless exactly one matches. |
 | `await flcm.selection()` | slim handles[] | The current selection. |

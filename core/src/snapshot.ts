@@ -431,6 +431,16 @@ export interface SnapshotAnnotation {
   properties?: string[];
 }
 
+/**
+ * How much lies under a node a depth limit cut: its direct children and everything below them,
+ * hidden layers included, counted before SVG collapse or hidden filtering, the node itself
+ * excluded. `null` means the producer can't know (a whole-file REST read), never zero.
+ */
+export interface DepthCutCounts {
+  children: number | null;
+  descendants: number | null;
+}
+
 export interface NodeSnapshot {
   vectorPaths?: { data: string; windingRule: "NONZERO" | "EVENODD" | "NONE" }[];
   locked?: boolean;
@@ -461,6 +471,12 @@ export interface NodeSnapshot {
    * the other — the components pass tells an emptied container from an untouched one by it.
    */
   children?: NodeSnapshot[];
+  /**
+   * Set by a producer that stopped reading below this node (a depth-limited plugin read): how much
+   * it holds, counted without reading it. `children` is then absent, and projection reports these
+   * counts rather than mistaking the node for a leaf.
+   */
+  depthCutCounts?: DepthCutCounts;
 
   // ------------------------------------------------------------------------
   // Layout traits — a node's own box and how it sits in its parent's layout.

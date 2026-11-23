@@ -9,17 +9,16 @@ import type { SimplifyResult } from "./simplify.js";
 import type { NodeSnapshot } from "./snapshot.js";
 import type { SimplifiedNode, Elision } from "./types.js";
 
-export interface ProjectOptions {
-  maxDepth?: number;
-}
-
-/** Project copies the runtime tree; cuts never mutate data an agent is still using. */
-export function project(full: SimplifyResult, options: ProjectOptions = {}): SimplifyResult {
-  return projectTrees(full.nodes, readContext(full), options);
+/**
+ * Project copies the runtime tree; cuts never mutate data an agent is still using. A depth limit is
+ * not a projection cut: `simplify` already stopped there, so the tree it hands over is the cut tree.
+ */
+export function project(full: SimplifyResult): SimplifyResult {
+  return projectTrees(full.nodes, readContext(full));
 }
 
 export function projectReadNode(node: SimplifiedNode, full: SimplifyResult): SimplifiedNode {
-  const result = projectTrees([node], readContext(full), {});
+  const result = projectTrees([node], readContext(full));
   return (
     result.nodes[0] ?? {
       id: node.id,
@@ -29,23 +28,12 @@ export function projectReadNode(node: SimplifiedNode, full: SimplifyResult): Sim
   );
 }
 
-function projectTrees(
-  roots: SimplifiedNode[],
-  context: ReadContext,
-  options: ProjectOptions,
-): SimplifyResult {
+function projectTrees(roots: SimplifiedNode[], context: ReadContext): SimplifyResult {
   const notes = createComponentNotes();
   const cuts = new Map<string, Elision>();
-  const cut = (node: SimplifiedNode, field: string, value: unknown) => {
-    const list = cuts.get(node.id) ?? {};
-    list[field] = JSON.stringify(value)?.length ?? null;
-    cuts.set(node.id, list);
-  };
-  const walk = (
-    input: SimplifiedNode[],
-    depth: number,
-    insideDefinition: boolean,
-  ): SimplifiedNode[] => {
+  const cut = (node: SimplifiedNode, field: "d" | "vectorPaths" | "children", value: unknown) =>
+    cuts.set(node.id, { ...cuts.get(node.id), [field]: JSON.stringify(value).length });
+  const walk = (input: SimplifiedNode[], insideDefinition: boolean): SimplifiedNode[] => {
     const out: SimplifiedNode[] = [];
     for (const full of input) {
       const snapshot = context.snapshots.get(full);
@@ -81,8 +69,9 @@ function projectTrees(
         const provenance = context.notes.components.get(id);
         if (provenance) notes.components.set(id, provenance);
       }
+      // The snapshot's variants, not the simplified children: a set at a depth cut emits none.
       if (full.type === "COMPONENT_SET")
-        for (const child of children ?? []) {
+        for (const child of snapshot.children ?? []) {
           const provenance = context.notes.components.get(child.id);
           if (provenance) notes.components.set(child.id, provenance);
         }
@@ -90,46 +79,37 @@ function projectTrees(
         notes.instanceEdits.set(full.id, context.notes.instanceEdits.get(full.id)!);
       if (context.notes.unverifiedDefinitions.has(full.id))
         notes.unverifiedDefinitions.add(full.id);
-      const atLimit = options.maxDepth !== undefined && depth >= options.maxDepth;
-      if (children?.length && !atLimit) {
+      if (children?.length) {
         const order = computeGridChildOrder(snapshot) ?? children.map((_, i) => i);
         const ordered = order.map((i) => children[i]);
-        const projected = walk(
-          ordered,
-          depth + 1,
-          childrenInsideDefinition(full, insideDefinition),
-        );
+        const projected = walk(ordered, childrenInsideDefinition(full, insideDefinition));
         if (projected.length) {
           const kept = collapseSvgContainers(snapshot, node, projected);
           if (kept.length) node.children = kept;
         }
         if ((node.children?.length ?? 0) !== children.length) cut(full, "children", children);
-      } else if (children?.length && atLimit) cut(full, "children", children);
-      // A depth-limited REST response can omit the child list before core ever sees it.
-      if (
-        children === undefined &&
-        options.maxDepth !== undefined &&
-        CONTAINER_TYPES.has(snapshot.type)
-      )
-        cut(full, "children", undefined);
-      if (!atLimit && children && !node.children && node.type !== "IMAGE-SVG")
+      }
+      if (children && !node.children && node.type !== "IMAGE-SVG")
         notes.emptiedContainers.add(node.id);
       out.push(node);
     }
     return out;
   };
-  const nodes = walk(roots, 0, false);
-  const definitions = walk(context.definitions, 0, false);
+  const nodes = walk(roots, false);
+  const definitions = walk(context.definitions, false);
   const components = extractComponents(nodes, notes, definitions);
   const result: SimplifyResult = { nodes, styles: {}, templates: {}, components };
-  // Markers attach after diffing so they cannot change component deltas; compression keeps them
-  // out of template bodies for the same reason.
+  // Size markers attach after diffing so they cannot change component deltas. A depth marker is
+  // already on the node while diffing (diffNode reads it); DIFF_SKIP_KEYS keeps it out of deltas,
+  // and compression keeps both out of template bodies.
   const mark = (list: SimplifiedNode[], donorId?: string) => {
     for (const node of list) {
       // A donated body is keyed in the definition's id space; its cuts were recorded on the donor.
       const fullId = donorId ? liveSublayerId(donorId, componentPath(node.id)) : node.id;
-      const entries = cuts.get(fullId);
-      if (entries && Object.keys(entries).length) node.elided = entries;
+      // A depth cut rides in on the node from simplify; the projection's own size cuts join it.
+      const entries = { ...node.elided, ...cuts.get(fullId) };
+      if (Object.keys(entries).length) node.elided = entries;
+      else delete node.elided;
       if (node.children) mark(node.children, donorId);
       for (const delta of Object.values(node.overrides ?? {}))
         if (delta.children) mark(delta.children, donorId);
@@ -259,26 +239,24 @@ export function isElision(value: unknown): value is { elided: Elision } {
     Array.isArray(value.elided)
   )
     return false;
-  const sizes = Object.values(value.elided);
+  const entries = Object.entries(value.elided);
   return (
-    sizes.length > 0 &&
-    sizes.every(
-      (size) =>
-        size === null || (typeof size === "number" && Number.isSafeInteger(size) && size >= 0),
-    )
+    entries.length > 0 &&
+    entries.every(([key, entry]) => (key === "depth" ? isDepthCutCounts(entry) : isCount(entry)))
   );
 }
 
-const CONTAINER_TYPES = new Set([
-  "DOCUMENT",
-  "CANVAS",
-  "PAGE",
-  "FRAME",
-  "GROUP",
-  "INSTANCE",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "SECTION",
-  "SLOT",
-  "BOOLEAN_OPERATION",
-]);
+const isCount = (value: unknown): boolean =>
+  value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+
+function isDepthCutCounts(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  return (
+    keys.length === 2 &&
+    "children" in value &&
+    "descendants" in value &&
+    isCount(value.children) &&
+    isCount(value.descendants)
+  );
+}

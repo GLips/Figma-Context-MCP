@@ -37,7 +37,7 @@ import {
 export { INPUT_ALIASES };
 import type {
   FillInput, WriteImageUrl, Handle,
-  ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetResult, ReadNode,
+  ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetOptions, GetResult, ReadNode,
   PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput,
   ComponentPropertyDefinitionEdits, ComponentPropertyBindingEdit,
   VariableInput, StyleInput, TokenIdentityInput, DesignTokens, DesignTokenLibraryQuery, LibraryDesignTokens, DesignTokenUsedQuery, UsedDesignTokens,
@@ -795,8 +795,9 @@ export interface Flcm {
   clone(target: Target, props: CloneProps, parent?: Target): Promise<Handle>;
   measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; lines?: number; oneLineWidth?: number; warnings?: WarningRecord[] }>;
   replace(target: Target, replacement: NodeSpec): Promise<AuthoredTree>;
-  // Complete runtime tree, including hidden and inherited children, plus component definitions.
-  get(target: Target): Promise<GetResult>;
+  // Complete runtime tree, including hidden and inherited children, plus component definitions. With
+  // `depth`, only that many levels of children; each node cut there carries `elided.depth`, counting what lies under it.
+  get(target: Target, options?: GetOptions): Promise<GetResult>;
   // Locate: every node matching the query, as slim handles (identity + a cheap layout world-model). May be
   // empty; AND-combines the query keys (default scope: current page). The query is a FILTER, not an
   // address — only `within` takes a target (id/key/handle); the other keys are match conditions, and a
@@ -861,7 +862,7 @@ export const VERBS: VerbDoc[] = [
   {"category": "component", "signature": "await flcm.detach(target)", "builds": "a FRAME handle", "args": "Detach an instance. Root and descendant ids change."},
   {"category": "edit", "signature": "await flcm.edit(target, changes)", "builds": "an updated handle", "args": "Apply only the named props. Structure changes use placement verbs."},
   {"category": "edit", "signature": "await flcm.editMany(entries)", "builds": "updated handles in entry order", "args": "One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes."},
-  {"category": "read", "signature": "await flcm.get(target)", "builds": "{ node, components? }", "args": "Expanded read data. Pass node directly to a placement verb to move and edit it. components contains shared definitions."},
+  {"category": "read", "signature": "await flcm.get(target, { depth? })", "builds": "{ node, components? }", "args": "Expanded read data. Pass node directly to a placement verb to move and edit it. components contains shared definitions. depth keeps that many levels of children; each node cut there gets elided.depth: { children, descendants }, so get(page, { depth: 1 }) shows which top-level frames are big before you open one."},
   {"category": "read", "signature": "await flcm.find(query?, predicate?)", "builds": "slim handles[]", "args": "Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it."},
   {"category": "read", "signature": "await flcm.findOne(query?, predicate?)", "builds": "one slim handle", "args": "Like find; throws unless exactly one matches."},
   {"category": "read", "signature": "await flcm.selection()", "builds": "slim handles[]", "args": "The current selection."},

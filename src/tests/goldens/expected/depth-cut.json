@@ -1,0 +1,83 @@
+{
+  "name": "Depth Cut",
+  "note": "Figma artboards are always fixed-size, even in responsive designs: the width is the screen it was drawn at, not necessarily a constraint.",
+  "nodes": [
+    {
+      "id": "40:1",
+      "name": "Screen",
+      "type": "FRAME",
+      "artboard": true,
+      "width": 200,
+      "height": 100,
+      "children": [
+        {
+          "id": "40:2",
+          "name": "Badge",
+          "type": "INSTANCE",
+          "width": 60,
+          "height": 30,
+          "left": 10,
+          "top": 10,
+          "componentId": "40:9",
+          "elided": {
+            "depth": {
+              "children": 1,
+              "descendants": 1
+            }
+          }
+        },
+        {
+          "id": "40:3",
+          "name": "Icon",
+          "type": "FRAME",
+          "width": 8,
+          "height": 8,
+          "left": 80,
+          "top": 10,
+          "elided": {
+            "depth": {
+              "children": 1,
+              "descendants": 1
+            }
+          }
+        },
+        {
+          "id": "40:5",
+          "name": "Group",
+          "type": "FRAME",
+          "width": 40,
+          "height": 40,
+          "left": 100,
+          "top": 10,
+          "elided": {
+            "depth": {
+              "children": 1,
+              "descendants": 2
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "40:9": {
+      "type": "COMPONENT",
+      "name": "Badge",
+      "key": "badge-key",
+      "children": [
+        {
+          "id": "40:10",
+          "name": "Dot",
+          "type": "FRAME",
+          "width": 20,
+          "height": 20,
+          "left": 5,
+          "top": 5,
+          "fill": "#0000FF"
+        }
+      ]
+    }
+  },
+  "styles": {},
+  "templates": {}
+}

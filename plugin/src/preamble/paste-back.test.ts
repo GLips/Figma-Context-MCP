@@ -300,3 +300,48 @@ test("a clamped text reads back its lineClamp, and the read renders a text clamp
   const copy = await figma.getNodeByIdAsync((await flcm.render(read)).id!) as any;
   assert.deepEqual([copy.maxLines, copy.textTruncation], [2, "ENDING"]);
 });
+
+test("a depth-cut read pasted back keeps every live child it didn't read", async () => {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  // Read from the page at depth 1, the component's children are read in full while its instance,
+  // in the holder, sits one level past the cut: the sandbox read stops there and counts its children.
+  const comp = await flcm.component(
+    { type: "FRAME", layout: { mode: "row", gap: 4 }, children: [{ type: "RECTANGLE", width: 8, height: 8 }, { type: "TEXT", text: "Label" }] },
+    { name: "Chip" },
+  );
+  const holder = await flcm.render({ type: "FRAME", left: 300, layout: { mode: "column" }, children: [{ type: "INSTANCE", componentId: comp.id }] });
+  const state = async () => stableStringify((await flcm.get(holder)).node);
+  const before = await state();
+  for (const paste of [async (read: unknown) => read, (value: unknown) => overTheWire(figma, value)]) {
+    const page = (await flcm.get((await flcm.page.current()).page.id, { depth: 1 })).node;
+    await flcm.render(await paste(page.children!.find((node) => node.id === holder.id)) as any);
+    assert.equal(await state(), before);
+  }
+});
+
+test("a depth cut through nested instances states no override, and pastes back unchanged", async () => {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  // Shapes alone with no auto-layout: read in full, the definition's copy collapses to an SVG.
+  const inner = await flcm.component(
+    { type: "FRAME", width: 8, height: 8, children: [{ type: "RECTANGLE", width: 8, height: 8 }] },
+    { name: "Dot" },
+  );
+  const outer = await flcm.component(
+    { type: "FRAME", layout: { mode: "row" }, children: [{ type: "INSTANCE", componentId: inner.id }] },
+    { name: "Pair" },
+  );
+  const holder = await flcm.render({ type: "FRAME", left: 300, layout: { mode: "column" }, children: [{ type: "INSTANCE", componentId: outer.id }] });
+  // The file's warning registry outlives each test's mock, so an earlier test's ids can raise
+  // warnings here; the structure is what a paste-back must keep.
+  const state = async () => JSON.stringify(JSON.parse(stableStringify((await flcm.get(holder)).node), (key, value) => (key === "warnings" ? undefined : value)));
+  const before = await state();
+  // Depth 1 cuts at the outer instance, depth 2 at the inner one, whose definition still has children.
+  for (const depth of [1, 2]) {
+    const wired = await overTheWire(figma, (await flcm.get(holder, { depth })).node);
+    assert.doesNotMatch(JSON.stringify(wired), /"overrides"/, `depth ${depth}`);
+    await flcm.render(wired as any);
+    assert.equal(await state(), before, `depth ${depth}`);
+  }
+});

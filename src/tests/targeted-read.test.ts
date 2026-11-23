@@ -40,7 +40,8 @@ function fileOf(...topLevel: object[]): GetFileResponse {
 
 async function read(file: GetFileResponse | GetFileNodesResponse, nodeId?: string) {
   const { snapshots, placement } = parseRestResponse(file, nodeId);
-  const { nodes } = await simplify(snapshots, { placement });
+  const placements = placement && new Map([[snapshots[0].id, placement]]);
+  const { nodes } = await simplify(snapshots, { placements });
   return nodes[0];
 }
 
@@ -83,7 +84,7 @@ describe("targeted REST reads", () => {
     expect([screen.width, screen.artboard, screen.left]).toEqual([402, true, undefined]);
     expect(throughParent.artboard).toBeUndefined();
     const inSection = await read(file, "5:2");
-    expect([inSection.width, inSection.artboard, inSection.left]).toEqual([402, true, undefined]);
+    expect([inSection.width, inSection.artboard, inSection.left]).toEqual([402, true, 40]);
   });
 
   it("place a grid child against siblings the ancestor chain leaves out", async () => {

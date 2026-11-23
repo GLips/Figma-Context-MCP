@@ -41,7 +41,7 @@ const parameters = {
     .positive()
     .optional()
     .describe(
-      "How many levels of children to include. Only for when the user asks for a depth; the elided map is how to go deeper.",
+      "How many levels of children to include below the node, or below each page for a whole file. Use it on a large or unfamiliar file: read at depth 1 or 2, find the branch you need, then read that node in full. A node cut here lists elided.depth: { children, descendants }, the count of layers under it, so you can tell big branches from small.",
     ),
   format: z
     .enum(["tree", "yaml", "json"])
@@ -149,7 +149,7 @@ async function getFigmaData(
 export const getFigmaDataTool = {
   name: "get_figma_data",
   description:
-    "Read a Figma file or node as a simplified design tree: layout, text, styles, components and image references. Pass the node from the user's link; a whole file is large. A cut is listed in an elided field map with its size in JSON characters (null means a depth limit dropped it); fetch a node's cut children with the same fileKey and its nodeId. Hidden layers, vector paths and the shapes inside an icon collapsed to IMAGE-SVG are left out of every REST read, so fetching again won't recover them; the Framelink plugin reads them live. Figma annotations are not included (the REST API does not expose them). A frame marked artboard is always fixed-size in Figma, even in a responsive design: its width is the screen it was drawn at, not necessarily a constraint.",
+    "Read a Figma file or node as a simplified design tree: layout, text, styles, components and image references. Pass the node from the user's link; a whole file is large. A cut is listed in an elided field map: a field's size in JSON characters, or for a depth cut, elided.depth with how many layers, hidden ones too, lie under the node. Those counts are null on a whole-file depth read, which Figma cuts before they can be counted; to rank branches by size, read a node at depth, or read live through the Framelink plugin. Fetch a node's cut children with the same fileKey and its nodeId. Hidden layers, vector paths and the shapes inside an icon collapsed to IMAGE-SVG are left out of every REST read, so fetching again won't recover them; the Framelink plugin reads them live. Figma annotations are not included (the REST API does not expose them). A frame marked artboard is always fixed-size in Figma, even in a responsive design: its width is the screen it was drawn at, not necessarily a constraint.",
   parametersSchema,
   handler: getFigmaData,
 } as const;
