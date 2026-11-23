@@ -90,7 +90,7 @@ export function watchReadChanges(pace: ThreadPacer): ReadChangeWatch {
     async close(taken) {
       const wrote = committedVerbCount() !== committedAtStart;
       try {
-        if (madeDuringRead()) for (const until = Date.now() + LAST_EVENTS_WAIT_MS; Date.now() < until; ) await pace.pauseNow();
+        if (madeDuringRead()) await pace.pauseNow(LAST_EVENTS_WAIT_MS);
       } finally {
         stop();
       }

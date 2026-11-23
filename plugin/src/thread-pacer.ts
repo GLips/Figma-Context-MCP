@@ -39,8 +39,11 @@ export interface ThreadPacer {
    * after another, and those behind must wait out the next pause the ones ahead used the time up for.
    */
   readonly due: () => Promise<void> | undefined;
-  /** A pause now, however long the work has run. */
-  pauseNow(): Promise<void>;
+  /**
+   * A pause now, however long the work has run, lasting at least `atLeastMs`: Figma gets its thread
+   * back again and again until then, as one pause. A pending pause is returned as it is.
+   */
+  pauseNow(atLeastMs?: number): Promise<void>;
   stats(): ThreadPaceStats;
   /** When the latest pause that has ended began; undefined before the first one ends. */
   lastPauseStartedAt(): number | undefined;
@@ -65,11 +68,14 @@ export function createThreadPacer({ isFigmaShowing, yieldThread, interrupt }: Th
   let lastPauseStartedAt: number | undefined;
   let lastPauseMs = 0;
   const stats: ThreadPaceStats = { pauses: 0, pausedMs: 0, longestStretchMs: 0 };
-  const pause = (): Promise<void> => {
+  const pause = (atLeastMs = 0): Promise<void> => {
     if (pending) return pending;
     const pausedAt = Date.now();
     stats.longestStretchMs = Math.max(stats.longestStretchMs, pausedAt - resumedAt);
-    const yielded = yieldThread();
+    const yielded = (async () => {
+      do await yieldThread();
+      while (Date.now() - pausedAt < atLeastMs);
+    })();
     pending = (interrupt ? interrupt(yielded) : yielded).finally(() => {
       resumedAt = Date.now();
       lastPauseStartedAt = pausedAt;
@@ -90,7 +96,7 @@ export function createThreadPacer({ isFigmaShowing, yieldThread, interrupt }: Th
   };
   return {
     due,
-    pauseNow: pause,
+    pauseNow: (atLeastMs) => pause(atLeastMs),
     stats: () => ({ ...stats, longestStretchMs: Math.max(stats.longestStretchMs, pending ? 0 : Date.now() - resumedAt) }),
     lastPauseStartedAt: () => lastPauseStartedAt,
   };
