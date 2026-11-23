@@ -161,6 +161,31 @@ export function compileOverrideBag(raw: unknown, subject: string): Record<string
   return out;
 }
 
+/**
+ * Two statements of one sublayer's override as one delta: a word both give with the same value
+ * merges, and a word they give different values is two answers to one question, refused through
+ * `refuse`, which names the two statements. The one rule wherever two keys reach the same layer.
+ */
+export function mergeAgreeingOverrideWords(
+  first: Readonly<Record<string, unknown>>, second: Readonly<Record<string, unknown>>, refuse: (word: string) => FlcmError,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...first };
+  for (const [word, value] of Object.entries(second)) {
+    if (Object.prototype.hasOwnProperty.call(merged, word) && !sameAuthoredData(merged[word], value)) throw refuse(word);
+    merged[word] = value;
+  }
+  return merged;
+}
+
+/** Structural equality over the plain data copySpec guarantees; key order is not a difference. */
+function sameAuthoredData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const [ka, kb] = [Object.keys(a), Object.keys(b)];
+  return ka.length === kb.length && ka.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameAuthoredData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
 function assertSlotContentShape(raw: unknown, at: string): void {
   if (!Array.isArray(raw)) throw new FlcmError("authoring", "must be an array of node specs, e.g. [{ type: \"TEXT\", text: \"Hi\" }] — got " + JSON.stringify(raw) + ".", { path: at });
 }
