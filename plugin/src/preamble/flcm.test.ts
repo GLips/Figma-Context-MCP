@@ -32,7 +32,7 @@ test("padding accepts numbers, CSS box shorthand and edge objects", async () => 
   }
   await assert.rejects(
     render({ type: "FRAME", layout: { padding: { x: "24em" } as never } }),
-    { kind: "authoring", path: "flcm.render.spec.layout.padding.x", message: /must be a number or "Npx".*got "24em"/ },
+    { kind: "authoring", path: "flcm.render.spec.layout.padding.x", message: /cannot read "24em" as CSS: expected a number or "Npx"/ },
   );
   await assert.rejects(
     render({ type: "FRAME", layout: { padding: [] as never } }),
@@ -75,7 +75,7 @@ test("pixel metrics work for dimensions and position; unsupported units reject",
   const node = await figma.getNodeByIdAsync(out.id);
   assert.deepEqual([node.width, node.height, node.x, node.y], [320, 200, 16, 8]);
   await assert.rejects(render({ type: "FRAME", width: "20em" }), { kind: "authoring", path: "flcm.render.spec.width", message: /must be a number, "Npx".*got "20em"/ });
-  await assert.rejects(render({ type: "FRAME", left: "20vw" }), { kind: "authoring", path: "flcm.render.spec.left", message: /must be a number/ });
+  await assert.rejects(render({ type: "FRAME", left: "20vw" }), { kind: "authoring", path: "flcm.render.spec.left", message: /expected a number, "Npx" or "N%"/ });
 });
 
 test("root position lands on the page; an in-flow child's explicit constraint is stored", async () => {

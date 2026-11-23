@@ -48,7 +48,7 @@ describe("the CSS-value lint", () => {
       ["src/services/probe.ts", [...everywhere, LOCAL_LISTENER]],
       ["plugin/src/preamble/probe.ts", [...everywhere, CSS_VALUE_PARSE_MESSAGE, FLCM_ERROR]],
       ["plugin/src/preamble/flcm-error.ts", [...everywhere, CSS_VALUE_PARSE_MESSAGE]],
-      ["plugin/src/preamble/css.ts", [...everywhere, FLCM_ERROR]],
+      ["plugin/src/preamble/path.ts", [...everywhere, FLCM_ERROR]],
       ["core/src/css-values/probe.ts", [CSS_VALUE_PRIVATE_IMPORT_MESSAGE]],
     ];
     for (const [file, expected] of cases) expect(await bansAt(file), file).toEqual(expected.sort());

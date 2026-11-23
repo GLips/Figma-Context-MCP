@@ -1,3 +1,4 @@
+import { printCssGap, printCssPx } from "../../css-values/index.js";
 import { exhaustiveCheck, isFrameFamily, isInAutoLayoutFlow, pixelRound } from "../../utils.js";
 import type { NodeSnapshot } from "../../snapshot.js";
 import type { VariableReference } from "../../tokens.js";
@@ -225,8 +226,8 @@ export function gapShorthand(rawRow?: number, rawCol?: number): string | undefin
   if (row === undefined && col === undefined) return undefined;
   if (row !== undefined && col !== undefined) {
     if (row === 0 && col === 0) return undefined;
-    return row === col ? `${row}px` : `${row}px ${col}px`;
+    return printCssGap({ row, column: col });
   }
   const single = (row ?? col)!;
-  return single ? `${single}px` : undefined;
+  return single ? printCssPx(single) : undefined;
 }

@@ -790,7 +790,7 @@ test("a malformed fontWeight rejects the whole delta instead of silently resetti
   const node = await renderKeyedText("hello", { textStyle: { fontWeight: 700 } });
   await assert.rejects(
     edit("label", { textStyle: { fontWeight: true } } as never),
-    /textStyle\.fontWeight: must be a number/,
+    /textStyle\.fontWeight: expected a number 1–1000, or a weight name/,
   );
   assert.deepEqual(node.fontName, { family: "Inter", style: "Bold" }); // wantWeight never saw the boolean
 });

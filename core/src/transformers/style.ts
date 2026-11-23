@@ -5,7 +5,8 @@ import type {
   SnapshotPaint,
 } from "../snapshot.js";
 import type { SimplifiedNode } from "../types.js";
-import { generateCSSShorthand, isVisible, pixelRound } from "../utils.js";
+import { isVisible, pixelRound } from "../utils.js";
+import { printCssBoxShorthand, printCssPx } from "../css-values/index.js";
 import { styleReference, variableReference, type VariableReference } from "../tokens.js";
 import { bindParts, type BoundSides } from "./bound-values.js";
 
@@ -118,7 +119,7 @@ export type StrokeGeometry = {
 export function buildStrokeGeometry(n: NodeSnapshot): StrokeGeometry {
   const strokes: StrokeGeometry = {};
   if (typeof n.strokeWeight === "number" && n.strokeWeight > 0) {
-    strokes.strokeWidth = `${pixelRound(n.strokeWeight)}px`;
+    strokes.strokeWidth = printCssPx(n.strokeWeight);
   }
 
   if (n.strokeDashes && n.strokeDashes.length) {
@@ -131,7 +132,10 @@ export function buildStrokeGeometry(n: NodeSnapshot): StrokeGeometry {
   if (n.strokeAlign === "CENTER" && n.type !== "LINE") strokes.strokeAlign = "center";
 
   if (n.individualStrokeWeights) {
-    strokes.strokeWidth = generateCSSShorthand(n.individualStrokeWeights);
+    const sides = n.individualStrokeWeights;
+    strokes.strokeWidth = Object.values(sides).some((side) => pixelRound(side) !== 0)
+      ? printCssBoxShorthand(sides)
+      : undefined;
   }
 
   const weight = n.strokeWeight ?? 0;

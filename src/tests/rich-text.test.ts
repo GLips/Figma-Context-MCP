@@ -630,7 +630,7 @@ describe("extractTextStyle — line height", () => {
     expect(style.lineHeight).toBe("16.94px");
   });
 
-  it("emits font-size-relative line heights as em (one canonical relative form)", async () => {
+  it("emits font-size-relative line heights as a CSS multiplier, the one relative form", async () => {
     const { nodes, styles } = await extract([
       makeText({
         characters: "pct",
@@ -646,7 +646,7 @@ describe("extractTextStyle — line height", () => {
     ]);
     const styleRef = nodes[0].textStyle as string;
     const style = styles[styleRef] as SimplifiedTextStyle;
-    expect(style.lineHeight).toBe("1.5em");
+    expect(style.lineHeight).toBe("1.5");
   });
 
   it("emits letterSpacing as em so it pastes straight into CSS", async () => {

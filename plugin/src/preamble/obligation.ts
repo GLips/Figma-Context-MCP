@@ -38,7 +38,7 @@ export type TextFieldRequest =
   | {
     field: "fontName"; font: { family: string; style: string }; family: TextBindingRequirement; weight: TextBindingRequirement;
     /** The literal face as written, which a text keeps when this machine resolves the words to a substitute. */
-    written?: { family: string; weight?: number | string; italic: boolean };
+    written?: { family: string; weight?: number; italic: boolean };
   }
   | { field: TextMetricField; value: TextMetricValue | { variableId: string } }
   | { field: "textDecoration" | "textCase"; value: string }

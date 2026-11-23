@@ -210,7 +210,7 @@ export type WriteTextCase = "ORIGINAL" | "UPPER" | "LOWER" | "TITLE" | "SMALL_CA
 // The seven variable-bindable words take a VariableRef in place of their literal.
 export interface WriteTextStyle {
   fontFamily?: Bindable<string>;
-  fontWeight?: Bindable<number | string>;
+  fontWeight?: Bindable<number>;
   fontSize?: Bindable;
   // CSS font-style. Resolved into the loaded font's italic variant (fonts.ts keys on it, the bridge
   // applies it via setRangeFontName — italic is a font-name concern in Figma, not a separate call).

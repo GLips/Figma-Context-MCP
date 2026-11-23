@@ -69,14 +69,8 @@ const CSS_VALUE_PRIVATE_IMPORTS = [
     message: CSS_VALUE_PRIVATE_IMPORT_MESSAGE,
   },
 ];
-// Files that still read CSS by hand, each until the codec slice that replaces it. path.ts reads SVG
-// path data, not CSS, and stays.
-const CSS_VALUE_PARSE_ALLOWLIST = [
-  "plugin/src/preamble/path.ts",
-  "plugin/src/preamble/css.ts",
-  "plugin/src/preamble/grid-tracks.ts",
-  "plugin/src/preamble/fonts.ts",
-];
+// path.ts reads SVG path data, whose numbers and commands look like CSS to these bans but are not.
+const CSS_VALUE_PARSE_ALLOWLIST = ["plugin/src/preamble/path.ts"];
 
 // Each block below states its whole no-restricted-syntax list: in flat config a later block's list
 // replaces an earlier one's for the same file, so a ban not spread in here silently drops.

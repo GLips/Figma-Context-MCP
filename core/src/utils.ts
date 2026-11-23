@@ -1,65 +1,12 @@
 /**
- * Builtin-free helpers for the simplify core: CSS formatting utilities plus the
+ * Builtin-free helpers for the simplify core: px rounding plus the
  * snapshot trait guards (isFrameFamily, hasAutoLayout, …). This module must stay
  * pure — no Node builtins, no external packages — because the whole core graph
  * bundles into the plugin's QuickJS sandbox (Invariant 4, gated by the esbuild
  * `platform:'neutral'` purity probe).
  */
+import { roundCssNumber } from "./css-values/index.js";
 import type { NodeSnapshot, SnapshotPoint, SnapshotRect } from "./snapshot.js";
-
-/**
- * Generate a CSS shorthand for values that come with top, right, bottom, and left
- *
- * input: { top: 10, right: 10, bottom: 10, left: 10 }
- * output: "10px"
- *
- * input: { top: 10, right: 20, bottom: 10, left: 20 }
- * output: "10px 20px"
- *
- * input: { top: 10, right: 20, bottom: 30, left: 40 }
- * output: "10px 20px 30px 40px"
- *
- * @param values - The values to generate the shorthand for
- * @returns The generated shorthand
- */
-export function generateCSSShorthand(
-  values: {
-    top: number;
-    right: number;
-    bottom: number;
-    left: number;
-  },
-  {
-    ignoreZero = true,
-    suffix = "px",
-  }: {
-    /**
-     * If true and all values are 0, return undefined. Defaults to true.
-     */
-    ignoreZero?: boolean;
-    /**
-     * The suffix to add to the shorthand. Defaults to "px".
-     */
-    suffix?: string;
-  } = {},
-) {
-  const [top, right, bottom, left] = [values.top, values.right, values.bottom, values.left].map(
-    pixelRound,
-  );
-  if (ignoreZero && top === 0 && right === 0 && bottom === 0 && left === 0) {
-    return undefined;
-  }
-  if (top === right && right === bottom && bottom === left) {
-    return `${top}${suffix}`;
-  }
-  if (right === left) {
-    if (top === bottom) {
-      return `${top}${suffix} ${right}${suffix}`;
-    }
-    return `${top}${suffix} ${right}${suffix} ${bottom}${suffix}`;
-  }
-  return `${top}${suffix} ${right}${suffix} ${bottom}${suffix} ${left}${suffix}`;
-}
 
 /**
  * Check if an element is visible
@@ -71,21 +18,11 @@ export function isVisible(element: { visible?: boolean }): boolean {
 }
 
 /**
- * Rounds a number to two decimal places, suitable for pixel value processing.
- * @param num The number to be rounded.
- * @returns The rounded number with two decimal places.
- * @throws TypeError If the input is not a valid number
+ * A px number as the read emits it, at the one precision every printed length shares
+ * (css-values roundCssNumber): two producers reaching a coordinate by different routes agree.
  */
 export function pixelRound(num: number): number {
-  if (isNaN(num)) {
-    throw new TypeError(`Input must be a valid number`);
-  }
-  const rounded = Number(Number(num).toFixed(2));
-  // Collapse -0 onto 0. It is the same pixel and JSON writes it as 0 either way, but the
-  // in-memory sign survives a deep-equal — so a coordinate two producers reach by
-  // different routes (REST inverting an AABB, the plugin reading `node.x`) fails parity
-  // over a minus sign nothing can render.
-  return rounded === 0 ? 0 : rounded;
+  return roundCssNumber(num);
 }
 
 /**

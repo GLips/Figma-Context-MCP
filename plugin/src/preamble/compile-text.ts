@@ -7,9 +7,12 @@
 
 import type { Accepted } from "./authoring-input.js";
 import { keySet, WORD_GROUPS, WORD_VALUES, type WordValue } from "./vocabulary.js";
-import { BuiltNode, WriteProps, WriteTextStyle, WriteTextRun, TextAlign, TextDecoration, WriteTextCase } from "./ir.js";
+import { BuiltNode, WriteProps, WriteTextStyle, WriteTextRun, TextAlign, TextDecoration, WriteTextCase, WriteLineHeight, WriteLetterSpacing } from "./ir.js";
 import { parseInlineMarkdown, MdSegment } from "./markdown.js";
-import { length, lineHeight, letterSpacing } from "./css.js";
+import {
+  dispatchByKind, parseCssFontWeight, parseCssLetterSpacing, parseCssLineHeight,
+  type CssLetterSpacing, type CssLineHeight, type KindHandlerTable,
+} from "@framelink/core";
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
 import { compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { FlcmError } from "./flcm-error.js";
@@ -18,7 +21,7 @@ import { FlcmError } from "./flcm-error.js";
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 import type { FrameProps, TextProps, TextRunInput, StyleDeltaInput } from "./schema.js";
-import { mapCssWord, assertScalarType, base, compileEffectsSlot, compilePaintSlot, buildLayout, compilePaintWord } from "./compile-nodes.js";
+import { mapCssWord, assertScalarType, base, compileEffectsSlot, compilePaintSlot, buildLayout, compilePaintWord, pxAt } from "./compile-nodes.js";
 import { locatedParse } from "./flcm-error.js";
 import { compileBindings } from "./compile-component-words.js";
 
@@ -112,15 +115,10 @@ const TEXT_STYLE_COVERED_WORDS = [
 // (STRING for the family, FLOAT for the numbers — Figma binds a weight as a number).
 function compileTextFontWords(c: Record<string, unknown>, ts: WriteTextStyle, at: string): void {
   if (c.fontSize != null) ts.fontSize = compileBindable(c.fontSize, at + ".fontSize", "FLOAT", (v: unknown) => { assertScalarType(v, "number", at + ".fontSize"); return v as number; });
-  // The one non-scalar-typed leaf: a number (700) or a name ("bold"). Anything else must reject —
-  // wantWeight would silently read it as 400, a whole-node reset to regular.
+  // A number (700) or a name ("bold"), read to its number here so an unknown name is refused rather
+  // than snapping to some weight.
   if (c.fontWeight != null) {
-    ts.fontWeight = compileBindable(c.fontWeight, at + ".fontWeight", "FLOAT", (v: unknown) => {
-      if (typeof v !== "number" && typeof v !== "string") {
-        throw new FlcmError("authoring", 'must be a number (400, 700), a weight name ("bold", "semibold"), or { variable } — got ' + JSON.stringify(v) + ".", { path: at + ".fontWeight" });
-      }
-      return v;
-    });
+    ts.fontWeight = compileBindable(c.fontWeight, at + ".fontWeight", "FLOAT", (v: unknown) => locatedParse(() => parseCssFontWeight(v), at + ".fontWeight"));
   }
   if (c.fontFamily != null) ts.fontFamily = compileBindable(c.fontFamily, at + ".fontFamily", "STRING", (v: unknown) => { assertScalarType(v, "string", at + ".fontFamily"); return v as string; });
 }
@@ -131,16 +129,30 @@ function compileTextFontWords(c: Record<string, unknown>, ts: WriteTextStyle, at
 function compileSharedTextWords(c: Record<string, unknown>, ts: WriteTextStyle, at: string): void {
   const textCase = compileTextCase(c, at);
   if (textCase) ts.textCase = textCase;
-  if (c.paragraphSpacing != null) ts.paragraphSpacing = compileBindable(c.paragraphSpacing, at + ".paragraphSpacing", "FLOAT", lengthAt(at + ".paragraphSpacing"));
-  if (c.paragraphIndent != null) ts.paragraphIndent = compileBindable(c.paragraphIndent, at + ".paragraphIndent", "FLOAT", lengthAt(at + ".paragraphIndent"));
+  if (c.paragraphSpacing != null) ts.paragraphSpacing = compileBindable(c.paragraphSpacing, at + ".paragraphSpacing", "FLOAT", pxAt(at + ".paragraphSpacing"));
+  if (c.paragraphIndent != null) ts.paragraphIndent = compileBindable(c.paragraphIndent, at + ".paragraphIndent", "FLOAT", pxAt(at + ".paragraphIndent"));
   if (c.listSpacing != null) {
     refuseTokenInput(c.listSpacing, at + ".listSpacing", "listSpacing has no variable binding in Figma");
-    ts.listSpacing = lengthAt(at + ".listSpacing")(c.listSpacing as number | string);
+    ts.listSpacing = pxAt(at + ".listSpacing")(c.listSpacing);
   }
 }
 
-function lengthAt(path: string): (v: number | string) => number {
-  return (v) => locatedParse(() => length(v), path);
+// Figma's PERCENT is a percent of the font size: 100× CSS's multiplier, and 100× an em.
+const NATIVE_LINE_HEIGHT: KindHandlerTable<CssLineHeight, [], WriteLineHeight> = {
+  normal: () => ({ unit: "AUTO" }),
+  px: ({ px }) => ({ value: px, unit: "PIXELS" }),
+  multiplier: ({ multiplier }) => ({ value: multiplier * 100, unit: "PERCENT" }),
+};
+const NATIVE_LETTER_SPACING: KindHandlerTable<CssLetterSpacing, [], WriteLetterSpacing> = {
+  px: ({ px }) => ({ value: px, unit: "PIXELS" }),
+  em: ({ em }) => ({ value: em * 100, unit: "PERCENT" }),
+};
+
+function lineHeightAt(path: string): (v: unknown) => WriteLineHeight {
+  return (v) => dispatchByKind(NATIVE_LINE_HEIGHT, locatedParse(() => parseCssLineHeight(v), path));
+}
+function letterSpacingAt(path: string): (v: unknown) => WriteLetterSpacing {
+  return (v) => dispatchByKind(NATIVE_LETTER_SPACING, locatedParse(() => parseCssLetterSpacing(v), path));
 }
 
 // The textStyle word compile every text carrier rides — TEXT's base and an edit delta alike
@@ -177,8 +189,8 @@ export function compileTextStyleWords(cfg: unknown, at: string): WriteTextStyle 
   }
   compileTextFontWords(raw, ts, at);
   if (c.fontStyle != null) ts.fontStyle = assertEnum(at + ".fontStyle", c.fontStyle, FONT_STYLE);
-  if (c.lineHeight != null) ts.lineHeight = compileBindable(c.lineHeight, at + ".lineHeight", "FLOAT", (v: number | string) => locatedParse(() => lineHeight(v), at + ".lineHeight"));
-  if (c.letterSpacing != null) ts.letterSpacing = compileBindable(c.letterSpacing, at + ".letterSpacing", "FLOAT", (v: number | string) => locatedParse(() => letterSpacing(v), at + ".letterSpacing"));
+  if (c.lineHeight != null) ts.lineHeight = compileBindable(c.lineHeight, at + ".lineHeight", "FLOAT", lineHeightAt(at + ".lineHeight"));
+  if (c.letterSpacing != null) ts.letterSpacing = compileBindable(c.letterSpacing, at + ".letterSpacing", "FLOAT", letterSpacingAt(at + ".letterSpacing"));
   if (c.textDecoration != null) ts.textDecoration = assertEnum(at + ".textDecoration", c.textDecoration, TEXT_DECORATION);
   if (c.textAlign != null) ts.textAlign = assertEnum(at + ".textAlign", c.textAlign, TEXT_ALIGN);
   if (c.textAlignVertical != null) ts.textAlignVertical = assertEnum(at + ".textAlignVertical", c.textAlignVertical, TEXT_ALIGN_VERTICAL);
@@ -393,8 +405,8 @@ function compileRun(str: string, delta: StyleDeltaInput, baseStyle: WriteTextSty
     if (italic != null) style.fontStyle = italic;
   }
   if (fontWords.fontSize !== undefined) style.fontSize = fontWords.fontSize;
-  if (delta.lineHeight != null) style.lineHeight = compileBindable(delta.lineHeight, at + ".lineHeight", "FLOAT", (v: number | string) => locatedParse(() => lineHeight(v), at + ".lineHeight"));
-  if (delta.letterSpacing != null) style.letterSpacing = compileBindable(delta.letterSpacing, at + ".letterSpacing", "FLOAT", (v: number | string) => locatedParse(() => letterSpacing(v), at + ".letterSpacing"));
+  if (delta.lineHeight != null) style.lineHeight = compileBindable(delta.lineHeight, at + ".lineHeight", "FLOAT", lineHeightAt(at + ".lineHeight"));
+  if (delta.letterSpacing != null) style.letterSpacing = compileBindable(delta.letterSpacing, at + ".letterSpacing", "FLOAT", letterSpacingAt(at + ".letterSpacing"));
   if (delta.textDecoration != null) style.textDecoration = assertEnum(at + ".textDecoration", delta.textDecoration, TEXT_DECORATION);
   compileSharedTextWords(delta as Record<string, unknown>, style, at);
   if (Object.keys(style).length) out.style = style;

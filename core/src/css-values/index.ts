@@ -2,12 +2,49 @@
 // codec in this directory reads CSS text or mints a branded value.
 export { CssValueError } from "./errors.js";
 export type { CssPxLength } from "./brand.js";
-export { parseCssPxLength } from "./length.js";
+export {
+  cssLetterSpacingFromSnapshot,
+  cssLineHeightFromSnapshot,
+  parseCssBorderRadius,
+  parseCssBoxShorthand,
+  parseCssGap,
+  parseCssLength,
+  parseCssLengthInput,
+  parseCssLetterSpacing,
+  parseCssLineHeight,
+  parseCssPxInput,
+  printCssBorderRadius,
+  printCssBoxShorthand,
+  printCssGap,
+  printCssLetterSpacing,
+  printCssLineHeight,
+  printCssPx,
+} from "./lengths.js";
+export type {
+  CssBoxSides,
+  CssCornerRadii,
+  CssCorners,
+  CssGap,
+  CssLength,
+  CssLengthKind,
+  CssLetterSpacing,
+  CssLineHeight,
+  CssSides,
+} from "./lengths.js";
+export { parseCssFontWeight, readCssFontWeightName } from "./font-weight.js";
+export type { CssFontWeight } from "./font-weight.js";
+export {
+  parseCssGridPlacement,
+  parseCssGridTemplate,
+  printCssGridPlacement,
+  printCssGridTemplate,
+} from "./grid.js";
+export type { CssGridPlacement, CssGridTrack, CssGridTrackFields } from "./grid.js";
 export { resolveNodeCssBox, UNIT_CSS_BOX } from "./box.js";
 export type { CssBox } from "./box.js";
 export { dispatchByKind } from "./handler-table.js";
 export type { KindHandlerTable } from "./handler-table.js";
-export { formatCssNumber } from "./number.js";
+export { formatCssNumber, roundCssNumber } from "./number.js";
 export { CSS_COLOR_FORMS, cssColorFromSnapshot, parseCssColor, printCssColor } from "./color.js";
 export type { CssColor } from "./color.js";
 export {

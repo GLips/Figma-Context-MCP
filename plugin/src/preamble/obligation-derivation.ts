@@ -179,7 +179,7 @@ function fontRequest(style: WriteTextStyle, tokens: ResolvedTokens, fonts: GateR
     weight: requirement(style.fontWeight, written.weight),
   };
   if (typeof style.fontFamily === "string" && !isTokenRef(style.fontWeight)) {
-    request.written = { family: style.fontFamily, weight: style.fontWeight as number | string | undefined, italic };
+    request.written = { family: style.fontFamily, weight: style.fontWeight as number | undefined, italic };
   }
   return request;
 }

@@ -13,13 +13,14 @@ import { normalizePathData, normalizeVectorPaths } from "./path.js";
 import { compileBounds } from "./size-bounds.js";
 import { compileAspectRatio } from "./aspect-ratio.js";
 import { compileAnnotations } from "./annotations.js";
-import { isNodeIdShaped } from "@framelink/core";
+import {
+  isNodeIdShaped, parseCssBorderRadius, parseCssBoxShorthand, parseCssGap, parseCssLengthInput, parseCssPxInput,
+} from "@framelink/core";
 import {
   BuiltNode, WriteProps, WriteLayout, WritePaintStack, Sizing, Edges, ConstraintX, ConstraintY, Justify, Align,
   WriteType, Bindable, CornerRadii, isTokenRef,
 } from "./ir.js";
 import { assertLayoutRealizableForType, assertGridSizing } from "./layout-legality.js";
-import { boxShorthand, cornerRadii, length, isPercent, percent } from "./css.js";
 import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js";
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
@@ -52,9 +53,25 @@ const CONSTRAINT_KEYS = keySet(NESTED_WORDS.constraints);
 const PAD_KEYS = keySet(NESTED_WORDS.pad);
 const GAP_KEYS = keySet(NESTED_WORDS.gap);
 
+/** A px word's literal (a number or "Npx"), refused at `path`. */
+export function pxAt(path: string): (literal: unknown) => number {
+  return (literal) => locatedParse(() => parseCssPxInput(literal), path);
+}
+
+// A size or coordinate: a number or "Npx", or "N%" of the parent. A site whose word takes other
+// values too ("fill", a variable) gives `refusal`, the whole "must be …" phrase listing them all.
+function locatedSizeLength(value: unknown, path: string, refusal?: string) {
+  try {
+    return parseCssLengthInput(value, ["px", "percent"]);
+  } catch (cause) {
+    if (!refusal) throw locateFailure(cause, { path });
+    throw new FlcmError("authoring", refusal + " — got " + JSON.stringify(value) + ".", { path });
+  }
+}
+
 function padEdges(pad: PadInput, at: string): Edges<Bindable> {
   if (typeof pad === "number") return { top: pad, right: pad, bottom: pad, left: pad };
-  if (typeof pad === "string") return boxShorthand(pad, at);
+  if (typeof pad === "string") return { ...locatedParse(() => parseCssBoxShorthand(pad), at) };
   // One variable binds all four sides — the same token each side would name on its own.
   if (isVariableInput(pad)) {
     const ref = compileVariableRef(pad, at, "FLOAT");
@@ -66,14 +83,8 @@ function padEdges(pad: PadInput, at: string): Edges<Bindable> {
   rejectUnknownKeys(pad, PAD_KEYS, at, { reference: "props" });
   const edge = (v: unknown, name: string): Bindable | undefined => {
     if (v == null) return undefined;
-    // Rides length(), like every other metric: a number or "Npx", and anything else fails loud there.
-    return compileBindable(v, at + "." + name, "FLOAT", (literal: number | string) => {
-      try {
-        return length(literal);
-      } catch {
-        throw new FlcmError("authoring", 'must be a number or "Npx" (or { variable }) — got ' + JSON.stringify(literal) + ".", { path: at + "." + name });
-      }
-    });
+    // A number or "Npx", like every other px word.
+    return compileBindable(v, at + "." + name, "FLOAT", pxAt(at + "." + name));
   };
   const p = pad as Record<string, unknown>;
   const y = edge(p.y, "y"), x = edge(p.x, "x");
@@ -94,17 +105,13 @@ function applySizing(props: SizeProps, layout: WriteLayout, at: string): void {
     if (val === "fill" || val === "hug") sz[key] = val;
     // A bound size is a fixed size whose number the variable supplies.
     else if (isVariableInput(val)) { sz[key] = "fixed"; dims[dim] = compileVariableRef(val, at + "." + dim, "FLOAT"); }
-    // "N%" is a fixed px once resolved against the parent (the bridge folds it in at render), so it sizes
-    // "fixed" and carries only the percent intent here.
-    else if (isPercent(val)) { sz[key] = "fixed"; pct[dim] = percent(val); }
-    // A number or "Npx" — one spelling of the same fixed size, so both ride length().
+    // A number or "Npx" is a fixed size; "N%" is a fixed px once resolved against the parent (the
+    // bridge folds it in at render), so it sizes "fixed" and carries only the percent intent here.
     else {
-      try {
-        sz[key] = "fixed";
-        dims[dim] = length(val);
-      } catch {
-        throw new FlcmError("authoring", 'must be a number, "Npx", "N%", "fill", "hug", or { variable } — got ' + JSON.stringify(val) + ".", { path: at + "." + dim });
-      }
+      const size = locatedSizeLength(val, at + "." + dim, 'must be a number, "Npx", "N%", "fill", "hug", or { variable }');
+      sz[key] = "fixed";
+      if (size.kind === "percent") pct[dim] = size.value;
+      else dims[dim] = size.value;
     }
   };
   axis(props.width, "horizontal", "width");
@@ -139,12 +146,9 @@ function applyPlacement(layout: WriteLayout, props: SizeProps, at: string): void
   const pct: { x?: number; y?: number } = {};
   const axis = (val: number | string | undefined, key: "left" | "top") => {
     if (val == null) return;
-    if (isPercent(val)) { pct[key === "left" ? "x" : "y"] = percent(val); return; }
-    try {
-      layout[key] = length(val);
-    } catch {
-      throw new FlcmError("authoring", 'must be a number, "Npx", or "N%" — got ' + JSON.stringify(val) + ".", { path: at + "." + key });
-    }
+    const coordinate = locatedSizeLength(val, at + "." + key);
+    if (coordinate.kind === "percent") pct[key === "left" ? "x" : "y"] = coordinate.value;
+    else layout[key] = coordinate.value;
   };
   axis(left, "left");
   axis(top, "top");
@@ -255,11 +259,7 @@ function compileLayoutBag(cfg: NonNullable<FrameProps["layout"]>, at: string): W
   if (cfg.gap != null) {
     const gapAt = at + ".gap";
     const guidance = 'needs a finite number, "Npx", "row-gap column-gap", { variable }, or { row, column } — got ' + JSON.stringify(cfg.gap) + ".";
-    const finite = (v: Bindable): Bindable => {
-      if (!isTokenRef(v) && (typeof v !== "number" || !Number.isFinite(v))) throw new FlcmError("authoring", guidance, { path: gapAt });
-      return v;
-    };
-    const side = (v: unknown, name: string): Bindable => finite(compileBindable(v, gapAt + "." + name, "FLOAT", length));
+    const side = (v: unknown, name: string): Bindable => compileBindable(v, gapAt + "." + name, "FLOAT", pxAt(gapAt + "." + name));
     const raw: unknown = cfg.gap;
     if (isVariableInput(raw)) layout.gap = compileVariableRef(raw, gapAt, "FLOAT");
     else if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
@@ -268,13 +268,8 @@ function compileLayoutBag(cfg: NonNullable<FrameProps["layout"]>, at: string): W
       if (g.row == null || g.column == null) throw new FlcmError("authoring", guidance, { path: gapAt });
       layout.gap = { row: side(g.row, "row"), column: side(g.column, "column") };
     } else {
-      let values: number[];
-      try {
-        values = typeof raw === "string" ? raw.trim().split(/\s+/).map(length) : [raw as number];
-      } catch (cause) { throw locateFailure(cause, { path: gapAt }); }
-      if (values.length < 1 || values.length > 2) throw new FlcmError("authoring", guidance, { path: gapAt });
-      values.forEach(finite);
-      layout.gap = values.length === 1 || values[0] === values[1] ? values[0] : { row: values[0], column: values[1] };
+      const { row, column } = locatedParse(() => parseCssGap(raw), gapAt);
+      layout.gap = row === column ? row : { row, column };
     }
   }
   if (cfg.wrap !== undefined) {
@@ -312,15 +307,11 @@ function compileLineWidth(props: Pick<LineProps, "width">, at: string): WriteLay
   if (w == null) return undefined;
   if (w === "fill") return { sizing: { horizontal: "fill" } };
   if (isVariableInput(w)) return { sizing: { horizontal: "fixed" }, dimensions: { width: compileVariableRef(w, at + ".width", "FLOAT") } };
-  if (w === "hug" || isPercent(w)) {
+  const length = w === "hug" ? undefined : locatedSizeLength(w, at + ".width", 'a LINE\'s width must be a number, "Npx", "fill", or { variable }');
+  if (!length || length.kind === "percent") {
     throw new FlcmError("authoring", 'a LINE\'s width is its length — "hug" and "N%" have no meaning on a line, which has no content to hug and no cell to measure against. Use a number, or "fill" under a row or column. Got ' + JSON.stringify(w) + ".", { path: at + ".width" });
   }
-  let px: number;
-  try {
-    px = length(w);
-  } catch {
-    throw new FlcmError("authoring", 'a LINE\'s width must be a number or "Npx" — got ' + JSON.stringify(w) + ".", { path: at + ".width" });
-  }
+  const px = length.value;
   // The sizing intent must say "fixed": the parent policy’s clearFill keys the un-fill off it, so a width edit on a
   // live line someone set to grow (layoutGrow 1 — authorable in the Figma UI, not in flcm) actually takes
   // over from the fill.
@@ -407,10 +398,10 @@ function compileStrokeWidth(value: unknown, type: string, at: string): Bindable 
     const v = value as Record<string, unknown>;
     const side = (name: string): Bindable => {
       if (v[name] == null) throw new FlcmError("authoring", "as an object it names all four sides { top, right, bottom, left } — " + name + " is missing. Add it, or give one width.", { path: at });
-      return compileBindable(v[name], at + "." + name, "FLOAT", (literal: number | string) => locatedParse(() => length(literal), at + "." + name));
+      return compileBindable(v[name], at + "." + name, "FLOAT", pxAt(at + "." + name));
     };
     sides = { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") };
-  } else sides = boxShorthand(value as string, at);
+  } else sides = { ...locatedParse(() => parseCssBoxShorthand(value), at) };
   if (sides.top === sides.right && sides.right === sides.bottom && sides.bottom === sides.left) return sides.top;
   if (!PER_SIDE_STROKE_TYPES.has(type)) {
     throw new FlcmError(
@@ -440,11 +431,11 @@ function compileBorderRadius(value: unknown, at: string): CornerRadii<Bindable> 
     const v = value as Record<string, unknown>;
     const corner = (name: string): Bindable => {
       if (v[name] == null) throw new FlcmError("authoring", "as an object it names all four corners { topLeft, topRight, bottomRight, bottomLeft } — " + name + " is missing. Add it, or give one radius.", { path: at });
-      return compileBindable(v[name], at + "." + name, "FLOAT", (literal: number | string) => locatedParse(() => length(literal), at + "." + name));
+      return compileBindable(v[name], at + "." + name, "FLOAT", pxAt(at + "." + name));
     };
     return { topLeft: corner("topLeft"), topRight: corner("topRight"), bottomRight: corner("bottomRight"), bottomLeft: corner("bottomLeft") };
   }
-  return cornerRadii(value as number | string, at);
+  return { ...locatedParse(() => parseCssBorderRadius(value), at) };
 }
 
 // A `{ style }` is the WHOLE slot — a paint style is a stack of its own — so it lands on the node's

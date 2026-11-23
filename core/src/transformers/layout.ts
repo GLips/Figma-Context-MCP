@@ -1,6 +1,5 @@
 import type { NodeSnapshot } from "../snapshot.js";
 import {
-  generateCSSShorthand,
   isFrameFamily,
   isInAutoLayoutFlow,
   isLayout,
@@ -19,7 +18,7 @@ import { buildFlexGap, convertAlignItems, convertJustifyContent } from "./layout
 import { buildGridChildPositioning, gridFacts, type GridFacts } from "./layout/grid.js";
 import { bindNumber, bindParts } from "./bound-values.js";
 import { variableReference } from "../tokens.js";
-import { resolveNodeCssBox } from "../css-values/index.js";
+import { printCssBoxShorthand, resolveNodeCssBox } from "../css-values/index.js";
 import type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";
 
 export type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";
@@ -83,8 +82,8 @@ function buildSimplifiedFrameValues(n: NodeSnapshot): SimplifiedLayout {
     ["left", sides.left, bound?.paddingLeft],
   ]);
   if (boundPadding) frameValues.padding = boundPadding;
-  else if (sides.top || sides.bottom || sides.left || sides.right) {
-    frameValues.padding = generateCSSShorthand(sides);
+  else if (Object.values(sides).some((side) => pixelRound(side) !== 0)) {
+    frameValues.padding = printCssBoxShorthand(sides);
   }
 
   if (mode === "grid") {

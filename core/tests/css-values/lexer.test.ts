@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CssValueError, parseCssPxLength } from "../../src/css-values/index.js";
+import { CssValueError, parseCssPxInput } from "../../src/css-values/index.js";
 import { parseCssComponentValues } from "../../src/css-values/lexer.js";
 
 describe("the CSS value lexer", () => {
@@ -66,13 +66,13 @@ describe("the CSS value lexer", () => {
   });
 });
 
-describe("parseCssPxLength", () => {
+describe("a px length through the lexer", () => {
   it("reads px in any case and number spelling, and a unitless zero", () => {
     const lengths = ["24px", "24PX", ".5px", "-2px", "+1.5px", "1e2px", " 8px ", "0", "-0.0"];
-    expect(lengths.map(parseCssPxLength)).toEqual([24, 24, 0.5, -2, 1.5, 100, 8, 0, 0]);
+    expect(lengths.map(parseCssPxInput)).toEqual([24, 24, 0.5, -2, 1.5, 100, 8, 0, 0]);
   });
 
-  it("is not a px length for anything else, unreadable text included", () => {
+  it("refuses anything else, unreadable text included", () => {
     const others = [
       "8",
       "8em",
@@ -85,6 +85,6 @@ describe("parseCssPxLength", () => {
       "blur(4px",
       "1e999px",
     ];
-    expect(others.map(parseCssPxLength)).toEqual(others.map(() => undefined));
+    for (const text of others) expect(() => parseCssPxInput(text), text).toThrow(CssValueError);
   });
 });

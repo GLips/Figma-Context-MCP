@@ -57,7 +57,7 @@ test("an elliptical corner has no Figma equivalent and fails loud rather than dr
   );
   await assert.rejects(
     render({ type: "FRAME", width: 100, height: 60, borderRadius: "1px 2px 3px 4px 5px" }),
-    /1–4 values/,
+    /1–4 px lengths/,
   );
 });
 

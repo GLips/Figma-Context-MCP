@@ -2,37 +2,42 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { parseCssPxLength } from "@framelink/core";
-import { FlcmError } from "./flcm-error.js";
+import {
+  dispatchByKind, parseCssGridPlacement, parseCssGridTemplate, printCssGridTemplate,
+  type CssGridTrack, type CssGridTrackFields, type KindHandlerTable,
+} from "@framelink/core";
+import { locatedParse } from "./flcm-error.js";
 
-// Figma's native tracks and the read template are two representations of the same tracks.
+// Figma's native tracks and the read template are two representations of the same tracks; core's
+// grid codec owns the template, and this module only maps its tracks to Figma's and back.
 export type GridTrack = { type: "HUG" } | { type: "FIXED" | "FLEX"; value: number };
-export function serializeGridTracks(tracks: readonly { type: "HUG" | "FIXED" | "FLEX"; value?: number }[]): string {
-  return tracks.map(track => track.type === "HUG" ? "fit-content(100%)" : `${track.value ?? 1}${track.type === "FIXED" ? "px" : "fr"}`).join(" ");
+type NativeGridTrackInput = { type: "HUG" | "FIXED" | "FLEX"; value?: number };
+
+const NATIVE_GRID_TRACKS: KindHandlerTable<CssGridTrack, [], GridTrack> = {
+  hug: () => ({ type: "HUG" }),
+  fixed: ({ px }) => ({ type: "FIXED", value: px }),
+  flex: ({ fr }) => ({ type: "FLEX", value: fr }),
+};
+
+/** A track template an author wrote, as Figma's tracks. */
+export function parseGridTracks(raw: unknown, path: string): GridTrack[] {
+  return locatedParse(() => parseCssGridTemplate(raw), path).map((track) => dispatchByKind(NATIVE_GRID_TRACKS, track));
 }
 
-// REST may compress equal tracks with repeat/minmax; the plugin stores expanded tracks.
-export function parseGridTracks(raw: string, path: string): GridTrack[] {
-  const tokens = raw.match(/repeat\(\s*\d+\s*,\s*(?:minmax\([^)]*\)|fit-content\([^)]*\)|[^()])+\)|minmax\([^)]*\)|fit-content\([^)]*\)|[^\s]+/g) ?? [];
-  const tracks: GridTrack[] = [];
-  for (const token of tokens) {
-    const repeat = /^repeat\(\s*(\d+)\s*,\s*(.+)\)$/.exec(token);
-    if (repeat) {
-      const count = Number(repeat[1]);
-      if (!Number.isSafeInteger(count) || count < 1 || count > 10000) throw new FlcmError("authoring", "a repeat() count must be between 1 and 10000 — got " + repeat[1] + ".", { path });
-      const repeated = parseGridTracks(repeat[2], path);
-      for (let i = 0; i < count; i++) tracks.push(...repeated);
-      continue;
-    }
-    if (token === "auto" || token === "fit-content(100%)") { tracks.push({ type: "HUG" }); continue; }
-    const px = parseCssPxLength(token);
-    if (px !== undefined && px >= 0) { tracks.push({ type: "FIXED", value: px }); continue; }
-    const normalized = /^minmax\(\s*0(?:px)?\s*,\s*(\d+(?:\.\d+)?fr)\s*\)$/.exec(token)?.[1] ?? token;
-    const flex = /^(\d+(?:\.\d+)?)fr$/.exec(normalized);
-    if (!flex || !(Number(flex[1]) > 0) || !Number.isFinite(Number(flex[1]))) throw new FlcmError("authoring", "unsupported grid track " + JSON.stringify(token) + "; use Npx, Nfr, auto, fit-content(100%), repeat(N, tracks), or minmax(0, Nfr).", { path });
-    tracks.push({ type: "FLEX", value: Number(flex[1]) });
-  }
-  return tracks;
+// A FLEX track Figma reports without a value is one fraction.
+function cssGridTrackFields(track: NativeGridTrackInput): CssGridTrackFields {
+  if (track.type === "HUG") return { kind: "hug" };
+  return track.type === "FIXED" ? { kind: "fixed", px: track.value ?? 0 } : { kind: "flex", fr: track.value ?? 1 };
+}
+
+/** Figma's tracks as the read's template. */
+export function serializeGridTracks(tracks: readonly NativeGridTrackInput[]): string {
+  return printCssGridTemplate(tracks.map(cssGridTrackFields));
+}
+
+/** The author boundary's one placement parser, for canonical words and composed input aliases. */
+export function parseGridPlacement(raw: unknown, path: string): { anchor?: number; span: number } {
+  return locatedParse(() => parseCssGridPlacement(raw), path);
 }
 
 // ---- Implicit rows. Figma flows row-wise, so a grid's COLUMNS are the axis an author must state;
@@ -109,11 +114,4 @@ export function rowsForGridClaims(columnCount: number, claims: readonly GridClai
 /** Rows a grid hugs one per claim-row — what "gridTemplateRows omitted" resolves to. */
 export function hugGridTracks(rows: number): GridTrack[] {
   return Array.from({ length: rows }, () => ({ type: "HUG" }) as GridTrack);
-}
-
-/** The author boundary uses one placement parser for canonical words and composed input aliases. */
-export function parseGridPlacement(raw: unknown, path: string): { anchor?: number; span: number } {
-  const match = typeof raw === "string" ? /^(?:(\d+)(?: \/ span (\d+))?|span (\d+))$/.exec(raw.trim()) : null;
-  if (!match || match.slice(1).some(v => v !== undefined && (!Number.isSafeInteger(Number(v)) || Number(v) < 1))) throw new FlcmError("authoring", 'must be "N", "span N", or "N / span N" (N from 1) — got ' + JSON.stringify(raw) + ".", { path });
-  return { ...(match[1] ? { anchor: Number(match[1]) - 1 } : {}), span: Number(match[2] ?? match[3] ?? 1) };
 }

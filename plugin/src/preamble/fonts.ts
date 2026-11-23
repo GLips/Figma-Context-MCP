@@ -28,6 +28,7 @@ import { WriteNode, WriteChild, WriteProps, WriteTextStyle, namesFontIdentity, i
 import { variableLiteral, variableValues, styleFor, tokenKey, type ResolvedTokens } from "./tokens.js";
 import type { Bindable, StyleRef, VariableRef } from "./ir.js";
 import { ConcurrentEditError, FlcmError } from "./flcm-error.js";
+import { readCssFontWeightName } from "@framelink/core";
 
 // Every font this run has loaded, by Figma's own (family, style) label. Per-run, like every
 // piece of preamble state: the preamble is eval'd fresh inside each run's wrapper, and a font a
@@ -100,32 +101,16 @@ export type FontMap = Record<string, { family: string; style: string }>;
 
 const DEFAULT_FAMILY = "Inter";
 
-// CSS-ish weight names -> numeric, for both authored weights and parsing a style label's weight.
-const NAMED: Record<string, number> = {
-  thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, normal: 400, regular: 400,
-  book: 400, medium: 500, semibold: 600, demibold: 600, bold: 700, extrabold: 800, ultrabold: 800,
-  black: 900, heavy: 900,
-};
-
-function normKey(s: string): string { return s.toLowerCase().replace(/[\s-]/g, ""); }
-
-// A Figma style label ("Semi Bold", "Bold Italic") -> its numeric weight (italics ignored for weight).
+// A Figma style label ("Semi Bold", "Bold Italic") -> its numeric weight (italics ignored for
+// weight). The names are core's weight names; a label that names none (a family's "Display") is 400.
 function styleWeight(style: string): number {
-  const key = normKey(style.replace(/italic|oblique/gi, ""));
-  return NAMED[key] != null ? NAMED[key] : 400;
+  return readCssFontWeightName(style.replace(/italic|oblique/gi, "")) ?? 400;
 }
 function isItalic(style: string): boolean { return /italic|oblique/i.test(style); }
 
-// An authored weight (number, "bold", or numeric string) -> numeric. Defaults to 400.
-function wantWeight(weight: number | string | undefined): number {
-  if (typeof weight === "number") return weight;
-  if (typeof weight === "string") {
-    const k = normKey(weight);
-    if (NAMED[k] != null) return NAMED[k];
-    const n = parseFloat(weight);
-    if (isFinite(n)) return n;
-  }
-  return 400;
+// An authored weight, already a number (compile-text reads names), or none: 400.
+function wantWeight(weight: number | undefined): number {
+  return weight ?? 400;
 }
 
 // Nearest available style by |weight - want|, matching the requested slant (italic vs upright). The
@@ -148,7 +133,7 @@ function nearestStyle(styles: string[], want: number, wantItalic: boolean): stri
 //
 // A bound family or weight keys by its token, not its value: the load pass resolves the variable's
 // default-mode value under that key, so the apply span finds the font without the tokens in hand.
-function key(family: Bindable<string> | undefined, weight: Bindable<number | string> | undefined, italic: boolean): string {
+function key(family: Bindable<string> | undefined, weight: Bindable<number> | undefined, italic: boolean): string {
   const word = (w: Bindable<number | string> | undefined) => (isTokenRef(w) ? "{" + tokenKey(w) + "}" : w);
   return (word(family) || DEFAULT_FAMILY) + "|" + (weight == null ? "" : word(weight)) + "|" + (italic ? "i" : "");
 }
@@ -165,7 +150,7 @@ export function textStyleFont(fonts: FontMap, ref: StyleRef): { family: string; 
   return font;
 }
 
-interface FontNeed { family?: Bindable<string>; weight?: Bindable<number | string>; italic?: boolean }
+interface FontNeed { family?: Bindable<string>; weight?: Bindable<number>; italic?: boolean }
 
 function needOf(ts: WriteTextStyle): FontNeed {
   return { family: ts.fontFamily, weight: ts.fontWeight, italic: ts.fontStyle === "italic" };
@@ -174,17 +159,17 @@ function needOf(ts: WriteTextStyle): FontNeed {
 // A need with its bound words read off the tokens: the default mode's value first (the font the
 // node is written in, and the one its key resolves to), then every other mode's — a mode switch
 // re-fonts the node, and Figma refuses an unloaded font.
-function literalNeeds(need: FontNeed, tokens: ResolvedTokens | undefined): { family?: string; weight?: number | string }[] {
+function literalNeeds(need: FontNeed, tokens: ResolvedTokens | undefined): { family?: string; weight?: number }[] {
   const values = <T>(word: Bindable<T> | undefined, cast: (v: unknown) => T): (T | undefined)[] =>
     isTokenRef(word) ? [cast(variableLiteral(word as VariableRef, tokens)), ...variableValues(word as VariableRef, tokens).map(cast)] : [word];
-  const out: { family?: string; weight?: number | string }[] = [];
+  const out: { family?: string; weight?: number }[] = [];
   for (const family of values(need.family, String)) for (const weight of values(need.weight, Number)) out.push({ family, weight });
   return out;
 }
 
 // A live FontName decoded into authored font words — the ONLY translation from Figma's combined
 // style label ("Bold Italic" carries weight AND slant in one string) back into the (family, weight,
-// slant) triple this module keys on. Label grammar lives here, beside NAMED/styleWeight, so a new
+// slant) triple this module keys on. Label grammar lives here, beside styleWeight, so a new
 // label shape is handled once — edit's live-node enrichment must ride this, never re-parse.
 export function liveFontWords(fontName: { family: string; style: string }): WriteTextStyle {
   return {
@@ -314,7 +299,7 @@ export async function loadFontsForTree(tree: WriteNode, tokens?: ResolvedTokens)
     await loadFontForRun(font);
     resolved[styleKey(ref)] = font;
   }
-  const loadNearest = async (want: { family?: string; weight?: number | string }, italic: boolean) => {
+  const loadNearest = async (want: { family?: string; weight?: number }, italic: boolean) => {
     const family = want.family && byFamily[want.family] ? want.family : fallbackFamily;
     const style = nearestStyle(byFamily[family] || ["Regular"], wantWeight(want.weight), italic);
     try {
@@ -356,7 +341,7 @@ function collectText(wn: WriteChild, needs: FontNeed[], styles: StyleRef[]): voi
 
 // Resolve an authored (family, weight) to a loaded style. The build walk only asks for pairs that the
 // load pass already collected from the same tree, so a miss falls back to the default.
-export function resolveFont(fonts: FontMap, family: Bindable<string> | undefined, weight: Bindable<number | string> | undefined, italic = false): { family: string; style: string } {
+export function resolveFont(fonts: FontMap, family: Bindable<string> | undefined, weight: Bindable<number> | undefined, italic = false): { family: string; style: string } {
   return fonts[key(family, weight, italic)] || { family: DEFAULT_FAMILY, style: "Regular" };
 }
 
@@ -365,7 +350,7 @@ export function resolveFont(fonts: FontMap, family: Bindable<string> | undefined
  * label reads as, and the slant. A text in a face this machine lacks keeps it, so a word restating
  * that face is held even though resolving the words here would pick a substitute.
  */
-export function fontHonoursWords(font: { family: string; style: string }, family: string, weight: number | string | undefined, italic: boolean): boolean {
+export function fontHonoursWords(font: { family: string; style: string }, family: string, weight: number | undefined, italic: boolean): boolean {
   return font.family === family && styleWeight(font.style) === wantWeight(weight) && isItalic(font.style) === italic;
 }
 
@@ -377,7 +362,7 @@ interface FontDivergence { prop: "fontFamily" | "fontWeight" | "fontStyle"; auth
 // are compared — an omitted word has no intent to depart from. The realized side is Figma's own label, so
 // a style whose weight the label grammar can't read still shows what was actually bound.
 // A bound word is skipped: the variable, not the author, chose the value, and it changes per mode.
-export function fontDivergences(family: Bindable<string> | undefined, weight: Bindable<number | string> | undefined, italic: boolean, font: { family: string; style: string }): FontDivergence[] {
+export function fontDivergences(family: Bindable<string> | undefined, weight: Bindable<number> | undefined, italic: boolean, font: { family: string; style: string }): FontDivergence[] {
   const out: FontDivergence[] = [];
   if (isTokenRef(family)) family = undefined;
   if (isTokenRef(weight)) weight = undefined;
@@ -391,7 +376,7 @@ export function fontDivergences(family: Bindable<string> | undefined, weight: Bi
 // every run's pair). A miss means the run would otherwise render in the node's base style — the exact
 // silent divergence ADR-0003 forbids — so throw a specific error instead of falling back. render() always
 // preloads, so this fires only on an internal inconsistency, not normal authored input.
-export function resolveFontStrict(fonts: FontMap, family: Bindable<string> | undefined, weight: Bindable<number | string> | undefined, italic = false): { family: string; style: string } {
+export function resolveFontStrict(fonts: FontMap, family: Bindable<string> | undefined, weight: Bindable<number> | undefined, italic = false): { family: string; style: string } {
   const font = fonts[key(family, weight, italic)];
   if (!font) {
     throw new FlcmError(

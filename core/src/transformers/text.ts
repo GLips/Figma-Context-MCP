@@ -8,7 +8,6 @@ import type {
   SnapshotTextVariableField,
   SnapshotTextVariables,
 } from "../snapshot.js";
-import { pixelRound } from "../utils.js";
 import {
   styleReference,
   variableReference,
@@ -16,7 +15,14 @@ import {
   type VariableReference,
 } from "../tokens.js";
 import { foldPaintStack, type SimplifiedFill } from "./style.js";
-import { resolveNodeCssBox, type CssBox } from "../css-values/index.js";
+import {
+  cssLetterSpacingFromSnapshot,
+  cssLineHeightFromSnapshot,
+  printCssLetterSpacing,
+  printCssLineHeight,
+  resolveNodeCssBox,
+  type CssBox,
+} from "../css-values/index.js";
 
 /**
  * Canonical text-style vocabulary (see docs/canonical-vocabulary.md). Used both
@@ -120,7 +126,7 @@ function textVariableValue(
       return formatLineHeight(style, style.fontSize);
     case "letterSpacing":
       return style.letterSpacing !== undefined && style.fontSize
-        ? `${emRound(style.letterSpacing / style.fontSize)}em`
+        ? formatLetterSpacing(style.letterSpacing, style.fontSize)
         : undefined;
     default:
       return style[field];
@@ -149,14 +155,10 @@ export function hasTextStyle(n: NodeSnapshot): n is NodeSnapshot & { text: Snaps
   return !!n.text && Object.keys(n.text.style).length > 0;
 }
 
-// Letter-spacing is emitted as a font-size-relative `em` so it pastes straight
-// into CSS and lets native targets (iOS/Flutter) resolve to absolute units by
-// multiplying the fontSize in the same textStyle. We round to 4 decimals rather
-// than reuse `pixelRound` (2 dp): letter-spacing fractions are O(0.01), where
-// 0.01em is ~0.16px at a 16px font — coarse enough to visibly shift tracking.
-// 4 dp preserves the precision the old "%" form carried (0.01% = 0.0001em).
-function emRound(value: number): number {
-  return Number(value.toFixed(4));
+// Letter-spacing is emitted as a font-size-relative `em` so it pastes straight into CSS and lets
+// native targets (iOS/Flutter) resolve it by multiplying the fontSize in the same textStyle.
+function formatLetterSpacing(px: number, fontSize: number): string {
+  return printCssLetterSpacing(cssLetterSpacingFromSnapshot(px, fontSize));
 }
 
 function convertTextAlign(
@@ -251,7 +253,7 @@ export function simplifyLiteralTextStyle(
   const lineHeight = formatLineHeight(style, style.fontSize);
   if (lineHeight) textStyle.lineHeight = lineHeight;
   if (style.letterSpacing && style.fontSize) {
-    textStyle.letterSpacing = `${emRound(style.letterSpacing / style.fontSize)}em`;
+    textStyle.letterSpacing = formatLetterSpacing(style.letterSpacing, style.fontSize);
   }
 
   const textAlign = convertTextAlign(style.textAlignHorizontal);
@@ -298,22 +300,10 @@ function pickNonZeroFlags(
 }
 
 /**
- * Format Figma's line-height fields into a CSS string that preserves the
- * unit the designer actually specified, or omit when the text uses "auto".
- *
- *   INTRINSIC_% → undefined (auto — follows the font's intrinsic metrics;
- *                 `lineHeightPx` is just the computed value for whichever
- *                 font the node happens to use, not user intent)
- *   PIXELS      → "24px"  from `lineHeightPx`
- *   FONT_SIZE_% → "1.5em" from `lineHeightPercentFontSize`
- *
- * Relative line-height is emitted as `em` (not `%`) to match letterSpacing and
- * give one canonical font-size-relative form: it pastes straight into CSS and
- * native targets resolve it by multiplying the fontSize in the same textStyle.
- * Absolute line-height stays `px`. Falls back to an em conversion when the unit
- * is missing (older API responses) so the output is never worse than before.
- * All numeric values are rounded via `pixelRound` so floating-point noise like
- * Figma's `16.94318199157715` doesn't leak through.
+ * A text's line height in the read's spelling: `"24px"` when the designer set px, a multiplier
+ * like `"1.5"` when they set a percent of the font size, which is what CSS's unitless number means
+ * and what a write reads back as the same percent. The font's own (`normal`) is the default a
+ * base style omits; a run over a set base prints it, since there it is a change.
  */
 type LineHeightSource = {
   lineHeightPx?: number;
@@ -324,24 +314,11 @@ type LineHeightSource = {
 function formatLineHeight(
   source: LineHeightSource,
   fontSize: number | undefined,
+  { normal = false }: { normal?: boolean } = {},
 ): string | undefined {
-  const { lineHeightUnit, lineHeightPx, lineHeightPercentFontSize } = source;
-
-  if (lineHeightUnit === "INTRINSIC_%") return undefined;
-
-  if (lineHeightUnit === "PIXELS" && lineHeightPx) {
-    return `${pixelRound(lineHeightPx)}px`;
-  }
-
-  if (lineHeightUnit === "FONT_SIZE_%" && lineHeightPercentFontSize) {
-    return `${pixelRound(lineHeightPercentFontSize / 100)}em`;
-  }
-
-  if (lineHeightPx && fontSize) {
-    return `${pixelRound(lineHeightPx / fontSize)}em`;
-  }
-
-  return undefined;
+  const lineHeight = cssLineHeightFromSnapshot(source, fontSize);
+  if (!lineHeight || (lineHeight.kind === "normal" && !normal)) return undefined;
+  return printCssLineHeight(lineHeight);
 }
 
 // ---------------------------------------------------------------------------
@@ -663,10 +640,9 @@ function classifyRun(
         break;
       }
       case "letterSpacing": {
+        // A run's 0 over a spaced base is a change, so it prints as one.
         const ls = value as number;
-        if (ls && effectiveFontSize) {
-          refDelta.letterSpacing = `${emRound(ls / effectiveFontSize)}em`;
-        }
+        if (effectiveFontSize) refDelta.letterSpacing = formatLetterSpacing(ls, effectiveFontSize);
         break;
       }
       case "lineHeightPx":
@@ -685,7 +661,7 @@ function classifyRun(
           lineHeightPercentFontSize:
             delta.lineHeightPercentFontSize ?? baseStyle.lineHeightPercentFontSize,
         };
-        const formatted = formatLineHeight(merged, effectiveFontSize);
+        const formatted = formatLineHeight(merged, effectiveFontSize, { normal: true });
         if (formatted) {
           refDelta.lineHeight = formatted;
         }

@@ -60,7 +60,6 @@ function nativeTracks(raw: unknown, site: AliasSite): GridTrack[] {
 }
 function templateAlias([sizing, tracks]: readonly unknown[], canonical: unknown, site: AliasSite): string {
   const text = (value: unknown) => {
-    if (typeof value !== "string" || !value.trim()) throw new FlcmError("authoring", 'needs a track template string, e.g. "1fr 1fr" — got ' + JSON.stringify(value) + ".", { path: site.path });
     return serializeGridTracks(parseGridTracks(value, site.path));
   };
   let template = canonical === undefined ? undefined : text(canonical);

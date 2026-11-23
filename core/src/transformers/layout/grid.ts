@@ -1,6 +1,7 @@
 import { hasGridLayout, isFrameFamily, isLayout } from "../../utils.js";
 import { anyRectsOverlap } from "../../rect.js";
 import type { NodeSnapshot } from "../../snapshot.js";
+import { printCssGridPlacement } from "../../css-values/index.js";
 import type { SimplifiedLayout } from "./common.js";
 
 /**
@@ -166,13 +167,11 @@ export function buildGridChildPositioning(
   const rowSpan = n.gridRowSpan ?? 1;
 
   if (!grid.packed) {
-    const col = (n.gridColumnAnchorIndex ?? 0) + 1; // CSS grid is 1-based
-    const row = (n.gridRowAnchorIndex ?? 0) + 1;
-    out.gridColumn = colSpan > 1 ? `${col} / span ${colSpan}` : `${col}`;
-    out.gridRow = rowSpan > 1 ? `${row} / span ${rowSpan}` : `${row}`;
+    out.gridColumn = printCssGridPlacement({ anchor: n.gridColumnAnchorIndex ?? 0, span: colSpan });
+    out.gridRow = printCssGridPlacement({ anchor: n.gridRowAnchorIndex ?? 0, span: rowSpan });
   } else {
-    if (colSpan > 1) out.gridColumn = `span ${colSpan}`;
-    if (rowSpan > 1) out.gridRow = `span ${rowSpan}`;
+    if (colSpan > 1) out.gridColumn = printCssGridPlacement({ span: colSpan });
+    if (rowSpan > 1) out.gridRow = printCssGridPlacement({ span: rowSpan });
   }
 
   const hAlign = n.gridChildHorizontalAlign;

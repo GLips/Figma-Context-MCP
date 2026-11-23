@@ -11,7 +11,6 @@ import {
   WriteProps, WriteChild, WriteType, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyBinding,
   ComponentPropertyDefinitionEdit,
 } from "./ir.js";
-import { length } from "./css.js";
 import { rejectUnknownKeys, rejectNonDeltaWords, own, words } from "./validate.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
