@@ -45,6 +45,7 @@ import type {
 // The read verbs return the canonical read shape the shared simplify core emits. Relative (not ~/) so the
 // root toolchain, which imports this module for docs generation, resolves it without the plugin's paths.
 import type { CssEffectsInput, SimplifiedNode } from "@framelink/core";
+import { CSS_FONT_WEIGHT_NAMES } from "@framelink/core";
 
 // ---- Author leaf-input types the schema references but can't structurally model in zod (they're loose
 // on purpose, or reference the typed currency). `z.custom<T>()` infers exactly T with no runtime check —
@@ -277,6 +278,10 @@ const FRAME_FIELDS = fieldsFor(WORD_GROUPS.frame)({
 // Text style — the base every run layers over. The hybrid structure groups these under a `textStyle`
 // object (canonical names: fontFamily/fontWeight/fontSize/textAlign), mirroring the read side. The text's
 // paint is NOT here — it is the node-level `fill`, like every other node's (see TEXT_FIELDS).
+// Core's weight names, so a name the codec adds or drops reaches the doc without a hand edit.
+const FONT_WEIGHT_NAMES_DOC = ((names) => names.slice(0, -1).join(", ") + " or " + names[names.length - 1])(
+  CSS_FONT_WEIGHT_NAMES.map((name) => JSON.stringify(name)),
+);
 const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
   style: prop(
     z.custom<TokenIdentityInput>(),
@@ -286,7 +291,7 @@ const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
   fontFamily: prop(z.union([z.string(), variable]), "An unknown family falls back to Inter. A STRING variable binds it.", "string | { variable }"),
   fontWeight: prop(
     z.union([z.number(), z.string(), variable]),
-    'Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal" (or "regular"), "medium", "semibold", "bold", "extrabold" or "black".',
+    "Snaps to the nearest style the family has. A name is " + FONT_WEIGHT_NAMES_DOC + ".",
     "number (1–1000) | name | { variable }",
   ),
   fontSize: prop(z.union([z.number(), variable]), "", "number | { variable }"),

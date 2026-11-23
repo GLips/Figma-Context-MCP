@@ -371,7 +371,7 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | --- | --- | --- |
 | `style` | name \| id \| { id?, name? } | A shared text style, by name or id. It sets the font, size and spacing words itself, so only textAlign, textAlignVertical, hyperlink and lineClamp ride beside it, and runs may set only color and hyperlink. |
 | `fontFamily` | string \| { variable } | An unknown family falls back to Inter. A STRING variable binds it. |
-| `fontWeight` | number (1–1000) \| name \| { variable } | Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal" (or "regular"), "medium", "semibold", "bold", "extrabold" or "black". |
+| `fontWeight` | number (1–1000) \| name \| { variable } | Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal", "medium", "semibold", "bold", "extrabold" or "black". |
 | `fontSize` | number \| { variable } |  |
 | `fontStyle` | "italic" \| "normal" | No oblique; snaps to the family's italic. "normal" only matters on a run, clearing an italic base. |
 | `lineHeight` | number(px) \| "Npx" \| "N" \| "Nem" \| "N%" \| "normal" \| { variable } | A string means what CSS means: "1.5" (also "1.5em" or "150%") is 1.5× the font size, "24px" is px, and "normal" is the font default. A bare number is px, so 1.5 and "1.5" differ. A variable binds it in px. |
@@ -420,7 +420,7 @@ Each styled run's delta fields:
 
 | Prop | Type | Notes |
 | --- | --- | --- |
-| `fontWeight` | number (1–1000) \| name \| { variable } | Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal" (or "regular"), "medium", "semibold", "bold", "extrabold" or "black". |
+| `fontWeight` | number (1–1000) \| name \| { variable } | Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal", "medium", "semibold", "bold", "extrabold" or "black". |
 | `fontSize` | number \| { variable } |  |
 | `fontFamily` | string \| { variable } | An unknown family falls back to Inter. A STRING variable binds it. |
 | `fontStyle` | "italic" \| "normal" | No oblique; snaps to the family's italic. "normal" only matters on a run, clearing an italic base. |

@@ -123,6 +123,7 @@ export {
   parseCssLetterSpacing,
   printCssLetterSpacing,
   parseCssFontWeight,
+  CSS_FONT_WEIGHT_NAMES,
   readCssFontWeightName,
   parseCssGridTemplate,
   printCssGridTemplate,

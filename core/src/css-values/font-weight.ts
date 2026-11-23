@@ -6,25 +6,45 @@ import { parseCssComponentValues } from "./lexer.js";
 export type CssFontWeight = CssBranded<"CssFontWeight", number>;
 
 // CSS names two weights (normal, bold); the rest are the style names type foundries and Figma use,
-// which an author reaches for just as often. Keys are compared lowercased with spaces and hyphens
+// which an author reaches for just as often. Names are compared lowercased with spaces and hyphens
 // dropped, so "Semi Bold" and "semi-bold" are "semibold".
-const FONT_WEIGHT_BY_NAME: Readonly<Record<string, number>> = {
+const CANONICAL_FONT_WEIGHTS = {
   thin: 100,
-  hairline: 100,
   extralight: 200,
-  ultralight: 200,
   light: 300,
   normal: 400,
-  regular: 400,
-  book: 400,
   medium: 500,
   semibold: 600,
-  demibold: 600,
   bold: 700,
   extrabold: 800,
-  ultrabold: 800,
   black: 900,
-  heavy: 900,
+} as const;
+type CanonicalFontWeightName = keyof typeof CANONICAL_FONT_WEIGHTS;
+
+// Other foundries' names for the same weights, read but never documented as the spelling.
+const FONT_WEIGHT_SYNONYMS: Readonly<Record<string, CanonicalFontWeightName>> = {
+  hairline: "thin",
+  ultralight: "extralight",
+  regular: "normal",
+  book: "normal",
+  demibold: "semibold",
+  ultrabold: "extrabold",
+  heavy: "black",
+};
+
+/** The weight names the docs teach, lightest first. */
+export const CSS_FONT_WEIGHT_NAMES = Object.keys(
+  CANONICAL_FONT_WEIGHTS,
+) as readonly CanonicalFontWeightName[];
+
+const FONT_WEIGHT_BY_NAME: Readonly<Record<string, number>> = {
+  ...CANONICAL_FONT_WEIGHTS,
+  ...Object.fromEntries(
+    Object.entries(FONT_WEIGHT_SYNONYMS).map(([name, canonical]) => [
+      name,
+      CANONICAL_FONT_WEIGHTS[canonical],
+    ]),
+  ),
 };
 
 const FONT_WEIGHT_FORMS = 'a number 1–1000, or a weight name ("bold", "semibold", …)';

@@ -34,7 +34,7 @@ export type {
   CssLetterSpacing,
   CssLineHeight,
 } from "./lengths.js";
-export { parseCssFontWeight, readCssFontWeightName } from "./font-weight.js";
+export { CSS_FONT_WEIGHT_NAMES, parseCssFontWeight, readCssFontWeightName } from "./font-weight.js";
 export type { CssFontWeight } from "./font-weight.js";
 export {
   cssGridPlacementFromSnapshot,
