@@ -12,7 +12,9 @@
 //   300ms, 1800ms and 100ms), though Figma's Trigger page says timers and delays are stored in ms;
 // - direction: Figma's enum is the way the moving screen travels, so PUSH LEFT enters from the right
 //   and MOVE_IN TOP rises from the bottom (core/src/css-values/transition.ts);
-// - inheritance: an instance sublayer's `reactions` returns its component's links.
+// - inheritance: an instance sublayer's `reactions` returns its component's links;
+// - section entry: which frame a link to a section opens on a first visit. Figma's help says only
+//   that it reopens the last visited one, so flow counts every frame inside as reachable.
 //
 // Runbook: open the Framelink plugin in a SCRATCH file, run `pnpm probe:flow`, click Allow, then
 // answer the questions at the terminal. The page's starting points are restored at the end.
@@ -34,6 +36,7 @@ interface Wired {
   next: string;
   sheet: string;
   timer: string;
+  steps: string;
   tabBar: string;
   tabHome: string;
   inheritedTab: string;
@@ -89,12 +92,23 @@ const inherited = tabBar.createInstance(); next.appendChild(inherited); inherite
 const overridden = tabBar.createInstance(); timer.appendChild(overridden); overridden.y = 784;
 const inheritedTab = inherited.children[0], overriddenTab = overridden.children[0];
 await overriddenTab.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(next.id, "NAVIGATE", null)] }]);
+const steps = figma.createSection();
+steps.name = "Steps"; steps.x = 0; steps.y = 1200;
+section.appendChild(steps);
+for (const [label, x] of [["Step A", 0], ["Step B", 500]]) {
+  const step = figma.createFrame();
+  step.name = label; step.resize(390, 844); step.x = x; step.y = 0;
+  steps.appendChild(step);
+  await step.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+}
+const toSteps = button(next, "To steps", 600);
+await toSteps.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(steps.id, "NAVIGATE", null)] }]);
 const hover = button(start, "Hover", 600);
 await hover.setReactionsAsync([{ trigger: { type: "MOUSE_ENTER", delay: 0.1, deprecatedVersion: false }, actions: [node(next.id, "NAVIGATE", null)] }]);
 
 page.flowStartingPoints = [...page.flowStartingPoints, { nodeId: start.id, name: names.start }];
 return {
-  section: section.id, start: start.id, next: next.id, sheet: sheet.id, timer: timer.id, tabBar: tabBar.id, tabHome: tabHome.id,
+  section: section.id, start: start.id, next: next.id, sheet: sheet.id, timer: timer.id, steps: steps.id, tabBar: tabBar.id, tabHome: tabHome.id,
   inheritedTab: inheritedTab.id, overriddenTab: overriddenTab.id, startName: names.start,
   raw: {
     pushDuration: continueButton.reactions[0].actions[0].transition.duration,
@@ -176,6 +190,14 @@ void defineLiveProbe({
           ),
           "bottom",
         );
+        // Either answer is news: flow counts both steps as reachable whichever opens.
+        check(
+          "a first visit to a section opens its first frame",
+          await ask(
+            `Close the sheet and click "To steps" on "Next". Which frame opens? (step a/step b)`,
+          ),
+          "step a",
+        );
       } finally {
         lines.close();
       }
@@ -203,6 +225,14 @@ void defineLiveProbe({
         linksOf(wired.next).find((l) => "open" in l)?.transition,
         "move-in from-bottom 250ms ease-in-out",
       );
+      check(
+        "a section link keeps the section, and the section is no screen",
+        [
+          linksOf(wired.next).find((l) => "go" in l && l.go === wired.steps) !== undefined,
+          screen(wired.steps),
+        ],
+        [true, undefined],
+      );
       check("Next inherits the tab bar", screen(wired.next)?.inherits, [wired.tabBar]);
       check(
         "the overridden tab is listed on Timer",
@@ -223,8 +253,8 @@ void defineLiveProbe({
         [flow.deadEnds, flow.unreachable],
         [[], []],
       );
-      reportProbeChecks(probe, checks, 16);
-      return "units, directions and inheritance hold; flow reads the wired graph back.";
+      reportProbeChecks(probe, checks, 18);
+      return "units, directions, inheritance and section entry hold; flow reads the wired graph back.";
     } finally {
       await probe.evaluate(
         `figma.currentPage.flowStartingPoints = figma.currentPage.flowStartingPoints.filter((s) => s.name !== ${JSON.stringify(wired.startName)}); return null;`,

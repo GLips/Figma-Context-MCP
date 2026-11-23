@@ -33,7 +33,7 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
   const canvas: FlowSnapshot["canvas"] = [];
   const walkCanvas = (container: FlowScopeNode) => {
     for (const child of container.children) {
-      canvas.push({ id: child.id, name: child.name, type: child.type, parentType: container.type });
+      canvas.push({ id: child.id, name: child.name, type: child.type, parentId: container.id, parentType: container.type });
       if (child.type === "SECTION") walkCanvas(child);
     }
   };

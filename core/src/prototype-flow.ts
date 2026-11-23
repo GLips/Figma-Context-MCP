@@ -77,6 +77,8 @@ export interface FlowSnapshotCanvasNode {
   id: string;
   name: string;
   type: string;
+  /** The page or section holding it: the scope itself, or a section in it. */
+  parentId: string;
   parentType: string;
 }
 
@@ -559,18 +561,35 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   const inScope = new Map(snapshot.canvas.map((node) => [node.id, node]));
   const unchanged = unchangedInstances(snapshot);
   const resolves = (id: string | null): id is string => id !== null && !!destinations[id];
-  /** The canvas node an edge shows next, when it lands somewhere that exists. */
-  const showsNext = (edge: FlowEdge): string | undefined =>
-    (edge.kind === "navigate" || edge.kind === "swap" || edge.kind === "overlay") &&
-    resolves(edge.to)
-      ? destinations[edge.to]!.canvasId
-      : undefined;
+  const parentOf = new Map(snapshot.canvas.map((node) => [node.id, node.parentId]));
+  const within = (nodeId: string, sectionId: string) => {
+    for (let at = parentOf.get(nodeId); at !== undefined; at = parentOf.get(at))
+      if (at === sectionId) return true;
+    return false;
+  };
+  /**
+   * The canvas nodes an edge may show next, when it lands somewhere that exists. A section in scope
+   * is a doorway, never a screen: Figma opens the frame of it the viewer last visited (its help page
+   * on sections in prototyping), and no doc says which a first visit opens, so every frame inside
+   * counts as one the link may show. That can hide an unreachable frame, never invent one.
+   * [unverified: pending scripts/probes/flow.ts]
+   */
+  const showsNext = (edge: FlowEdge): string[] => {
+    if (!(edge.kind === "navigate" || edge.kind === "swap" || edge.kind === "overlay")) return [];
+    if (!resolves(edge.to)) return [];
+    const destination = destinations[edge.to]!;
+    const isDoorway =
+      destination.type === "SECTION" && (edge.to === snapshot.scope.id || inScope.has(edge.to));
+    if (!isDoorway) return [destination.canvasId];
+    return snapshot.canvas
+      .filter((node) => isArtboard(node.type, node.parentType) && within(node.id, edge.to!))
+      .map((node) => node.id);
+  };
   // A go or open back to the screen itself (a tab bar's own tab, a logo linking home from home)
   // leaves nowhere.
   const leaves = (edge: FlowEdge, screenId: string) => {
     if (edge.kind === "back" || edge.kind === "close" || edge.kind === "url") return true;
-    const next = showsNext(edge);
-    return next !== undefined && next !== screenId;
+    return showsNext(edge).some((next) => next !== screenId);
   };
 
   // The checks count every reaction a screen holds, inherited ones included; one with no trigger
@@ -597,13 +616,12 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   for (const start of starts) screenIds.add(start.screen);
   const pending = [...screenIds];
   while (pending.length)
-    for (const edge of edgesOn.get(pending.pop()!) ?? []) {
-      const next = showsNext(edge);
-      if (next && inScope.has(next) && !screenIds.has(next)) {
-        screenIds.add(next);
-        pending.push(next);
-      }
-    }
+    for (const edge of edgesOn.get(pending.pop()!) ?? [])
+      for (const next of showsNext(edge))
+        if (inScope.has(next) && !screenIds.has(next)) {
+          screenIds.add(next);
+          pending.push(next);
+        }
   const screens = snapshot.canvas.filter((node) => screenIds.has(node.id));
 
   const shown = new Map<string, FlowSourcedLink[]>();
@@ -627,11 +645,9 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
         "to" in edge && !resolves(edge.to) ? [edge.to] : [],
       );
       if (missing.length) broken.push({ ...owner, ...from, missing });
-      for (const edge of edges) {
-        const next = showsNext(edge);
-        if (next && !inScope.has(next) && "to" in edge)
+      for (const edge of edges)
+        if (showsNext(edge).some((next) => !inScope.has(next)) && "to" in edge)
           elsewhere.set(edge.to!, destinations[edge.to!]!.name);
-      }
     }
   };
 
@@ -689,10 +705,8 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
     const screenId = queue.shift()!;
     if (reached.has(screenId)) continue;
     reached.add(screenId);
-    for (const edge of edgesOn.get(screenId) ?? []) {
-      const next = showsNext(edge);
-      if (next && screenIds.has(next)) queue.push(next);
-    }
+    for (const edge of edgesOn.get(screenId) ?? [])
+      for (const next of showsNext(edge)) if (screenIds.has(next)) queue.push(next);
   }
   return {
     ...flow,

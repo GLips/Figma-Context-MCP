@@ -223,6 +223,30 @@ test("a section scopes screens and starts, names a screen outside it, and anythi
   await assert.rejects(flcm.flow(welcome.id), /not a FRAME .*Pass its section or page/);
 });
 
+test("a link to a section is a doorway into its frames, never a screen or a dead end", async () => {
+  const figma = setup();
+  const home = screen(figma, "Home");
+  const steps = figma.createSection();
+  steps.name = "Steps";
+  figma.currentPage.appendChild(steps);
+  const stepA = screen(figma, "Step A", steps);
+  const stepB = screen(figma, "Step B", steps);
+  const begin = child(figma, home, "Begin");
+  await begin.setReactionsAsync([click(steps.id)]);
+  for (const step of [stepA, stepB]) await step.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+  figma.currentPage.flowStartingPoints = [{ nodeId: home.id, name: "App" }];
+
+  const flow = await flcm.flow();
+
+  // The link keeps the section an author wrote; the section itself is no screen.
+  assert.deepEqual(flow.screens[0].links, [{ from: { id: begin.id, name: "Begin" }, on: "click", go: steps.id }]);
+  assert.deepEqual(flow.screens.map((s) => s.id), [home.id, stepA.id, stepB.id]);
+  // Figma reopens the frame last visited, so any frame inside may open: none is unreachable.
+  assert.deepEqual(flow.deadEnds, []);
+  assert.deepEqual(flow.unreachable, []);
+  assert.equal(flow.elsewhere, undefined);
+});
+
 test("a spec carrying prototype links is refused, pointing at flcm.flow to read them", async () => {
   setup();
   await assert.rejects(flcm.render({ type: "FRAME", interactions: [{ on: "click", go: "1:2" }] } as never), /flcm\.flow/);
