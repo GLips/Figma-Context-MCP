@@ -387,7 +387,7 @@ export const EDIT_MANY = `### Many at once — \`flcm.editMany\`
 
 ${sample("editMany")}
 
-An instance's sublayer counts: its id is \`I<instanceId>;<path>\`, as \`find({ within: inst })\` returns it, and its entry is an override. One batch can set each instance's own text:
+An instance's sublayer counts: its id is \`I<instanceId>;<path>\`, as \`find({ within: inst })\` returns it, and its entry is an override. To change sublayers through the instance itself, key \`overrides\` by layer name instead (below). One batch can set each instance's own text:
 
 ${sample("editManySublayers")}
 
@@ -475,7 +475,7 @@ Every name must already be declared, except a \`slot\` naming a property that do
 
 export const INSTANCES_INTRO = `Create an instance with \`{ type: "INSTANCE", componentId: componentTarget }\`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
 
-componentProperties maps property names to values. overrides maps component-relative sublayer paths to edit deltas. An omitted prop follows its component. Root appearance and layout props are overrides too.
+componentProperties maps property names to values. overrides maps sublayers to edit deltas, keyed first by **layer name path**: \`overrides: { Name: { text: "Cauliflower" }, "Copy/Title": { text: "…" } }\`. Each name matches a layer exactly, case and all, anywhere under the one before it, and the first searches the whole instance; hidden layers and the layers of nested instances count, so \`{ "Store link": { visible: true } }\` and \`"Status/Label"\` work. A name path finds its layer in whichever variant the instance shows, though each variant's ids differ. A key matching two layers is refused, listing each by a key that reaches it alone; a name holding \`/\` (\`Icon/Check\`) needs no escaping. A key shaped like an id is an **id path**, as \`get\` prints it (\`"11:9"\`, \`"11:9;11:14"\` inside a nested instance), and belongs to one variant. Two keys reaching one layer merge where they agree. An omitted prop follows its component. Root appearance and layout props are overrides too.
 
 A slot is declared on the component (the components section); an instance fills it with plain specs under \`slots\`, keyed by the slot's name: \`slots: { Content: [{ type: "TEXT", text: "Hi" }] }\`. A slot's name is the same in every variant while its path is not, so one name fills that slot whichever variant the instance shows, and a read reports filled slots the same way. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise. A slot inside a NESTED instance belongs to that instance's component, so its content stays at its path: \`overrides["11:9;11:14"].children\`.`;
 
@@ -487,11 +487,11 @@ ${sample("instanceEdits")}
 
 - **A frame's words** are root-level overrides, including the layout gates, which read the live mode.
 - **\`componentProperties\`** resolve against the component the instance is on now. An unnamed axis keeps its value: \`{ State: "Hover" }\` on \`Size=Large\` selects \`Size=Large, State=Hover\`. The instance keeps its id; its sublayer ids become the new variant's.
-- **\`overrides\`** edit the live sublayers \`I<instanceId>;<path>\` (\`find({ within: inst })\` locates them; \`flcm.edit\` on one is the same write), so a text delta resolves against the font that sublayer really has.
+- **\`overrides\`** edit the live sublayers, a name path finding them in the live instance (so a swapped nested instance's own layers count), and a text delta resolves against the font that sublayer really has. \`flcm.edit\` on a sublayer's id \`I<instanceId>;<path>\` is the same write.
 - **\`slots\`** name slots of the component the instance shows once the delta lands, so a variant change and its slot content can share one delta.
 - **\`componentId\`** swaps to a COMPONENT, or a COMPONENT_SET (its default variant unless \`componentProperties\` in the same delta pick one). Figma carries across the overrides it can match; the rest fall back to the new component's values.
 
-**One delta, one order:** swap → properties → root words → overrides; override paths resolve against the incoming component.`;
+**One delta, one order:** swap → properties → root words → overrides; override keys resolve against the incoming component.`;
 
 // Prose half of the reference's "What an instance takes" section; reference.ts prints the rule
 // table under it from instance-write-policy.ts, so the refusals and their fixes are never restated here.
@@ -510,7 +510,7 @@ On an instance, each of these resolves against the live component before the fir
 - an unknown property name, a wrong-typed value, or a variant combination the set lacks (selections are checked whole; the refusal lists those it has);
 - a slot property in \`componentProperties\` (its content goes under \`slots\`);
 - a slot name the component lacks (listing its slot names), or one slot's content stated both under \`slots\` and at its path in \`overrides\`;
-- an override path the resolved variant lacks (paths are per variant — a read of a sibling's doesn't apply), \`children\` at a non-slot path (listing the paths that are slots), a \`null\` where flcm has no removal word, or \`componentProperties\`/\`overrides\`/\`componentId\` inside an override entry.`;
+- a name path matching no layer or several (listing the keys to use), or an id path the resolved variant lacks: ids are per variant, so one read off a sibling variant is refused with the name path that reaches its layer here; \`children\` at a non-slot path (listing the paths that are slots), a \`null\` where flcm has no removal word, or \`componentProperties\`/\`overrides\`/\`componentId\` inside an override entry.`;
 
 // How to read comments differs by channel, so the caller supplies it.
 export const annotationsReference = (

@@ -13,13 +13,16 @@
 // Runbook: open the plugin in the file holding the pages, then
 //   FIGMA_DOCUMENT=<document id> pnpm read-gate live
 // READ_GATE_PAGES lists the page ids (default Website 40:6 and FODMAP 4969:11701).
+// READ_GATE_SIDE=reference runs only the reference and saves its answers; READ_GATE_SIDE=current then
+// runs only this checkout and compares against them. Every run shares the plugin's one sandbox heap,
+// so close and reopen the plugin between the two to give each side a fresh one.
 // READ_GATE_RAW=0 skips hashing the in-sandbox value (the egress copy is still compared whole).
 //
 // Size: the egress copy comes back whole. A page read's wire copy is a few MB, far under the relay's
 // 100 MiB frame; the in-sandbox value is much larger (every node keeps its readOnlySource), so the
 // sandbox sends only its length and an FNV-1a hash.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildSandboxPreamble } from "../../plugin/src/preamble/index.mjs";
@@ -39,6 +42,9 @@ import {
 
 const PAGES = (process.env.READ_GATE_PAGES ?? "40:6,4969:11701").split(",").map((id) => id.trim());
 const HASH_RAW = process.env.READ_GATE_RAW !== "0";
+const SIDE = process.env.READ_GATE_SIDE;
+if (SIDE !== undefined && SIDE !== "reference" && SIDE !== "current")
+  throw new Error(`READ_GATE_SIDE is reference or current, not ${SIDE}`);
 
 interface LiveScenario {
   name: string;
@@ -220,12 +226,22 @@ async function runGate(
     for (const scenario of SCENARIOS) {
       const label = `${pageId} ${scenario.name}`;
       const code = scenarioCode(pageId, scenario);
-      probe.log(`${label}: reference…`);
-      const before = answerOf(await probe.execute(code, { preamble: preambles.reference }));
+      const file = `${pageId.replace(":", "-")}-${scenario.name.replace(/\s+/g, "-")}`;
+      const referenceFile = join(out, `${file}.reference.json`);
+      let before: ScenarioAnswer;
+      if (SIDE === "current")
+        before = JSON.parse(readFileSync(referenceFile, "utf8")) as ScenarioAnswer;
+      else {
+        probe.log(`${label}: reference…`);
+        before = answerOf(await probe.execute(code, { preamble: preambles.reference }));
+        writeFileSync(referenceFile, JSON.stringify(before, null, 1));
+        if (SIDE === "reference") {
+          rows.push(`saved     ${label.padEnd(40)} ${seconds(before.ms).padStart(8)}`);
+          continue;
+        }
+      }
       probe.log(`${label}: current…`);
       const after = answerOf(await probe.execute(code, { preamble: preambles.current }));
-      const file = `${pageId.replace(":", "-")}-${scenario.name.replace(/\s+/g, "-")}`;
-      writeFileSync(join(out, `${file}.reference.json`), JSON.stringify(before, null, 1));
       writeFileSync(join(out, `${file}.current.json`), JSON.stringify(after, null, 1));
       const { expected, unexpected } = partitionDifferences(
         diffValues(before.compared, after.compared),
@@ -255,6 +271,8 @@ async function runGate(
   );
   for (const row of rows) console.log(row);
   const total = PAGES.length * SCENARIOS.length;
+  if (SIDE === "reference")
+    return `saved ${total} reference answers; reopen the plugin, then run with READ_GATE_SIDE=current.`;
   if (failed) probe.fail(`${failed} of ${total} live scenarios differ from ${reference.ref}.`);
   return `all ${total} live scenarios match ${reference.ref}, ${expectedCount} only by listed differences.`;
 }

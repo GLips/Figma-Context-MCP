@@ -165,6 +165,14 @@ export function expectedDifferenceReason(
   if (isExpectedSectionChildPlacement(difference, sectionChildIds))
     return "section child placement";
   const { key, trail = [], reference, current } = difference;
+  // The session-budget notice names how much the read held in the sandbox. The snapshot leaving out
+  // fields its node lacks holds less; only a smaller number is allowed.
+  const held = (value: unknown) =>
+    typeof value === "string"
+      ? /^\[warn\] session\.last was dropped: this session held ([\d.]+) MB/.exec(value)
+      : null;
+  const [before, after] = [held(reference), held(current)];
+  if (before && after && Number(after[1]) < Number(before[1])) return "smaller session notice";
   // A cut's size is the JSON length of the in-sandbox data it stands for, so gated fields leaving
   // that data shrink it. Only a smaller size is allowed: the data itself is compared (offline) or
   // hashed (live) whole elsewhere, so a real loss still fails there.

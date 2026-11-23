@@ -497,8 +497,8 @@ const INSTANCE_FIELDS = fieldsFor(WORD_GROUPS.instance)({
   ),
   overrides: prop(
     z.custom<Record<string, OverrideDeltaInput>>(),
-    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a nested instance's SLOT path the delta also takes `children`.",
-    "{ [path]: delta }",
+    "Sublayer deltas keyed by layer name path (`\"Title\"`, `\"Copy/Title\"`: each name exact, anywhere under the one before, hidden layers and nested instances' layers included), which reaches the same layer in every variant and is refused when it matches two; or by the id path `get` prints (`\"11:9\"`, `\"11:9;11:14\"` inside a nested instance), which is per variant. Each delta is in that sublayer's edit vocabulary; at a nested instance's SLOT the delta also takes `children`.",
+    "{ [name path | id path]: delta }",
   ),
   slots: prop(
     // Typed node[] on NodeSpec's INSTANCE branch: a NodeSpec here would make NodeSpec its own input.
