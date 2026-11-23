@@ -36,6 +36,8 @@ export interface ThreadPacer {
    * after another, and those behind must wait out the next pause the ones ahead used the time up for.
    */
   readonly due: () => Promise<void> | undefined;
+  /** A pause now, however long the work has run; undefined once pausing has stopped. */
+  pauseNow(): Promise<void> | undefined;
   stats(): ThreadPaceStats;
 }
 
@@ -48,25 +50,24 @@ export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<
   let pending: Promise<void> | undefined;
   let stopped = false;
   const stats: ThreadPaceStats = { pauses: 0, pausedMs: 0, longestStretchMs: 0 };
-  const due = (): Promise<void> | undefined => {
-    if (!pending) {
-      if (stopped) return undefined;
-      const pausedAt = Date.now();
-      if (pausedAt - resumedAt < WORK_MS) return undefined;
-      stats.longestStretchMs = Math.max(stats.longestStretchMs, pausedAt - resumedAt);
-      const timer = new Promise<void>((resolve) => setTimeout(resolve, 0));
-      pending = (interrupt ? interrupt(timer) : timer).finally(() => {
-        resumedAt = Date.now();
-        stats.pauses++;
-        stats.pausedMs += resumedAt - pausedAt;
-        if (resumedAt - pausedAt > PAUSE_OVERRUN_MS) stopped = true;
-        pending = undefined;
-      });
-    }
+  const pause = (): Promise<void> | undefined => {
+    if (pending || stopped) return pending;
+    const pausedAt = Date.now();
+    stats.longestStretchMs = Math.max(stats.longestStretchMs, pausedAt - resumedAt);
+    const timer = new Promise<void>((resolve) => setTimeout(resolve, 0));
+    pending = (interrupt ? interrupt(timer) : timer).finally(() => {
+      resumedAt = Date.now();
+      stats.pauses++;
+      stats.pausedMs += resumedAt - pausedAt;
+      if (resumedAt - pausedAt > PAUSE_OVERRUN_MS) stopped = true;
+      pending = undefined;
+    });
     return pending;
   };
+  const due = (): Promise<void> | undefined => (pending || Date.now() - resumedAt >= WORK_MS ? pause() : undefined);
   return {
     due,
+    pauseNow: pause,
     stats: () => ({ ...stats, longestStretchMs: Math.max(stats.longestStretchMs, pending ? 0 : Date.now() - resumedAt) }),
   };
 }

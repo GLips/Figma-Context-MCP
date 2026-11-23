@@ -52,6 +52,10 @@ export interface SceneReadOptions {
   timings?: SceneReadTimings;
   /** Hands Figma its thread back through the walk, the definitions and simplify. */
   pace?: ThreadPacer;
+  /** Collects the id of every node read, definitions included. */
+  visited?: Set<string>;
+  /** Awaited once the document is read, before simplify, which works on plain data. */
+  afterDocumentRead?: () => Promise<void>;
 }
 
 /**
@@ -60,7 +64,7 @@ export interface SceneReadOptions {
  */
 export async function readSceneDesign(
   roots: readonly SceneReadRoot[],
-  { resolveToken, annotationCategories, unreadable, comments, depth, countDescendants, timings, pace }: SceneReadOptions,
+  { resolveToken, annotationCategories, unreadable, comments, depth, countDescendants, timings, pace, visited, afterDocumentRead }: SceneReadOptions,
 ): Promise<SimplifyResult> {
   const limit: SceneReadLimit = { levels: depth === undefined ? Infinity : depth + 1, countDescendants };
   const mainComponents: MainComponentSink = new Map();
@@ -68,17 +72,18 @@ export async function readSceneDesign(
   const placements = new Map<string, PlacementContext>();
   await timeSceneReadPhase("snapshot", timings, async () => {
     for (const { node, parent } of roots) {
-      const snapshot = await sceneNodeToSnapshot(node, resolveToken, { mainComponents, annotationCategories, unreadable, parent, limit, pace });
+      const snapshot = await sceneNodeToSnapshot(node, resolveToken, { mainComponents, annotationCategories, unreadable, parent, limit, pace, visited });
       snapshots.push(snapshot);
       if (parent) placements.set(snapshot.id, scenePlacement(parent));
     }
   });
   const componentDefinitions = await timeSceneReadPhase("definitions", timings, () =>
-    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken, limit, pace),
+    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken, limit, pace, visited),
   );
   await timeSceneReadPhase("comments", timings, () => {
     if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
   });
+  await afterDocumentRead?.();
   return timeSceneReadPhase("simplify", timings, () =>
     simplify(snapshots, {
       componentDefinitions,
@@ -108,6 +113,7 @@ async function offTreeDefinitions(
   resolveToken: SceneTokenResolver,
   limit: SceneReadLimit,
   pace: ThreadPacer | undefined,
+  visited: Set<string> | undefined,
 ): Promise<NodeSnapshot[]> {
   const definitions: NodeSnapshot[] = [];
   const attempted = new Set<string>();
@@ -127,6 +133,7 @@ async function offTreeDefinitions(
           // Simplify cuts a definition at the same depth as the tree, counting from its root.
           limit,
           pace,
+          visited,
         }).catch((failure: unknown) => {
           // A cancelled run ends the read here too, at a pause or a pending Figma call.
           if (failureKindOf(failure) === "run-ended") throw failure;

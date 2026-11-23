@@ -426,6 +426,8 @@ export interface SceneSnapshotOptions {
   limit?: SceneReadLimit;
   /** Asked before each node, so a long walk hands Figma its thread back (thread-pacer.ts). */
   pace?: ThreadPacer;
+  /** Collects the id of every node the walk read. */
+  visited?: Set<string>;
 }
 
 /** The walk's shared state, the same object for every node of one walk. */
@@ -435,6 +437,7 @@ interface SceneWalk {
   annotationCategories: ReadonlyMap<string, string>;
   unreadable?: UnreadableSink;
   pace?: ThreadPacer;
+  visited?: Set<string>;
 }
 
 /**
@@ -445,10 +448,10 @@ interface SceneWalk {
 export async function sceneNodeToSnapshot(
   node: SceneNodeLike,
   resolveToken: SceneTokenResolver,
-  { mainComponents, annotationCategories = new Map(), unreadable, parent, limit = READ_EVERYTHING, pace }: SceneSnapshotOptions = {},
+  { mainComponents, annotationCategories = new Map(), unreadable, parent, limit = READ_EVERYTHING, pace, visited }: SceneSnapshotOptions = {},
 ): Promise<NodeSnapshot> {
   const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
-  return sceneSubtreeToSnapshot(node, node.name, space, limit, { resolveToken, mainComponents, annotationCategories, unreadable, pace });
+  return sceneSubtreeToSnapshot(node, node.name, space, limit, { resolveToken, mainComponents, annotationCategories, unreadable, pace, visited });
 }
 
 /**
@@ -546,6 +549,7 @@ async function sceneSubtreeToSnapshot(
   for (let pause = walk.pace?.due(); pause; pause = walk.pace?.due()) await pause;
   // Every property below comes out of `fields`, read once; only the on-demand ones (scene-fields.ts)
   // go back to the node, behind the value that asks for them.
+  walk.visited?.add(node.id);
   const type = node.type;
   const fields = readSceneFields(node, type, parentSpace.childLayout);
   const text = type === "TEXT" ? decodeSceneText(node, fields) : undefined;

@@ -22,6 +22,7 @@ import { judgeVariantBindingGaps } from "./canvas-conditions.js";
 import { mapInBatches } from "./batches.js";
 import { createThreadPacer, type ThreadPacer } from "../thread-pacer.js";
 import { untilCancelled } from "./host.js";
+import { reportReadChanges, watchReadChanges, type ReadChanges } from "./read-changes.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
 import { uniquelyNamedModes } from "./variable-modes.js";
@@ -34,13 +35,14 @@ import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, r
  * library variable) reads as a reference carrying its id only. Whether the name (or name and collection) suffices is
  * asked of the write side's own reach, so a read pasted back binds the tokens it showed.
  */
-function liveTokenResolver(): SceneTokenResolver {
+function liveTokenResolver(styles?: Set<string>): SceneTokenResolver {
   const reach = new TokenLookups();
   const cache = new Map<string, ReturnType<SceneTokenResolver>>();
   return (kind, id) => {
     const key = `${kind}:${id}`;
     let lookup = cache.get(key);
     if (!lookup) {
+      if (kind === "style") styles?.add(id);
       lookup = kind === "style"
         ? figma.getStyleByIdAsync(id).then(async (style) => style && { name: style.name, key: style.key, bindsBy: (await reach.nameBindsStyle(style)) ? "name" as const : undefined })
         : kind === "collection"
@@ -61,15 +63,15 @@ function liveTokenResolver(): SceneTokenResolver {
 // every lossy decision until host egress.
 async function simplifyScene(
   nodes: readonly (PageNode | SceneNode)[],
-  unreadable: UnreadableSink,
-  pace: ThreadPacer,
-  categories?: ReadonlyMap<string, string>,
-  depth?: number,
+  { pace, unreadable, visited, styles, tookFields }: ReadRun,
+  { categories, depth, afterDocumentRead }: { categories?: ReadonlyMap<string, string>; depth?: number; afterDocumentRead?: () => Promise<void> } = {},
 ): Promise<import("@framelink/core").SimplifyResult> {
   const timings = emptySceneReadTimings();
+  // Each root's placement reads its parent.
+  tookFields.push(() => nodes.flatMap((node) => (node.parent ? [node.parent.id] : [])));
   const comments = await timeSceneReadPhase("comments", timings, readCommentCounts);
   const full = await readSceneDesign(nodes.map(inContext), {
-    resolveToken: liveTokenResolver(),
+    resolveToken: liveTokenResolver(styles),
     annotationCategories: categories ?? await readAnnotationCategoryNames(),
     unreadable,
     comments,
@@ -77,6 +79,8 @@ async function simplifyScene(
     countDescendants: (node) => (nativeSceneNode(node as SceneNode) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: [] }).length,
     timings,
     pace,
+    visited,
+    afterDocumentRead,
   });
   await timeSceneReadPhase("register", timings, async () => {
     const trees = [...full.nodes, ...Object.values(full.components).flatMap((entry) => entry.children ?? [])];
@@ -105,9 +109,51 @@ function childrenFirst(trees: readonly SimplifiedNode[]): SimplifiedNode[] {
   return parentsFirst.reverse();
 }
 
-// A read stops at its next pause once its run is cancelled: a pause is when the CANCEL can arrive.
-function readPacer(verb: string): ThreadPacer {
-  return createThreadPacer((pause) => untilCancelled(`flcm.${verb}`, pause));
+/** One read verb's own state, from its first document access to its result. */
+interface ReadRun {
+  pace: ThreadPacer;
+  unreadable: UnreadableSink;
+  /** Every node the snapshot walk read, child list included, and every style it named. */
+  visited: Set<string>;
+  styles: Set<string>;
+  /** The other nodes the read took, listed only when something changed under it: their fields alone, or their child lists too. */
+  tookFields: (() => Iterable<string>)[];
+  tookLists: (() => Iterable<string>)[];
+}
+
+/**
+ * Run one read verb: it shares Figma's thread (thread-pacer.ts), and says what it could not read
+ * and what changed under it while it read (read-changes.ts). The window closes when `read` returns,
+ * or earlier, when the read calls `closeWindow` once it stops touching the document.
+ */
+async function runRead<T>(verb: string, read: (run: ReadRun, closeWindow: () => Promise<void>) => Promise<T>): Promise<T> {
+  const run: ReadRun = {
+    // A read stops at its next pause once its run is cancelled: a pause is when the CANCEL can arrive.
+    pace: createThreadPacer((pause) => untilCancelled(`flcm.${verb}`, pause)),
+    unreadable: new Set(),
+    visited: new Set(),
+    styles: new Set(),
+    tookFields: [],
+    tookLists: [],
+  };
+  const watch = watchReadChanges();
+  let changes: ReadChanges | undefined;
+  const closeWindow = async (): Promise<void> => {
+    changes ??= await watch.close(run.pace, () => ({
+      nodes: new Set(run.tookFields.flatMap((took) => [...took()])),
+      lists: new Set([...run.visited, ...run.tookLists.flatMap((took) => [...took()])]),
+      styles: run.styles,
+    }));
+  };
+  try {
+    const result = await read(run, closeWindow);
+    await closeWindow();
+    reportUnreadable(verb, run.unreadable);
+    reportReadChanges(verb, changes!);
+    return result;
+  } finally {
+    watch.stop();
+  }
 }
 
 // A page's parent is the document, which gives a read no context.
@@ -164,9 +210,7 @@ function readGetDepth(options: unknown): number | undefined {
 export async function get(target: Target, options?: GetOptions): Promise<GetResult> {
   const depth = readGetDepth(options);
   const node = await resolveTarget(target);
-  const unreadable: UnreadableSink = new Set();
-  const full = await simplifyScene([node], unreadable, readPacer("get"), undefined, depth);
-  reportUnreadable("get", unreadable);
+  const full = await runRead("get", (run, closeWindow) => simplifyScene([node], run, { depth, afterDocumentRead: closeWindow }));
   judgeVariantBindingGaps(node);
   const { nodes, components } = full;
   const note = readHasArtboard(nodes) ? ARTBOARD_READ_NOTE : undefined;
@@ -256,7 +300,7 @@ function projectSlim(node: SceneNode, simplified: SimplifiedNode, categories: Re
 }
 
 // Each hit read alone, under its live parent. Empty stays empty without reading anything.
-async function projectHits(hits: readonly SceneNode[], unreadable: UnreadableSink, pace: ThreadPacer): Promise<SlimHandle[]> {
+async function projectHits(hits: readonly SceneNode[], { unreadable, pace, styles }: ReadRun): Promise<SlimHandle[]> {
   const readable = hits.filter((hit) => {
     if (isReadableSceneNode(hit)) return true;
     unreadable.add(hit.id);
@@ -264,7 +308,7 @@ async function projectHits(hits: readonly SceneNode[], unreadable: UnreadableSin
   });
   if (!readable.length) return [];
   const categories = await readAnnotationCategoryNames();
-  const layouts = await readSlimLayouts(readable.map(inContext), liveTokenResolver(), await readCommentCounts(), pace);
+  const layouts = await readSlimLayouts(readable.map(inContext), liveTokenResolver(styles), await readCommentCounts(), pace);
   return projectSlims(readable.map((hit, i) => [hit, layouts[i]]), categories, pace);
 }
 
@@ -280,7 +324,8 @@ async function projectSlims(read: readonly [SceneNode, SimplifiedNode][], catego
 // The predicate path of find. Each candidate is handed its full read shape, as `get` would give it. Only
 // the outermost candidates are read, each with its subtree under its own parent, in one read sharing
 // one pass over component definitions; a nested candidate's shape is its node inside that read.
-async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: ReadPredicate, unreadable: UnreadableSink, pace: ThreadPacer): Promise<SlimHandle[]> {
+async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: ReadPredicate, run: ReadRun): Promise<SlimHandle[]> {
+  const { pace, unreadable } = run;
   if (hits.length > FIND_MATERIALIZE_CAP) {
     throw new FlcmError(
       "authoring",
@@ -290,7 +335,7 @@ async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: R
   }
   if (!hits.length) return [];
   const categories = await readAnnotationCategoryNames();
-  const { nodes } = await simplifyScene(outermost(hits, root), unreadable, pace, categories);
+  const { nodes } = await simplifyScene(outermost(hits, root), run, { categories });
   const read = readHits(hits, indexById(nodes), unreadable);
   // Awaited because an async predicate's Promise is always truthy. Batched, so a predicate that calls flcm
   // per candidate doesn't open thousands of reads at once.
@@ -367,22 +412,22 @@ export async function find(query: FindQuery = {}, predicate?: ReadPredicate): Pr
     );
   }
   const root = await resolveScanRoot(query.within);
-  const pace = readPacer("find");
-  // findAllWithCriteria, not findAll(callback): Figma's own walk crashes the whole search when a
-  // callback reads a node it lists but cannot read. Collecting first lets each node be checked.
-  // One native call, so it holds the thread whole: about 0.4 s on a 40,000-node page.
-  const unreadable: UnreadableSink = new Set();
-  // A key facet narrows natively, so Figma never hands over the rest of a large page.
-  const candidates = query.key ? keyedDescendants(root) : root.findAllWithCriteria({ types: [] });
-  const hits: SceneNode[] = [];
-  for (const node of candidates) {
-    for (let pause = pace.due(); pause; pause = pace.due()) await pause;
-    if (!isReadableSceneNode(node)) unreadable.add(node.id);
-    else if (matchesQuery(node, query)) hits.push(node);
-  }
-  const result = predicate ? await filterByPredicate(hits, root, predicate, unreadable, pace) : await projectHits(hits, unreadable, pace);
-  reportUnreadable("find", unreadable);
-  return result;
+  // The window is the whole verb: a predicate find touches the document again after its predicates.
+  return runRead("find", async (run) => {
+    // findAllWithCriteria, not findAll(callback): Figma's own walk crashes the whole search when a
+    // callback reads a node it lists but cannot read. Collecting first lets each node be checked.
+    // One native call, so it holds the thread whole: about 0.4 s on a 40,000-node page.
+    // A key facet narrows natively, so Figma never hands over the rest of a large page.
+    const candidates = query.key ? keyedDescendants(root) : root.findAllWithCriteria({ types: [] });
+    run.tookLists.push(() => [root.id, ...candidates.map((node) => node.id)]);
+    const hits: SceneNode[] = [];
+    for (const node of candidates) {
+      for (let pause = run.pace.due(); pause; pause = run.pace.due()) await pause;
+      if (!isReadableSceneNode(node)) run.unreadable.add(node.id);
+      else if (matchesQuery(node, query)) hits.push(node);
+    }
+    return predicate ? filterByPredicate(hits, root, predicate, run) : projectHits(hits, run);
+  });
 }
 
 /**
@@ -409,11 +454,13 @@ export async function findOne(query: FindQuery = {}, predicate?: ReadPredicate):
  */
 export async function selection(): Promise<SlimHandle[]> {
   invalidateSceneAccess();
-  const selected = figma.currentPage.selection;
-  const unreadable: UnreadableSink = new Set();
-  const result = await projectHits(selected, unreadable, readPacer("selection"));
-  reportUnreadable("selection", unreadable);
-  return result;
+  return runRead("selection", (run) => {
+    const selected = figma.currentPage.selection;
+    // A hit's handle counts its children; its placement reads its parent.
+    run.tookLists.push(() => selected.map((node) => node.id));
+    run.tookFields.push(() => selected.flatMap((node) => (node.parent ? [node.parent.id] : [])));
+    return projectHits(selected, run);
+  });
 }
 
 

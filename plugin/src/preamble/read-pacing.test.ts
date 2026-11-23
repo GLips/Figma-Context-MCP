@@ -9,8 +9,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { get } from "./read.js";
+import { edit } from "./edit.js";
 import { installIdleFlcmHost } from "./test-support/paste-back.js";
 import type { RunCancelCause } from "./host.js";
+import { warnings } from "./warnings.js";
 
 // Enough nodes that the mock's read runs well past one stretch of work.
 function buildLargeFrame(figma: any): string {
@@ -66,4 +68,47 @@ test("a run cancelled while its read is paused ends the read there", async () =>
   } finally {
     installIdleFlcmHost();
   }
+});
+
+// The page's change listeners, fired by hand as Figma would deliver them: late, at a pause.
+function captureNodeChanges(figma: any): (changes: { id: string; node: unknown }[]) => void {
+  const listeners = new Set<(event: unknown) => void>();
+  figma.currentPage.on = (_: string, listener: (event: unknown) => void) => listeners.add(listener);
+  figma.currentPage.off = (_: string, listener: (event: unknown) => void) => listeners.delete(listener);
+  return (changes) => {
+    for (const listener of listeners)
+      listener({ nodeChanges: changes.map(({ id, node }) => ({ type: "PROPERTY_CHANGE", id, node, origin: "REMOTE", properties: ["name"] })) });
+  };
+}
+
+test("a node the read took that changes mid-read is named on the result; an edit elsewhere is not", async () => {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  const deliver = captureNodeChanges(figma);
+  const elsewhere = figma.createFrame();
+  figma.currentPage.appendChild(elsewhere);
+  const id = buildLargeFrame(figma);
+  const card = (await figma.getNodeByIdAsync(id)).children[3];
+  const before = warnings.events.length;
+  setTimeout(() => deliver([{ id: elsewhere.id, node: elsewhere }]), 0);
+  await get(id);
+  assert.deepEqual(warnings.events.slice(before), []);
+
+  setTimeout(() => deliver([{ id: card.id, node: card }, { id: elsewhere.id, node: elsewhere }]), 0);
+  await get(id);
+  const said = warnings.events.slice(before).map((record) => record.message);
+  assert.equal(said.length, 1);
+  assert.match(said[0], new RegExp(`flcm\\.get: 1 node\\(s\\) or style\\(s\\) this read took changed while it ran \\(${card.id}\\)`));
+});
+
+test("a write of the run's own that lands mid-read, with no event for it yet, still warns", async () => {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  const id = buildLargeFrame(figma);
+  const card = (await figma.getNodeByIdAsync(id)).children[3];
+  const before = warnings.events.length;
+  await Promise.all([get(id), edit(card.id, { width: 321 })]);
+  const said = warnings.events.slice(before).map((record) => record.message);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /flcm\.get: a write of this run's landed while this read ran/);
 });
