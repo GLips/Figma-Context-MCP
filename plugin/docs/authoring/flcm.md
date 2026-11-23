@@ -904,7 +904,7 @@ const [smallDark, largeDark] = await flcm.variants.add(
 );
 ```
 
-- **Every binding comes along.** A copy's text, boolean, instance-swap and slot layers stay bound to the set's properties. Don't `clone()` a variant and `appendChild` it yourself: Figma drops those bindings, and nothing says so.
+- **Every binding comes along.** A copy's text, boolean, instance-swap and slot layers stay bound to the set's properties. Don't `clone()` a variant and `appendChild` it yourself: Figma drops those bindings, and nothing says so. A `flcm.get` of a set (or one variant) warns about any layer a variant leaves unbound where its siblings bind it, naming each layer to bind.
 - **`newAxes` adds an axis**, with the value every current variant takes; entries can then vary it. An entry naming an axis the set doesn't have is refused pointing at `newAxes`, and a copy matching any variant (or another entry) is refused naming it. Nothing is written until every name checks out.
 - **Existing instances keep showing their variant.** The default variant (the set's first) stays first.
 - In a set without auto-layout, the copies fill rows below the current variants and the set grows to hold them; with auto-layout, the set arranges them. To bring in a standalone component, `flcm.clone(component, { name }, set)`.

@@ -6,6 +6,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { addVariants } from "./component.js";
+import { get } from "./read.js";
 
 let figma: any;
 beforeEach(() => { figma = createFigmaMock(); });
@@ -78,6 +79,7 @@ test("a set grows a new axis by copying its own variants, every binding kept and
   assert.notEqual(copies[0].x, copies[1].x);
   assert.ok(set.height >= Math.max(...copies.map((copy) => copy.y + copy.height)));
   assert.equal(placed.mainComponent, members[1]);
+  assert.equal((await get(set.id)).node.warnings, undefined, "no variant is left unbound");
 });
 
 test("an entry the set can't hold is refused before anything is written", async () => {
@@ -94,4 +96,17 @@ test("an entry the set can't hold is refused before anything is written", async 
   const stray = figma.createComponent(); figma.currentPage.appendChild(stray);
   await assert.rejects(addVariants(set.id, [{ from: stray.id, variant: { State: "Pressed" } }]), { kind: "authoring", message: /flcm\.clone/ });
   assert.deepEqual(set.children.map((n: any) => n.name), before);
+});
+
+test("a read of a set names the layers a raw clone left unbound, and only the read variant's own", async () => {
+  const { set, members } = cardSet();
+  const raw = members[0].clone(); set.appendChild(raw); raw.name = "State=Pressed";
+  const read = await get(set.id);
+  const [warning] = read.node.warnings ?? [];
+  assert.ok(warning, "the set's read carries the gap");
+  for (const layer of ["Title", "Badge", "Image", "Icon"]) assert.match(warning.message, new RegExp('"' + layer + '" is unbound from property "' + layer + '"'));
+  assert.match(warning.message, new RegExp("in 1 variant\\(s\\) of .* while 2 bind it.*: " + raw.children[0].id));
+  assert.match(warning.message, /flcm\.edit\(id, \{ componentPropertyReferences: \{ text: "Title" \} \}\)/);
+  assert.equal((await get(members[1].id)).node.warnings, undefined);
+  assert.ok((await get(raw.id)).node.warnings?.length);
 });
