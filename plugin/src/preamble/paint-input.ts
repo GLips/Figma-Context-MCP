@@ -17,9 +17,8 @@ import { rejectUnknownKeys } from "./validate.js";
 import { NESTED_WORDS } from "./vocabulary.js";
 import { FlcmError, locatedParse } from "./flcm-error.js";
 import { decodeScenePaint, type ScenePaint } from "./node-to-snapshot.js";
+import { finite, has, inUnit, isPlainObject, nativeColor as nativeAliasColor, nativeRefusal as nativeAliasRefusal, refuseBoundVariables, refuseNonBooleanVisible, refuseUnknownNativeKeys } from "./native-alias.js";
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 
 /** A CSS mix-blend-mode keyword as the Figma enum, for a node's `blend` and an image paint's `blendMode`. */
 export function parseFigmaBlendMode(input: unknown): WriteBlendMode {
@@ -192,12 +191,8 @@ const NATIVE_KEYS: Record<string, ReadonlySet<string>> = {
   IMAGE: new Set(["type", "imageHash", "scaleMode", "scalingFactor", "imageTransform", "rotation", "filters", "opacity", "visible", "blendMode"]),
 };
 
-function nativeRefusal(field: string, what: string): FlcmError {
-  return new FlcmError("authoring", "this Figma paint object can't be written: " + what + ".", { path: field });
-}
-
-const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
-const inUnit = (n: unknown): n is number => finite(n) && n >= 0 && n <= 1;
+const nativeRefusal = (field: string, what: string) => nativeAliasRefusal("paint", field, what);
+const nativeColor = (color: unknown, path: string, alpha: boolean) => nativeAliasColor("paint", color, path, alpha);
 
 /**
  * Checked whole before anything is decoded, so a malformed paint fails before any mutation and a
@@ -205,11 +200,8 @@ const inUnit = (n: unknown): n is number => finite(n) && n >= 0 && n <= 1;
  */
 function nativePaint(value: Record<string, unknown>, field: string): WritePaint {
   const family = value.type === "SOLID" || value.type === "IMAGE" ? String(value.type) : "GRADIENT";
-  const unknown = Object.keys(value).filter((key) => !NATIVE_KEYS[family].has(key));
-  if (unknown.length) {
-    throw nativeRefusal(field, "flcm doesn't write its " + unknown.map((k) => JSON.stringify(k)).join(", ") + " (a " + String(value.type) + " paint takes " + [...NATIVE_KEYS[family]].join(", ") + ")");
-  }
-  if (value.visible !== undefined && typeof value.visible !== "boolean") throw nativeRefusal(field + ".visible", "visible must be true or false");
+  refuseUnknownNativeKeys("paint", value, NATIVE_KEYS[family], String(value.type), field);
+  refuseNonBooleanVisible("paint", value, field);
   if (value.opacity !== undefined && !inUnit(value.opacity)) throw nativeRefusal(field + ".opacity", "opacity must be a number 0–1");
   const blendMode = nativeBlendMode(value.blendMode, field + ".blendMode");
   const paint = family === "SOLID" ? nativeSolid(value, field, blendMode) : family === "IMAGE" ? nativeImage(value, field, blendMode) : nativeGradient(value, field);
@@ -224,15 +216,6 @@ function nativeBlendMode(blendMode: unknown, path: string): WriteBlendMode | und
   if (typeof blendMode !== "string" || !cssBlendModeFromFigma(blendMode)) throw nativeRefusal(path, "blendMode must be a Figma BlendMode, got " + JSON.stringify(blendMode));
   const keyword = cssBlendModeDeviation(blendMode);
   return keyword && figmaBlendModeFromCss(keyword);
-}
-
-function nativeColor(color: unknown, path: string, alpha: boolean): { r: number; g: number; b: number; a: number } {
-  if (!isPlainObject(color)) throw nativeRefusal(path, "color must be an { r, g, b" + (alpha ? ", a" : "") + " } object of numbers 0–1");
-  const extra = Object.keys(color).filter((key) => !["r", "g", "b", "a"].includes(key));
-  if (extra.length || ![color.r, color.g, color.b].every(inUnit) || (color.a !== undefined && !inUnit(color.a)) || (alpha && color.a === undefined)) {
-    throw nativeRefusal(path, "color must be an { r, g, b" + (alpha ? ", a" : "") + " } object of numbers 0–1, got " + JSON.stringify(color));
-  }
-  return { r: color.r as number, g: color.g as number, b: color.b as number, a: color.a === undefined ? 1 : (color.a as number) };
 }
 
 function nativeSolid(value: Record<string, unknown>, field: string, blendMode: WriteBlendMode | undefined): NativeWritePaint {
@@ -266,9 +249,7 @@ function nativeTransform(transform: unknown, path: string): [[number, number, nu
 }
 
 function nativeGradient(value: Record<string, unknown>, field: string): NativeWritePaint {
-  if (value.boundVariables !== undefined && !(isPlainObject(value.boundVariables) && !Object.keys(value.boundVariables).length)) {
-    throw nativeRefusal(field + ".boundVariables", "flcm doesn't bind a gradient's variables");
-  }
+  refuseBoundVariables("paint", value, field, "flcm doesn't bind a gradient's variables");
   const gradientTransform = nativeTransform(value.gradientTransform, field + ".gradientTransform");
   const stops = value.gradientStops;
   if (!Array.isArray(stops) || !stops.length) throw nativeRefusal(field + ".gradientStops", "gradientStops must be a non-empty array of { position, color }");
@@ -277,9 +258,7 @@ function nativeGradient(value: Record<string, unknown>, field: string): NativeWr
     if (!isPlainObject(stop) || Object.keys(stop).some((key) => key !== "position" && key !== "color" && key !== "boundVariables")) {
       throw nativeRefusal(at, "a stop is { position, color }");
     }
-    if (stop.boundVariables !== undefined && !(isPlainObject(stop.boundVariables) && !Object.keys(stop.boundVariables).length)) {
-      throw nativeRefusal(at + ".boundVariables", "flcm doesn't bind a gradient stop's color");
-    }
+    refuseBoundVariables("paint", stop, at, "flcm doesn't bind a gradient stop's color");
     if (!inUnit(stop.position)) throw nativeRefusal(at + ".position", "a stop's position must be a number 0–1");
     return { position: stop.position, color: nativeColor(stop.color, at + ".color", true) };
   });
