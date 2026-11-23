@@ -67,7 +67,6 @@
     "probe:page-root-landing": "tsx scripts/probes/page-root-landing.ts",
     "probe:text-measure-undo": "tsx scripts/probes/text-measure-undo.ts",
     "bench:live": "tsx scripts/probes/bench-live.ts",
-    "read-gate": "tsx --tsconfig scripts/probes/read-gate.tsconfig.json scripts/probes/read-gate.ts",
     "docs:gen": "tsx scripts/gen-flcm-doc.ts",
     "docs:check": "tsx scripts/gen-flcm-doc.ts check",
     "validate": "pnpm scan-hidden-chars && pnpm check:license-headers && pnpm format:check && pnpm lint && pnpm type-check && pnpm typecheck:core && pnpm typecheck:plugin && pnpm test && pnpm test:core && pnpm test:plugin && pnpm contract && pnpm build && pnpm check:read-entry --no-build && pnpm build:plugin && pnpm docs:check",
