@@ -119,7 +119,7 @@ function slotsOpenIn(host: any, role: "destination" | "subject"): string {
   if (!slots.length) return "";
   return " — or place into one of its SLOTs, whose content is the instance's own: " +
     slots.map((s) => JSON.stringify(s.name) + " (id " + JSON.stringify(s.id) + ")").join(", ") +
-    ". Stating the content whole is flcm.edit(instance, { overrides: { \"<slotPath>\": { children: [ … ] } } })";
+    ". Stating the content whole is flcm.edit(instance, { slots: { " + JSON.stringify(slots[0].name) + ": [ … ] } })";
 }
 
 // A COMPONENT_SET's children are its VARIANTS — every one a COMPONENT, all sharing the set's axes.

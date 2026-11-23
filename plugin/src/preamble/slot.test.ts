@@ -123,6 +123,55 @@ test("slot content and edits to retained children can share a batch", async () =
   );
 });
 
+// A set whose variants each realize slot "Body" with their own frame, so the two hold it at different paths.
+async function variantFixture() {
+  const figma = createFigmaMock();
+  const small = await flcm.component({ type: "FRAME", width: 240, height: 200, layout: { mode: "column" } }, { name: "Card" });
+  const large = await flcm.component(
+    { type: "FRAME", width: 240, height: 200, layout: { mode: "column" }, children: [{ type: "TEXT", text: "Lead" }] },
+    { name: "Card" },
+  );
+  const set = await flcm.variants([{ component: small, variant: { Size: "S" } }, { component: large, variant: { Size: "L" } }], { name: "Card" });
+  for (const variant of [small, large]) {
+    await flcm.append(variant, { type: "FRAME", width: 200, height: 100, componentPropertyReferences: { slot: "Body" }, children: [{ type: "TEXT", text: "Placeholder" }] });
+  }
+  const slotTexts = async (target: { id: string }) =>
+    ((await figma.getNodeByIdAsync(target.id)) as any).findOne((n: any) => n.type === "SLOT").children.map((n: any) => n.characters);
+  return { figma, set, slotTexts };
+}
+
+test("a slot name fills that slot in whichever variant the instance shows", async () => {
+  const { set, slotTexts } = await variantFixture();
+  const fill = (text: string) => ({ Body: [{ type: "TEXT" as const, text }] });
+  const small = await flcm.render({ type: "INSTANCE", componentId: set.id, componentProperties: { Size: "S" }, slots: fill("Small") });
+  const large = await flcm.render({ type: "INSTANCE", componentId: set.id, componentProperties: { Size: "L" }, left: 300, slots: fill("Large") });
+  assert.deepEqual(await slotTexts(small), ["Placeholder", "Small"]);
+  assert.deepEqual(await slotTexts(large), ["Placeholder", "Large"]);
+  // Under edit, the name resolves against the variant the delta switches to.
+  await flcm.edit(small, { componentProperties: { Size: "L" }, slots: fill("Switched") });
+  assert.deepEqual((await slotTexts(small)).slice(-1), ["Switched"]);
+});
+
+test("a read states filled slots by name, and writing it back unchanged round-trips", async () => {
+  const { set } = await variantFixture();
+  const instance = await flcm.render({ type: "INSTANCE", componentId: set.id, componentProperties: { Size: "L" }, slots: { Body: [{ type: "TEXT", text: "Filled" }] } });
+  const { node: read } = await flcm.get(instance);
+  assert.deepEqual(read.slots?.Body.map((n) => n.text), ["Placeholder", "Filled"]);
+  assert.equal(read.overrides, undefined);
+  await flcm.render(read);
+  assert.deepEqual((await flcm.get(instance)).node, read);
+});
+
+test("an unknown slot name is refused listing the component's slots", async () => {
+  const { figma, set } = await variantFixture();
+  const before = [...figma.undoLog];
+  await assert.rejects(
+    flcm.render({ type: "INSTANCE", componentId: set.id, slots: { Bdy: [] } }),
+    /slots\["Bdy"\].*no slot "Bdy" — its slot is "Body"/,
+  );
+  assert.deepEqual(figma.undoLog, before);
+});
+
 test("slot input errors identify their path and leave the document unchanged", async () => {
   const { figma, component, path } = await fixture();
   const before = [...figma.undoLog];

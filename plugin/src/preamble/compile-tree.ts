@@ -6,7 +6,7 @@
 import type { WriteNode, WriteChild, WriteType, BuiltNode } from "./ir.js";
 import type { NodeSpec, AuthoredTree, FrameProps, TextProps, ShapeProps, EllipseProps, LineProps, PathProps, SvgProps, InstanceProps } from "./schema.js";
 import { isElision, outermostInstanceId, sublayerPrefix } from "@framelink/core";
-import { assertNoComponentPropertyBindings } from "./compile-component-words.js";
+import { assertNoComponentPropertyBindings, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
 import { compileFrame, compileRectangle, compileEllipse, compileLine, compileInstance, compileSvg, compilePath } from "./compile-nodes.js";
 import { compileText } from "./compile-text.js";
 import { acceptAuthoringProps, withoutReadRecords, type Accepted } from "./authoring-input.js";
@@ -101,18 +101,11 @@ export function compileTree(input: unknown, subject: string): WriteNode {
     const props = withoutReadRecords(words);
     if (liftedChildEdits) props.overrides = mergeLiftedChildEdits(props.overrides, liftedChildEdits, at);
     const compiledChildren = (children as unknown[] | undefined)?.flatMap((child, i) => isElision(child) ? [] : [visit(child, at + ".children[" + i + "]")]);
-    if (props.overrides && typeof props.overrides === "object" && !Array.isArray(props.overrides)) {
-      props.overrides = Object.fromEntries(Object.entries(props.overrides).map(([path, delta]) => {
-        if (!delta || typeof delta !== "object" || !Array.isArray(delta.children)) return [path, delta];
-        return [path, { ...delta, children: delta.children.flatMap((child: unknown, i: number) => {
-          if (isElision(child)) return [];
-          const where = at + ".overrides[" + JSON.stringify(path) + "].children[" + i + "]";
-          const compiled = visit(child, where);
-          assertNoComponentPropertyBindings(compiled, where);
-          return [compiled];
-        }) }];
-      }));
-    }
+    Object.assign(props, compileStatedSlotContent(props, at, (child, where) => {
+      const compiled = visit(child, where);
+      assertNoComponentPropertyBindings(compiled, where);
+      return compiled;
+    }));
     try {
       if (id !== undefined) {
         if (type !== undefined && typeof type !== "string") throw new FlcmError("authoring", "must be a string — got " + showValue(type) + ".", { path: at + ".type" });
@@ -144,11 +137,10 @@ export function childrenRefusal(type: string, site: FlcmErrorSite): FlcmError {
   return new FlcmError("authoring", aNodeOfType(type) + " can't have children. Wrap them in a FRAME, or put an instance's content in its slot overrides.", site);
 }
 
-/** The nodes placed directly into `tree`: its children, then the slot content its overrides state. */
+/** The nodes placed directly into `tree`: its children, then the slot content its words state. */
 export function childTreeNodes(tree: WriteNode): WriteNode[] {
-  const overrides = tree.liveId !== undefined ? tree.authoring.overrides as BuiltNode["overrides"] : tree.overrides;
-  const nested = Object.values(overrides ?? {}).flatMap((delta: any) => Array.isArray(delta?.children) ? delta.children : []);
-  return [...(tree.children ?? []), ...nested];
+  const words = tree.liveId !== undefined ? tree.authoring as { overrides?: Record<string, unknown>; slots?: Record<string, unknown> } : tree;
+  return [...(tree.children ?? []), ...statedSlotContentLists(words).flat() as WriteNode[]];
 }
 
 export function treeNodes(tree: WriteChild): WriteNode[] {
@@ -171,17 +163,36 @@ export function placedTreeOf(source: NodeSpec, ids: ReadonlyMap<NodeSpec, string
   return copyPlaced(source) as AuthoredTree;
 }
 
-/** Edit deltas may contain trees only under instance slot overrides. */
+/** Edit deltas may contain trees only as an instance's slot content. */
 export function compileDeltaTrees<T>(delta: T, at: string): T {
   const snapshot = copySpec(delta, at);
   if (!snapshot || typeof snapshot !== "object") return snapshot;
-  const bag = snapshot as Record<string, unknown>;
-  if (!bag.overrides || typeof bag.overrides !== "object" || Array.isArray(bag.overrides)) return snapshot;
-  for (const [path, value] of Object.entries(bag.overrides)) {
-    if (!value || typeof value !== "object" || !Array.isArray(value.children)) continue;
-    value.children = value.children.flatMap((child: unknown, i: number) => isElision(child) ? [] : [compileTree(child, at + ".overrides[" + JSON.stringify(path) + "].children[" + i + "]")]);
+  return Object.assign(snapshot, compileStatedSlotContent(snapshot as Record<string, unknown>, at, compileTree));
+}
+
+/**
+ * The `overrides` and `slots` of `words` with each slot-content list compiled by `compile`, elisions
+ * dropped. A malformed bag or list is left as authored, for its own compiler to refuse with the
+ * shape it wants (compile-component-words.ts).
+ */
+function compileStatedSlotContent(
+  words: Record<string, unknown>, at: string, compile: (child: unknown, where: string) => WriteNode,
+): { overrides?: unknown; slots?: unknown } {
+  const compileList = (list: unknown[], where: string) =>
+    list.flatMap((child, i) => isElision(child) ? [] : [compile(child, where + "[" + i + "]")]);
+  const isBag = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
+  const out: { overrides?: unknown; slots?: unknown } = {};
+  if (isBag(words.overrides)) {
+    out.overrides = Object.fromEntries(Object.entries(words.overrides).map(([path, delta]) =>
+      isBag(delta) && Array.isArray(delta.children)
+        ? [path, { ...delta, children: compileList(delta.children, at + ".overrides[" + JSON.stringify(path) + "].children") }]
+        : [path, delta]));
   }
-  return snapshot;
+  if (isBag(words.slots)) {
+    out.slots = Object.fromEntries(Object.entries(words.slots).map(([name, content]) =>
+      Array.isArray(content) ? [name, compileList(content, slotContentPath(at, name))] : [name, content]));
+  }
+  return out;
 }
 
 // A read's bound value: `{ variable, value? }` (core's variableReference).
@@ -230,7 +241,7 @@ function liftInheritedChildEdits(id: unknown, children: unknown, at: string): Re
   if (!children.every((child, i) => owned(child, at + ".children[" + i + "]"))) {
     throw new FlcmError(
       "authoring",
-      "inherited instance children must belong to this instance. Author sublayer changes through overrides, and slot content through overrides[path].children.",
+      "inherited instance children must belong to this instance. Author sublayer changes through overrides, and slot content through slots, by slot name.",
       { path: at + ".children" },
     );
   }
