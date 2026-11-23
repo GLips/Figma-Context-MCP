@@ -312,6 +312,15 @@ test("a clipping parent's hidden children get their own line; its partial crops 
   assert.match(list.warnings![0].message, new RegExp("1 child is cropped by " + list.id + ' "List" \\(largest 24px\\): ' + row.id));
 });
 
+test("overflow inside an instance is its component's design, not the author's, and is not reported", async () => {
+  const photo = await component({ type: "FRAME", name: "Photo/Hero", width: 100, height: 100, children: [
+    { type: "RECTANGLE", name: "Image", width: 160, height: 100 },
+  ] });
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
+  await render({ type: "INSTANCE", componentId: photo.id, left: 500, top: 0 });
+  assert.deepEqual(warnings(), []);
+});
+
 test("overflow a later verb in the call fixes is not reported", async () => {
   const card = await render({ type: "FRAME", name: "Card", width: 100, height: 100, children: [
     { type: "RECTANGLE", name: "Bar", width: 140, height: 20 },

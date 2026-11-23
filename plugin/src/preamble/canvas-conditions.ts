@@ -12,7 +12,7 @@ import { warnings, type ClippedCrop, type ConditionRule } from "./warnings.js";
 import { describePageRootOverlap, takeLandedPageRoots } from "./page-root-landing.js";
 import { describeFailure } from "./flcm-error.js";
 import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
-import { printCssPx } from "@framelink/core";
+import { isSublayerId, printCssPx } from "@framelink/core";
 
 /** Rules that only read the canvas: cheap enough to re-judge once more at the run's end. The text
  *  rules measure on a scratch copy, which needs an undo step of its own, so they are only pruned. */
@@ -84,12 +84,21 @@ const px = printCssPx;
 const andMore = (count: number): string => (count > 1 ? " and " + (count - 1) + " more" : "");
 
 /**
+ * Whether a container's children are its main component's, not the author's: an instance, or a layer
+ * inside one. Overflow there is the component's design (often a bleed under a clipping parent), which
+ * the author can neither see nor fix from the instance. A slot's children are the author's.
+ */
+function laidOutByItsComponent(container: SceneNode): boolean {
+  return container.type === "INSTANCE" || (isSublayerId(container.id) && container.type !== "SLOT");
+}
+
+/**
  * One container's overflow. Unclipped overflow paints outside the parent and a child a clipping
  * parent hides entirely can't be seen at all: each gets its own line. A partial crop is usually a
  * deliberate bleed, so crops speak in the summary only through the run's one fold line.
  */
 function judgeOverflow(container: SceneNode): void {
-  if (!("children" in container) || !shown(container) || !onCanvas(container)) {
+  if (!("children" in container) || !shown(container) || !onCanvas(container) || laidOutByItsComponent(container)) {
     warnings.setCondition("overflow", container, null);
     return;
   }

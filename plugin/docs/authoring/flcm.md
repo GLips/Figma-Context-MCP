@@ -112,7 +112,7 @@ const card = { type: "FRAME", width: 320, height: 200, children: [
 
 `minWidth`, `maxWidth`, `minHeight` and `maxHeight` take positive pixels and govern auto-layout containers and their direct children; `"none"` clears one. A resize a bound clamps still succeeds, with a warnings record giving the authored and realized size. Contradictory bounds are refused.
 
-Overflow never fails a write. A container that doesn't clip gets a line naming the child that overflows it most, since the excess paints outside it. Under a clipping parent, a child it hides entirely gets its own line; children it only crops, usually deliberate bleeds, fold into one summary line listing their ids, and the container's own `warnings` give the detail.
+Overflow never fails a write. A container that doesn't clip gets a line naming the child that overflows it most, since the excess paints outside it. Under a clipping parent, a child it hides entirely gets its own line; children it only crops, usually deliberate bleeds, fold into one summary line listing their ids, and the container's own `warnings` give the detail. Overflow inside an instance belongs to its main component, so it is not reported; a slot's content is yours, so it is.
 
 A text whose box hides some of its text is cut off (by `lineClamp`, or by a fixed height that truncates); one with a fixed height that doesn't truncate spills out of its box. Both are warnings. Wraps are not: `measure` on a text gives `lines` and, when it wraps, `oneLineWidth`.
 
