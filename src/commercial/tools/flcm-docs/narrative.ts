@@ -228,7 +228,11 @@ Stacks are **top first**, as in CSS: the first shadow in \`boxShadow\` (or in a 
 
 **\`glass\` needs a high-frequency backdrop to read as glass.** \`refraction\` and \`dispersion\` bend what is *behind* the pane, so over a flat fill or a smooth gradient there is nothing to bend and the result looks like a plain frosted tint — that's the physics of the scene, not a broken effect. Put busy content behind it (an image, dense text, an icon grid, a sharp-edged shape) and the refraction becomes visible.`;
 
-export const RENDER_KEYS = `\`await flcm.render(spec)\` places the spec on the current page, at the root's \`left\`/\`top\`, and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
+export const RENDER_KEYS = `\`await flcm.render(spec)\` places the spec on the current page and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
+
+A new root with \`left\` or \`top\` lands exactly there, even over other content; a console note names what it covers. A root with neither lands at the page origin if that spot is clear, and otherwise to the right of everything on the page, so several renders in a row line up side by side. The same holds for a new root appended to a page, a new \`component\`, and a \`clone\` onto a page. \`measure\` reports where a root went. To place one beside a node on the page, measure it and position from there (\`measure\` is relative to the node's parent, so this holds for page-level nodes):
+
+${sample("renderBeside")}
 
 \`key\` is optional metadata for \`find\`/\`findOne\`, unique within one authored tree; it never decides identity. Returned sizes are the authored values: use \`measure\` for realized pixels and \`get\` for current data.`;
 
@@ -362,7 +366,7 @@ export const STRUCTURE_RULES = `Placement is one undo step. Malformed input and 
 
 Unmentioned children are retained. remove explicitly deletes a node and its subtree. replace places a spec at a target's position and removes the original after placement succeeds. A new replacement inherits omitted placement and size; explicit props win. Replacing a node with its own id edits it without deleting it.
 
-clone duplicates the live subtree faithfully and clears its keys. It returns the copy's handle; the default destination is the source parent. Optional root props apply before returning the copy.`;
+clone duplicates the live subtree faithfully and clears its keys. It returns the copy's handle; the default destination is the source parent. On a page, a copy with no \`left\`/\`top\` lands clear of what it would cover, as render's roots do. Optional root props apply before returning the copy.`;
 
 export const COMPONENTS_CREATE = `\`await flcm.component(specOrTarget, options?)\` promotes a FRAME to a COMPONENT. A new spec is placed on the current page; a live root stays where it is and receives the named edits and children before promotion. The return is the spec copied with ids, with type COMPONENT and the new component id at the root. Figma preserves child identity during promotion. Save the returned component in session; the replaced FRAME root id no longer resolves.
 

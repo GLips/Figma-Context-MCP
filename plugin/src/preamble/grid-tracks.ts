@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { cssPxLength } from "./css-length.js";
+import { parseCssPxLength } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
 
 // Figma's native tracks and the read template are two representations of the same tracks.
@@ -25,7 +25,7 @@ export function parseGridTracks(raw: string, path: string): GridTrack[] {
       continue;
     }
     if (token === "auto" || token === "fit-content(100%)") { tracks.push({ type: "HUG" }); continue; }
-    const px = cssPxLength(token);
+    const px = parseCssPxLength(token);
     if (px !== undefined && px >= 0 && Number.isFinite(px)) { tracks.push({ type: "FIXED", value: px }); continue; }
     const normalized = /^minmax\(\s*0(?:px)?\s*,\s*(\d+(?:\.\d+)?fr)\s*\)$/.exec(token)?.[1] ?? token;
     const flex = /^(\d+(?:\.\d+)?)fr$/.exec(normalized);

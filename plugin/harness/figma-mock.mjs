@@ -653,7 +653,16 @@ class Node {
   // records each range so a scenario can assert the runs landed (font/size/fills over the right slice).
   // A range whose font isn't first loaded throws live — the preamble preloads every run font, so we don't
   // model that rejection here; resolveFontStrict is what guards the unloaded case in the std-lib.
-  _range(bucket, start, end, value) { (this[bucket] || (this[bucket] = [])).push({ start, end, value }); }
+  // An instance layer follows its definition's range styling where it still agrees, as it does a
+  // mirrored field (trackInstanceNode).
+  _range(bucket, start, end, value) {
+    const before = JSON.stringify(this[bucket] || []);
+    (this[bucket] || (this[bucket] = [])).push({ start, end, value });
+    for (const mirror of this._mirrors || []) {
+      if (mirror.removed || JSON.stringify(mirror[bucket] || []) !== before) continue;
+      (mirror[bucket] || (mirror[bucket] = [])).push({ start, end, value: JSON.parse(JSON.stringify(value)) });
+    }
+  }
 
   // A `characters` write collapses the node to its LEADING run's style — VERIFIED live
   // 2026-08-08, twice: a full replacement re-uniforms (one distinct style across every char, not
@@ -685,8 +694,10 @@ class Node {
       for (const r of this._rangeFonts) if (r.start <= 0 && 0 < r.end) lead = r.value; // last range covering char 0 wins, like getRangeAllFontNames
       this._fontName = lead;
     }
+    // The instance layers whose characters follow this write collapse with it.
+    const followers = (this._mirrors || []).filter((mirror) => !mirror.removed && mirror._characters === this._characters);
     this._characters = v;
-    for (const b of RANGE_BUCKETS) this[b] = [];
+    for (const node of [this, ...followers]) for (const b of RANGE_BUCKETS) node[b] = [];
     // Editing a bound definition layer's text IS editing its property's default (live), and so every
     // other layer bound to it. Text only: visible is a plain field here.
     const owner = definitionOwnerAround(this);

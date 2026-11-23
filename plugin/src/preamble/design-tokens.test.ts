@@ -10,10 +10,11 @@ import assert from "node:assert/strict";
 import { createFigmaMock, seedVariables, seedStyle } from "../../harness/figma-mock.mjs";
 import { warnings } from "./warnings.js";
 import * as flcm from "./runtime.js";
+import { installIdleFlcmHost } from "./test-support/paste-back.js";
 
 function setup() {
   const figma = createFigmaMock();
-  (globalThis as any).__flcmHost = { callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false };
+  installIdleFlcmHost();
   return figma;
 }
 
