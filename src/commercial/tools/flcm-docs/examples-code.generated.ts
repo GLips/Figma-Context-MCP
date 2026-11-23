@@ -287,6 +287,11 @@ const caption = { type: "TEXT", text: [
 const card = { type: "FRAME", width: 320, height: 200, children: [
   { type: "RECTANGLE", width: 28, height: 28, left: 284, top: 12, constraints: { x: "right", y: "top" } },
 ] };`,
+  wrapGrid: `// three cards across a 600 row become two per line in 340: each fills, but no narrower than 148
+await flcm.editMany([
+  { id: row.id, width: 340, layout: { wrap: true, gap: 12 } },
+  ...row.children.map((card) => ({ id: card.id, width: "fill", minWidth: 148 })),
+]);`,
   vectorForms: `// d: bare geometry. The node's box IS the path's bounding box.
 await flcm.render({ type: "VECTOR", d: "M0 0 L24 24", stroke: "#111", strokeWidth: 2 });
 await flcm.render({ type: "VECTOR", d: "M15 18 L9 12 L15 6", stroke: "#111", scale: 2 }); // same art, twice as big

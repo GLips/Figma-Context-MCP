@@ -82,7 +82,7 @@ Three cases fail loud because there is no size to resolve against: an in-flow pe
 
 Cross-axis `"fill"` under a parent that hugs that axis is legal: the parent hugs its other children, then the filling child matches the result. A `width: "fill"` child of a hugging column comes out as wide as its widest sibling, or keeps its current size when it has no sibling to measure. Give the parent a fixed or `"fill"` width when the child should stretch to something.
 
-`wrap: true` and a `"fill"`-width child pull against each other: the filling child claims what's left of its line, closing it, so everything after it wraps. Size wrapped children in pixels or let them hug.
+In a wrapping row, a `"fill"`-width child wraps only at its `minWidth`: without one, every filling child shares a single line however narrow it gets. Give each a `minWidth` to make a grid that wraps (see *Adapting a design to a narrower frame*).
 
 ### Text width
 
@@ -113,6 +113,27 @@ const card = { type: "FRAME", width: 320, height: 200, children: [
 `minWidth`, `maxWidth`, `minHeight` and `maxHeight` take positive pixels and govern auto-layout containers and their direct children; `"none"` clears one. A resize a bound clamps still succeeds, with a warnings record giving the authored and realized size. Contradictory bounds are refused.
 
 Overflow never fails a write. The run summary names each container a child overflows; a clipping parent hides the excess, and a non-clipping one lets it paint outside.
+
+### Adapting a design to a narrower frame
+
+Narrowing a frame keeps every size you wrote, so check what each child does with less room:
+
+- **Fixed children keep their pixels.** Their `"fill"` siblings shrink to 1px and the fixed ones overflow, which the run summary reports. Give a fixed child `"fill"`, a percent, or `"fill"` with a `minWidth`.
+- **Fixed-width text keeps its width.** Give it `width: "fill"` to rewrap.
+- **Free-form and positioned children follow their constraints**: they hold an edge, stretch or scale, but nothing rearranges them. Place them again.
+- **Changing `layout.mode` keeps every size**, so a `"fill"` child fills the new axis. A wrapping row changes direction only with `wrap: false` in the same call.
+
+N children across become a wrapping grid when each fills with a `minWidth`: a line holds as many as fit at their minimum, and they share its width.
+
+```js
+// three cards across a 600 row become two per line in 340: each fills, but no narrower than 148
+await flcm.editMany([
+  { id: row.id, width: 340, layout: { wrap: true, gap: 12 } },
+  ...row.children.map((card) => ({ id: card.id, width: "fill", minWidth: 148 })),
+]);
+```
+
+Cards of different heights match per line under `alignItems: "stretch"` when the wrapping row hugs its height. A fixed-height row sizes its lines without its stretched children's content: they share the row's height when every child stretches, or shrink to their line's unstretched siblings.
 
 ## Reads and returned data
 
