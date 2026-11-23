@@ -331,7 +331,7 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | --- | --- | --- |
 | `layout` | { mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? } | Container settings plus placement under the parent; both tables follow. |
 | `clip` | boolean | Default false. |
-| `overflow` | "auto" \| "visible" | Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn't (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`, and "scroll" in favour of "auto". A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`. |
+| `overflow` | "auto" \| "visible" | Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn't (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`. A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`. |
 | `overflowX` | "auto" \| "visible" | As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins. |
 | `overflowY` | "auto" \| "visible" | As `overflowX`, for the vertical axis. |
 | `variableModes` | { [collection]: mode \| null } | Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones. |

@@ -33,5 +33,6 @@ test("a frame scrolls by CSS's overflow words, edits one axis at a time, and rea
   assert.equal("overflow" in (await read()), false);
 
   await assert.rejects(flcm.render({ type: "FRAME", overflow: "hidden" } as never), /overflow "hidden" is `clip: true`/);
-  await assert.rejects(flcm.render({ type: "FRAME", overflowY: "scroll" } as never), /overflow "scroll" is spelled "auto"/);
+  const scrolled = await flcm.render({ type: "FRAME", overflowY: "scroll" } as never);
+  assert.equal(((await flcm.get(scrolled)).node as any).overflowY, "auto");
 });

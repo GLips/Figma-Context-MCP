@@ -286,7 +286,7 @@ const FRAME_FIELDS = fieldsFor(WORD_GROUPS.frame)({
   clip: prop(z.boolean(), "Default false."),
   overflow: prop(
     z.enum(WORD_VALUES.overflow),
-    'Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn\'t (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`, and "scroll" in favour of "auto". A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`.',
+    'Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn\'t (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`. A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`.',
   ),
   overflowX: prop(z.enum(WORD_VALUES.overflow), "As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins."),
   overflowY: prop(z.enum(WORD_VALUES.overflow), "As `overflowX`, for the vertical axis."),
