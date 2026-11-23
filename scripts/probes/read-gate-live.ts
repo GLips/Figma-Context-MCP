@@ -43,6 +43,9 @@ import {
 const PAGES = (process.env.READ_GATE_PAGES ?? "40:6,4969:11701").split(",").map((id) => id.trim());
 const HASH_RAW = process.env.READ_GATE_RAW !== "0";
 const SIDE = process.env.READ_GATE_SIDE;
+// READ_GATE_SCENARIOS names the scenarios to run (comma-separated), to redo one a full page read
+// starved: the old read leaves the plugin's heap too full for a second one in the same session.
+const ONLY = process.env.READ_GATE_SCENARIOS?.split(",").map((name) => name.trim());
 if (SIDE !== undefined && SIDE !== "reference" && SIDE !== "current")
   throw new Error(`READ_GATE_SIDE is reference or current, not ${SIDE}`);
 
@@ -223,7 +226,7 @@ async function runGate(
   let failed = 0;
   let expectedCount = 0;
   for (const pageId of PAGES) {
-    for (const scenario of SCENARIOS) {
+    for (const scenario of SCENARIOS.filter(({ name }) => !ONLY || ONLY.includes(name))) {
       const label = `${pageId} ${scenario.name}`;
       const code = scenarioCode(pageId, scenario);
       const file = `${pageId.replace(":", "-")}-${scenario.name.replace(/\s+/g, "-")}`;
@@ -270,7 +273,7 @@ async function runGate(
     `      ${"scenario".padEnd(40)} ${"reference".padStart(8)} → ${"current".padStart(8)}`,
   );
   for (const row of rows) console.log(row);
-  const total = PAGES.length * SCENARIOS.length;
+  const total = rows.filter((row) => !row.startsWith(" ")).length;
   if (SIDE === "reference")
     return `saved ${total} reference answers; reopen the plugin, then run with READ_GATE_SIDE=current.`;
   if (failed) probe.fail(`${failed} of ${total} live scenarios differ from ${reference.ref}.`);
