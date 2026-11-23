@@ -32,18 +32,25 @@ export interface SceneReadOptions {
   /** Collects the ids the walk had to omit; the caller reports them. */
   unreadable?: UnreadableSink;
   comments?: CommentCounts;
+  /**
+   * The projection depth the caller will cut at (`ProjectOptions.maxDepth`). The walk reads one
+   * level past it, because a cut node's own words depend on its children (whether all of them
+   * stretch, a set's variants), and counts what lies below that. Unset, it reads everything.
+   */
+  depth?: number;
 }
 
 /** Every root read together, as siblings: one component catalog, one compression pass. */
 export async function readSceneDesign(
   roots: readonly SceneNodeLike[],
-  { parent, resolveToken, annotationCategories, unreadable, comments }: SceneReadOptions,
+  { parent, resolveToken, annotationCategories, unreadable, comments, depth }: SceneReadOptions,
 ): Promise<SimplifyResult> {
+  const levels = depth === undefined ? Infinity : depth + 1;
   const mainComponents: MainComponentSink = new Map();
   const snapshots: NodeSnapshot[] = [];
   for (const root of roots) {
     snapshots.push(
-      await sceneNodeToSnapshot(root, resolveToken, mainComponents, annotationCategories, unreadable, parent),
+      await sceneNodeToSnapshot(root, resolveToken, mainComponents, annotationCategories, unreadable, parent, levels),
     );
   }
   const componentDefinitions = await offTreeDefinitions(
@@ -51,6 +58,7 @@ export async function readSceneDesign(
     mainComponents,
     annotationCategories,
     resolveToken,
+    levels,
   );
   if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
   return simplify(snapshots, {
@@ -76,6 +84,7 @@ async function offTreeDefinitions(
   mainComponents: MainComponentSink,
   annotationCategories: ReadonlyMap<string, string>,
   resolveToken: SceneTokenResolver,
+  levels: number,
 ): Promise<NodeSnapshot[]> {
   const definitions: NodeSnapshot[] = [];
   const attempted = new Set<string>();
@@ -94,6 +103,10 @@ async function offTreeDefinitions(
             resolveToken,
             mainComponents,
             annotationCategories,
+            undefined,
+            undefined,
+            // A projection cuts a definition at the same depth as the tree, counting from its root.
+            levels,
           ),
         );
       } catch {

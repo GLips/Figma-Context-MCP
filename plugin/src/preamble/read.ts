@@ -7,7 +7,7 @@ import { sceneFigma as figma, invalidateSceneAccess } from "./scene-access.js";
 import { readAnnotationCategoryNames } from "./annotation-categories.js";
 import { decodeAnnotations } from "./annotations.js";
 import { readCommentCounts } from "./comment-counts.js";
-import { Target, FindQuery, SlimHandle, ReadPredicate, GetResult, ReadNode } from "./ir.js";
+import { Target, FindQuery, SlimHandle, ReadPredicate, GetOptions, GetResult, ReadNode } from "./ir.js";
 import { keyedDescendants, readKey, identityOf } from "./identity.js";
 import { resolveTarget, resolveScanRoot, type ScanRoot } from "./target.js";
 import { type UnreadableSink, type SceneNodeLike, type SceneTokenResolver } from "./node-to-snapshot.js";
@@ -53,8 +53,9 @@ async function simplifyScene(
   unreadable: UnreadableSink,
   categories?: ReadonlyMap<string, string>,
   inContext = false,
+  depth?: number,
 ): Promise<import("@framelink/core").SimplifyResult> {
-  const full = await simplifyLive(node, unreadable, categories, inContext, await readCommentCounts());
+  const full = await simplifyLive(node, unreadable, categories, inContext, await readCommentCounts(), depth);
   for (const node of full.nodes) registerNode(node);
   for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
   registerRead(full.components, () => project(full).components);
@@ -71,6 +72,7 @@ async function simplifyLive(
   categories: ReadonlyMap<string, string> | undefined,
   inContext: boolean,
   comments?: CommentCounts,
+  depth?: number,
 ): Promise<import("@framelink/core").SimplifyResult> {
   const parent = node.parent;
   return readSceneDesign([sceneView(node)], {
@@ -79,6 +81,7 @@ async function simplifyLive(
     annotationCategories: categories ?? await readAnnotationCategoryNames(),
     unreadable,
     comments,
+    depth,
   });
 }
 
@@ -109,11 +112,29 @@ function reportUnreadable(verb: string, unreadable: UnreadableSink): void {
 // whole as a NodeSpec (ir.ts ReadNode).
 const asReadNode = (node: SimplifiedNode): ReadNode => node as ReadNode;
 
-/** Read the complete subtree, including hidden targets and instance descendants. */
-export async function get(target: Target): Promise<GetResult> {
+const GET_OPTION_KEYS: ReadonlySet<string> = new Set(["depth"]);
+
+// Agent input: a depth that isn't a whole number of levels would cut somewhere nobody asked for.
+function readGetDepth(options: unknown): number | undefined {
+  if (options === undefined) return undefined;
+  rejectUnknownKeys(options, GET_OPTION_KEYS, "the options", { noun: "option", reference: "reads" });
+  const { depth } = options as GetOptions;
+  if (depth === undefined) return undefined;
+  if (typeof depth !== "number" || !Number.isInteger(depth) || depth < 1) {
+    throw new FlcmError("authoring", "must be a positive whole number of levels below the target — got " + showValue(depth) + ".", { path: "depth" });
+  }
+  return depth;
+}
+
+/**
+ * Read the subtree, including hidden targets and instance descendants: all of it, or `depth`
+ * levels of children, each cut node marked with how much lies under it.
+ */
+export async function get(target: Target, options?: GetOptions): Promise<GetResult> {
+  const depth = readGetDepth(options);
   const node = await resolveTarget(target);
   const unreadable: UnreadableSink = new Set();
-  const full = await simplifyScene(node, unreadable, undefined, true);
+  const full = await simplifyScene(node, unreadable, undefined, true, depth);
   reportUnreadable("get", unreadable);
   const { nodes, components } = full;
   const note = readHasArtboard(nodes) ? ARTBOARD_READ_NOTE : undefined;
@@ -121,7 +142,7 @@ export async function get(target: Target): Promise<GetResult> {
   if (Object.keys(components).length > 0) result.components = components;
   if (note) result.note = note;
   registerRead(result, () => {
-    const projected = project(full);
+    const projected = project(full, { maxDepth: depth });
     const output: GetResult = { node: asReadNode(projectNames(projected.nodes[0] ?? projectReadNode(nodes[0], full))) };
     if (Object.keys(projected.components).length) output.components = projected.components;
     if (note) output.note = note;

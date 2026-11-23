@@ -209,7 +209,7 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 | `await flcm.detach(target)` | a FRAME handle | Detach an instance. Root and descendant ids change. |
 | `await flcm.edit(target, changes)` | an updated handle | Apply only the named props. Structure changes use placement verbs. |
 | `await flcm.editMany(entries)` | updated handles in entry order | One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes. |
-| `await flcm.get(target)` | { node, components? } | Expanded read data. Pass node directly to a placement verb to move and edit it. components contains shared definitions. |
+| `await flcm.get(target, { depth? })` | { node, components? } | Expanded read data. Pass node directly to a placement verb to move and edit it. components contains shared definitions. depth keeps that many levels of children; each node cut there gets elided.depth: { children, descendants }, so get(page, { depth: 1 }) shows which top-level frames are big before you open one. |
 | `await flcm.find(query?, predicate?)` | slim handles[] | Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it. |
 | `await flcm.findOne(query?, predicate?)` | one slim handle | Like find; throws unless exactly one matches. |
 | `await flcm.selection()` | slim handles[] | The current selection. |

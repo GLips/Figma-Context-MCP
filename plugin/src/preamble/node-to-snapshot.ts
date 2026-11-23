@@ -25,6 +25,7 @@ import { isReadableSceneNode, readableChildren } from "./scene-readability.js";
 import { isCoordinateTransparentType, rotateIntoParentFrame, type PlacementContext } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
 import type {
+  DepthCutCounts,
   NodeSnapshot,
   SnapshotColor,
   SnapshotEffect,
@@ -202,6 +203,8 @@ export interface SceneNodeLike {
   /** Only the parent's type is read — to know whether a COMPONENT is a set variant. */
   readonly parent?: { readonly type: string } | null;
   readonly children?: ReadonlyArray<SceneNodeLike>;
+  /** Figma's native listing of every descendant: what a depth-limited read counts below its cut. */
+  readonly findAllWithCriteria?: (criteria: { types: [] }) => ReadonlyArray<unknown>;
   readonly componentPropertyReferences?: { readonly [key: string]: string } | null;
 
   // Layout traits
@@ -388,9 +391,10 @@ export async function sceneNodeToSnapshot(
   annotationCategories: ReadonlyMap<string, string> = new Map(),
   unreadable?: UnreadableSink,
   parent?: SceneNodeLike,
+  levels = Infinity,
 ): Promise<NodeSnapshot> {
   const space = parent ? spaceUnder(parent) : CONTAINER_PARENT_SPACE;
-  return sceneSubtreeToSnapshot(node, resolveToken, space, mainComponents, annotationCategories, unreadable);
+  return sceneSubtreeToSnapshot(node, resolveToken, space, mainComponents, annotationCategories, unreadable, levels);
 }
 
 /**
@@ -476,6 +480,7 @@ async function sceneSubtreeToSnapshot(
   mainComponents?: MainComponentSink,
   annotationCategories: ReadonlyMap<string, string> = new Map(),
   unreadable?: UnreadableSink,
+  levels = Infinity,
 ): Promise<NodeSnapshot> {
   const text = node.type === "TEXT" ? decodeSceneText(node) : undefined;
   const main = await mainComponentOf(node);
@@ -485,15 +490,17 @@ async function sceneSubtreeToSnapshot(
 
   const childSpace = spaceUnder(node);
   const listed = readableChildren(node);
-  if (!listed) unreadable?.add(node.id);
-  const readable = (listed ?? []).filter((child) => {
+  // At the read's depth limit a child list is counted, not read: project reports the counts.
+  const stopHere = levels <= 0 && "children" in node && listed?.length !== 0;
+  if (!listed && !stopHere) unreadable?.add(node.id);
+  const readable = stopHere ? [] : (listed ?? []).filter((child) => {
     if (isReadableSceneNode(child)) return true;
     unreadable?.add(child.id);
     return false;
   });
   const children = await Promise.all(
     readable.map((child) =>
-      sceneSubtreeToSnapshot(child, resolveToken, childSpace, mainComponents, annotationCategories, unreadable),
+      sceneSubtreeToSnapshot(child, resolveToken, childSpace, mainComponents, annotationCategories, unreadable, levels - 1),
     ),
   );
 
@@ -609,10 +616,26 @@ async function sceneSubtreeToSnapshot(
     // had children and whose simplified output has none, which is how an emptied slot reads back
     // as emptied instead of as untouched. The REST adapter's `raw.children?.map(...)` preserves the
     // same distinction; collapsing `[]` to `undefined` here would split the two producers.
-    children: "children" in node ? children : undefined,
+    children: "children" in node && !stopHere ? children : undefined,
+    depthCutCounts: stopHere ? countBelow(node, listed) : undefined,
   };
   await nameVariables(snapshot, resolveToken);
   return snapshot;
+}
+
+/**
+ * What lies under a node the read stopped at, counted without reading it: hidden and unreadable
+ * layers included, as Figma lists them. A container Figma cannot list counts as unknown.
+ */
+function countBelow(node: SceneNodeLike, listed: ReadonlyArray<SceneNodeLike> | undefined): DepthCutCounts {
+  if (!listed) return { children: null, descendants: null };
+  // A committed fixture is plain data with no native listing; its children are already in hand.
+  const descendants = (below: ReadonlyArray<SceneNodeLike>): number =>
+    below.reduce((total, child) => total + 1 + descendants(readableChildren(child) ?? []), 0);
+  return {
+    children: listed.length,
+    descendants: node.findAllWithCriteria ? node.findAllWithCriteria({ types: [] }).length : descendants(listed),
+  };
 }
 
 // ---------------------------------------------------------------------------

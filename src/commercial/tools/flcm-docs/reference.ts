@@ -538,7 +538,7 @@ ${verbBlock}
 
 MUST-KNOW
 - Store plain data; return ids for live nodes.
-- find predicates see the full read shape. Reads project at return/console: elided = cut sizes in JSON chars. Survey session.last or flcm.get(id); never rerun edits. Computed data stays whole.
+- find predicates see the full read shape. Reads project at return/console; elided marks cuts. Orient: get(page,{depth:1}). Reuse session.last; never rerun edits. Computed data stays whole.
 - Metrics take a number or "Npx"; width/height also take "N%", "fill", "hug". Colors/gradients/shadows are CSS strings. Bind designTokens(), not literals.
 - Unsupported CSS fails loud.
 - flcm verbs load every font they write; call figma.loadFontAsync only for raw text writes.
