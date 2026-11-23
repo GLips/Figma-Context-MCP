@@ -14,7 +14,9 @@ import {
   type CssColorStop,
   type CssGradient,
   type CssLengthPercentage,
+  type CssLinearDirection,
   type CssPosition,
+  type CssRadialSize,
   type CssRadialGradientValue,
   type CssStopPosition,
 } from "./gradient.js";
@@ -214,6 +216,21 @@ function cssGradientLineLength(deg: number, box: CssBox): number {
   );
 }
 
+/** `to <side>` as a CSS angle, keyed by `x,y`. A corner depends on the box, so it is computed. */
+const SIDE_DEGREES: Readonly<Record<string, number>> = {
+  "0,-1": 0,
+  "1,0": 90,
+  "0,1": 180,
+  "-1,0": 270,
+};
+
+const LINEAR_DIRECTION_DEGREES: KindHandlerTable<CssLinearDirection, [CssBox], number> = {
+  angle: (direction) => direction.deg,
+  toward: ({ x, y }, { width: w, height: h }) =>
+    // `to <corner>`: the 50% line joins the other two corners, so d ∝ (x·h, y·w) in px.
+    x !== 0 && y !== 0 ? (Math.atan2(x * h, -y * w) * 180) / Math.PI : SIDE_DEGREES[`${x},${y}`],
+};
+
 const CSS_GRADIENT_RESOLVERS: KindHandlerTable<
   CssGradient,
   [CssBox, boolean],
@@ -221,20 +238,7 @@ const CSS_GRADIENT_RESOLVERS: KindHandlerTable<
 > = {
   linear: (gradient, box) => {
     const { width: w, height: h } = box;
-    const { direction } = gradient;
-    // `to <corner>`: the 50% line joins the other two corners, so d ∝ (x·h, y·w) in px.
-    const deg =
-      direction.kind === "angle"
-        ? direction.deg
-        : direction.x !== 0 && direction.y !== 0
-          ? (Math.atan2(direction.x * h, -direction.y * w) * 180) / Math.PI
-          : direction.x === 1
-            ? 90
-            : direction.x === -1
-              ? 270
-              : direction.y === -1
-                ? 0
-                : 180;
+    const deg: number = dispatchByKind(LINEAR_DIRECTION_DEGREES, gradient.direction, box);
     const theta = radians(deg);
     const d = { x: Math.sin(theta), y: -Math.cos(theta) };
     const length = cssGradientLineLength(deg, box);
@@ -256,7 +260,13 @@ const CSS_GRADIENT_RESOLVERS: KindHandlerTable<
   },
   radial: (gradient, box, diamond) => {
     const c = resolvePosition(gradient.center, box);
-    const [rx0, ry0] = radialRadii(gradient, c, box);
+    const [rx0, ry0]: [number, number] = dispatchByKind(
+      RADIAL_SIZE_RADII,
+      gradient.size,
+      c,
+      box,
+      gradient.shape,
+    );
     if (!(rx0 > 0 && ry0 > 0)) {
       throw new CssValueError(
         printCssGradient(gradient),
@@ -302,35 +312,39 @@ const CSS_GRADIENT_RESOLVERS: KindHandlerTable<
   },
 };
 
+type Point = { x: number; y: number };
+
 /** A radial's (Rx, Ry) in px, per CSS Images 3 §3.2 ending-shape sizing. */
-function radialRadii(
-  gradient: CssRadialGradientValue,
-  c: { x: number; y: number },
-  box: CssBox,
-): [number, number] {
-  const { size, shape } = gradient;
-  if (size.kind === "circleRadius") return [size.radiusPx, size.radiusPx];
-  if (size.kind === "ellipseRadii")
-    return [resolveLp(size.rx, box.width), resolveLp(size.ry, box.height)];
-  const sideX = [Math.abs(c.x), Math.abs(box.width - c.x)];
-  const sideY = [Math.abs(c.y), Math.abs(box.height - c.y)];
-  const corners = sideX.flatMap((dx) => sideY.map((dy) => ({ dx, dy, d: Math.hypot(dx, dy) })));
-  const closest = size.extent.startsWith("closest");
-  const pick = (values: number[]) => (closest ? Math.min(...values) : Math.max(...values));
-  if (size.extent.endsWith("side")) {
-    return shape === "circle"
-      ? [pick([...sideX, ...sideY]), pick([...sideX, ...sideY])]
-      : [pick(sideX), pick(sideY)];
-  }
-  const corner = corners.reduce((best, k) => ((closest ? k.d < best.d : k.d > best.d) ? k : best));
-  if (shape === "circle") return [corner.d, corner.d];
-  // The ellipse keeps the closest-/farthest-side aspect ratio and passes through the corner.
-  const [sx, sy] = [pick(sideX), pick(sideY)];
-  if (sx === 0 || sy === 0) return [0, 0];
-  const ratio = sx / sy;
-  const ry = Math.sqrt((corner.dx / ratio) ** 2 + corner.dy ** 2);
-  return [ratio * ry, ry];
-}
+const RADIAL_SIZE_RADII: KindHandlerTable<
+  CssRadialSize,
+  [Point, CssBox, CssRadialGradientValue["shape"]],
+  [number, number]
+> = {
+  circleRadius: (size) => [size.radiusPx, size.radiusPx],
+  ellipseRadii: (size, _c, box) => [resolveLp(size.rx, box.width), resolveLp(size.ry, box.height)],
+  extent: ({ extent }, c, box, shape) => {
+    const sideX = [Math.abs(c.x), Math.abs(box.width - c.x)];
+    const sideY = [Math.abs(c.y), Math.abs(box.height - c.y)];
+    const corners = sideX.flatMap((dx) => sideY.map((dy) => ({ dx, dy, d: Math.hypot(dx, dy) })));
+    const closest = extent.startsWith("closest");
+    const pick = (values: number[]) => (closest ? Math.min(...values) : Math.max(...values));
+    if (extent.endsWith("side")) {
+      return shape === "circle"
+        ? [pick([...sideX, ...sideY]), pick([...sideX, ...sideY])]
+        : [pick(sideX), pick(sideY)];
+    }
+    const corner = corners.reduce((best, k) =>
+      (closest ? k.d < best.d : k.d > best.d) ? k : best,
+    );
+    if (shape === "circle") return [corner.d, corner.d];
+    // The ellipse keeps the closest-/farthest-side aspect ratio and passes through the corner.
+    const [sx, sy] = [pick(sideX), pick(sideY)];
+    if (sx === 0 || sy === 0) return [0, 0];
+    const ratio = sx / sy;
+    const ry = Math.sqrt((corner.dx / ratio) ** 2 + corner.dy ** 2);
+    return [ratio * ry, ry];
+  },
+};
 
 /**
  * A CSS gradient on a px box as Figma handles. A diamond (only a radial can be one) takes the
