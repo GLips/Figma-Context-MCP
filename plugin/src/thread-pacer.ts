@@ -16,7 +16,8 @@
 const WORK_MS = 50;
 /**
  * A hidden window can slow chained timers to one tick a second, or a minute (figma-pause.ts). Nobody
- * watches a hidden window repaint, so a pause this late ends pausing for the rest of the work.
+ * watches a hidden window repaint, so a pause this late ends pausing for the rest of the work. With
+ * no pause, no message reaches the plugin either: a cancel then lands when the work ends.
  */
 const PAUSE_OVERRUN_MS = 250;
 
@@ -48,9 +49,7 @@ export interface ThreadPacer {
 export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<void>): ThreadPacer {
   let resumedAt = Date.now();
   let pending: Promise<void> | undefined;
-  // A diagnostic, read per pacer: a live probe sets it from agent code (the sandbox shares the host's
-  // global) to time the same read unpaced, the before of a before/after (scripts/probes/read-pacing.ts).
-  let stopped = (globalThis as { __flcmThreadPacingOff?: boolean }).__flcmThreadPacingOff === true;
+  let stopped = false;
   const stats: ThreadPaceStats = { pauses: 0, pausedMs: 0, longestStretchMs: 0 };
   const pause = (): Promise<void> | undefined => {
     if (pending || stopped) return pending;
