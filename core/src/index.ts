@@ -185,3 +185,16 @@ export type {
   PrintedCssProgressiveBlur,
   PrintedCssTexture,
 } from "./css-values/index.js";
+
+// flcm.flow's prototype graph: the plugin decodes reactions into a FlowSnapshot, and the core alone
+// spells the links and checks the graph, so a REST producer would land in the same words.
+export { describePrototypeFlow } from "./prototype-flow.js";
+export { isCanvasLevelParentType } from "./simplify.js";
+export type {
+  FlowSnapshot,
+  FlowSnapshotAction,
+  FlowSnapshotReaction,
+  FlowSnapshotTransition,
+  FlowSnapshotTrigger,
+  PrototypeFlow,
+} from "./prototype-flow.js";
