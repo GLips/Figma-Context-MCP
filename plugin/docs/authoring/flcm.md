@@ -288,6 +288,7 @@ New nodes require type; INSTANCE also requires componentId, and VECTOR exactly o
 | `mixBlendMode` | "normal" \| "multiply" \| "screen" \| "overlay" \| "soft-light" \| … (CSS mix-blend-mode) |  |
 | `visible` | boolean | get and find still return hidden nodes, with their annotations. |
 | `locked` | boolean | Locks against pointer edits in Figma's UI; flcm.edit still writes to it. |
+| `exportSettings` | { format: "jpg" \| "png" \| "svg" \| "pdf"; scale?: number; width?: number; height?: number; suffix?: string }[] | The export presets in Figma's Export panel, in its order. A jpg or png takes at most one size: `scale` (default 1), or a `width` or `height` in px; an svg or pdf takes none. `suffix` is added to the file name. A supplied array replaces every preset, and [] clears them; Figma's other export options keep their defaults. A read prints them the same way, leaving out 1× and an empty suffix. |
 
 ### Size & position (FRAME, TEXT, RECTANGLE, ELLIPSE, VECTOR, INSTANCE)
 
@@ -761,9 +762,9 @@ Create words that edit refuses:
 Types you can edit but never create:
 
 - COMPONENT and COMPONENT_SET — FRAME's words without `componentPropertyReferences`, plus `description`, `propertyDefinitions`.
-- POLYGON and STAR — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`, `annotations`.
+- POLYGON and STAR — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`, `exportSettings`, `annotations`.
 - SLOT — FRAME's words without `componentPropertyReferences`.
-- Any other type (GROUP, SECTION, …) — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`.
+- Any other type (GROUP, SECTION, …) — only `name`, `opacity`, `mixBlendMode`, `visible`, `locked`, `exportSettings`.
 
 ### Removal — `"none"`
 

@@ -188,6 +188,8 @@ class Node {
     // guards key off its presence, so the mock must declare it like the live API does.
     this.blendMode = "NORMAL";
     this.visible = true;
+    // Every SceneNode and PAGE carries export presets (ExportMixin); plain data, as written.
+    this.exportSettings = [];
     this.effects = [];
     this.rotation = 0;
     if (["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE", "SLOT"].includes(type)) this.clipsContent = false;

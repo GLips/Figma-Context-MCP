@@ -108,7 +108,7 @@ test("a node type with no vocabulary of its own takes only the shared words, and
   assert.equal(handle.id, polygon.id);
   // SLICE has no blend mixin at all — opacity would be an undo step that changed nothing.
   const slice = figma.createSlice();
-  await assert.rejects(edit(slice.id, { opacity: 0.5 }), /a SLICE doesn't take the prop "opacity"; drop it\. A SLICE takes only "name", "visible", "locked"\./);
+  await assert.rejects(edit(slice.id, { opacity: 0.5 }), /a SLICE doesn't take the prop "opacity"; drop it\. A SLICE takes only "name", "visible", "locked", "exportSettings"\./);
 });
 
 test("an image fill in a delta fetches bytes through the host channel and stamps flcm/image", async () => {

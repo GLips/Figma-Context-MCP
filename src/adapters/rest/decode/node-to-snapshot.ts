@@ -8,7 +8,11 @@ import type {
   SnapshotNodeVariables,
   SnapshotStyleSlot,
 } from "@framelink/core/snapshot";
-import { isCoordinateTransparentType, parseCssGridTemplate } from "@framelink/core";
+import {
+  isCoordinateTransparentType,
+  parseCssGridTemplate,
+  snapshotExportSettings,
+} from "@framelink/core";
 import { Logger } from "~/utils/logger.js";
 import { ROOT_SPACE, solveOwnBox, type RestParentSpace } from "./own-box.js";
 import { rotateIntoParentFrame } from "@framelink/core";
@@ -128,6 +132,7 @@ function restSubtreeToSnapshot(
     boundVariables?: RawNodeVariables;
     /** Collection id → mode id, for the collections this node sets a mode for itself. */
     explicitVariableModes?: Record<string, string>;
+    exportSettings?: NonNullable<NodeSnapshot["exportSettings"]>;
     /** REST carries a TEXT's auto-resize on its base style; the plugin has it on the node. */
     style?: { textAutoResize?: NodeSnapshot["textAutoResize"] };
   };
@@ -250,6 +255,7 @@ function restSubtreeToSnapshot(
     boundVariables: raw.boundVariables && decodeNodeVariables(raw.boundVariables),
     // Ids only: REST names neither a collection nor a mode outside Enterprise's variables endpoint.
     variableModes: decodeVariableModes(raw.explicitVariableModes),
+    exportSettings: snapshotExportSettings(raw.exportSettings),
 
     children: raw.children?.map((c) => restSubtreeToSnapshot(c, extraStyles, childSpace, tables)),
   };

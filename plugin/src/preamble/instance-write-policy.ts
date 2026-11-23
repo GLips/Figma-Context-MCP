@@ -144,6 +144,7 @@ export const INSTANCE_WRITE_PROP_VERDICTS: { readonly [K in keyof Required<Write
   rotation: rule("instance.transform"),
   visible: allowed("visible"),
   locked: unverified("locked"),
+  exportSettings: unverified("exportSettings"),
   layout: { kind: "not-a-write", decidedBy: "INSTANCE_WRITE_LAYOUT_VERDICTS" },
   children: rule("instance.child-list"),
   exposed: { kind: "not-a-write", decidedBy: "instance.ts" },

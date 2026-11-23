@@ -24,6 +24,7 @@ import { assertLayoutRealizableForType, assertGridSizing } from "./layout-legali
 import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js";
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
 import { compileVariableModes } from "./variable-modes.js";
+import { compileExportSettings } from "./export-settings.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { normalizeEffects } from "./effects-input.js";
@@ -355,6 +356,7 @@ export function base(wn: WriteProps, props: BaseProps & { annotations?: unknown 
   if (blend != null) wn.blendMode = locatedParse(() => parseFigmaBlendMode(blend), at + ".mixBlendMode");
   if (props.visible != null) { assertScalarType(props.visible, "boolean", at + ".visible"); wn.visible = props.visible; }
   if (props.locked != null) { assertScalarType(props.locked, "boolean", at + ".locked"); wn.locked = props.locked; }
+  if (props.exportSettings !== undefined) wn.exportSettings = compileExportSettings(props.exportSettings, at + ".exportSettings");
 }
 
 

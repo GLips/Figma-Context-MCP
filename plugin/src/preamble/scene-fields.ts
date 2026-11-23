@@ -18,7 +18,7 @@ import type { SceneNodeLike } from "./node-to-snapshot.js";
 const SIZE = [
   "visible", "locked", "componentPropertyReferences", "absoluteBoundingBox",
   "width", "height", "x", "y", "minWidth", "maxWidth", "minHeight", "maxHeight", "boundVariables",
-  "explicitVariableModes",
+  "explicitVariableModes", "exportSettings",
 ] as const;
 const CHILD_LAYOUT = [
   "layoutSizingHorizontal", "layoutSizingVertical", "layoutAlign", "layoutGrow", "layoutPositioning",
@@ -61,7 +61,7 @@ function without<T extends string, D extends T>(fields: readonly T[], ...dropped
  */
 export const SCENE_FIELDS_BY_TYPE = {
   DOCUMENT: ["children"],
-  PAGE: ["children", "explicitVariableModes"],
+  PAGE: ["children", "explicitVariableModes", "exportSettings"],
   SLICE: [...SIZE, ...CHILD_LAYOUT, "rotation"],
   FRAME,
   SLOT: FRAME,

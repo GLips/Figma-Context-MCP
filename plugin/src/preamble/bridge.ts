@@ -1637,6 +1637,7 @@ export function applySceneProps(node: any, wn: Omit<WriteProps, "rotation">): vo
   if (typeof wn.blendMode === "string" && "blendMode" in node) node.blendMode = wn.blendMode;
   if (typeof wn.visible === "boolean") node.visible = wn.visible;
   if (typeof wn.locked === "boolean") node.locked = wn.locked;
+  if (wn.exportSettings) node.exportSettings = wn.exportSettings;
 }
 
 // The one rotation write. The canonical (authored) rotation is CSS clockwise-positive, but Figma's

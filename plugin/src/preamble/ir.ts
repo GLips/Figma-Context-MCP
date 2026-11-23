@@ -382,6 +382,16 @@ export type WriteVectorSource =
 // A WriteNode's props without the `type` discriminant — the shape edit's partial delta compiles to
 // (a delta nudges an existing node, so it never carries a createable type), and what the prop
 // appliers/walkers consume (they read fields, never dispatch on type).
+/**
+ * One export preset in Figma's own shape. Only a raster carries a constraint; the platform options
+ * (contentsOnly, useAbsoluteBounds, colorProfile, svg*) are never written, so Figma's defaults hold.
+ */
+export interface WriteExportSetting {
+  format: "JPG" | "PNG" | "SVG" | "PDF";
+  constraint?: { type: "SCALE" | "WIDTH" | "HEIGHT"; value: number };
+  suffix: string;
+}
+
 export interface WriteProps {
   annotations?: WriteAnnotation[];
   variableModes?: VariableModeRef[];
@@ -423,6 +433,7 @@ export interface WriteProps {
   // cover the RENDERED document, so a hidden node is invisible to reads by design.
   visible?: boolean;
   locked?: boolean;
+  exportSettings?: WriteExportSetting[];
   layout?: WriteLayout;
   children?: WriteChild[];
   // INSTANCE only — the three component words, carried RAW rather than compiled. A component
