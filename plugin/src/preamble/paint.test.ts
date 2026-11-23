@@ -60,7 +60,7 @@ test("a circle glow reaches farthest-corner, so 70% fades out inside a 900px rim
 test("a named colour is a colour, and a paint with no colour says what it expected", async () => {
   const out = await render({ type: "RECTANGLE", width: 10, height: 10, fill: "tomato" });
   assert.deepEqual((await live(out)).fills, [{ type: "SOLID", color: { r: 1, g: 99 / 255, b: 71 / 255 }, opacity: 1 }]);
-  await assert.rejects(render({ type: "RECTANGLE", fill: { type: "SOLID" } as never }), /spec\.fill: expected a CSS color.*got undefined/);
+  await assert.rejects(render({ type: "RECTANGLE", fill: { type: "SOLID" } as never }), /spec\.fill\.color: expected a CSS color.*got undefined/);
   await assert.rejects(render({ type: "RECTANGLE", fill: "linear-gradient(red, , blue)" }), /expected a color stop/);
 });
 

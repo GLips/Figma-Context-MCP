@@ -18,7 +18,7 @@ import {
 } from "./style/image.js";
 import type { SimplifiedImageFill } from "./style/image.js";
 import {
-  cssBlendModeFromFigma,
+  cssBlendModeDeviation,
   cssColorFromSnapshot,
   cssPaintFromSnapshot,
   printCssColor,
@@ -79,8 +79,8 @@ export type SimplifiedFill =
 
 /** A paint's blend as a deviation-only spread: present only when it isn't normal. */
 function paintBlend(mode: string | undefined): { blendMode?: CssBlendMode } {
-  const keyword = cssBlendModeFromFigma(mode);
-  return keyword && keyword !== "normal" ? { blendMode: keyword } : {};
+  const keyword = cssBlendModeDeviation(mode);
+  return keyword ? { blendMode: keyword } : {};
 }
 
 const IMAGE_FILTER_KEYS = [

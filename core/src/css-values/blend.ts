@@ -56,6 +56,17 @@ export function cssBlendModeFromFigma(name: string | undefined): CssBlendMode | 
     : undefined;
 }
 
+/**
+ * A Figma BlendMode as the keyword a print or write carries: only a deviation from the default,
+ * so NORMAL, PASS_THROUGH, absent and unknown names are all undefined.
+ */
+export function cssBlendModeDeviation(
+  name: string | undefined,
+): Exclude<CssBlendMode, "normal"> | undefined {
+  const keyword = cssBlendModeFromFigma(name);
+  return keyword === "normal" ? undefined : keyword;
+}
+
 export function figmaBlendModeFromCss(keyword: CssBlendMode): FigmaBlendModeName {
   return FIGMA_BLEND_MODE_BY_CSS_KEYWORD[keyword];
 }

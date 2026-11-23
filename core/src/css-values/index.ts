@@ -11,6 +11,7 @@ export { formatCssNumber } from "./number.js";
 export { CSS_COLOR_FORMS, cssColorFromSnapshot, parseCssColor, printCssColor } from "./color.js";
 export type { CssColor } from "./color.js";
 export {
+  cssBlendModeDeviation,
   cssBlendModeFromFigma,
   FIGMA_BLEND_MODE_BY_CSS_KEYWORD,
   figmaBlendModeFromCss,
@@ -55,6 +56,7 @@ export type {
   CssGradientPaintValue,
   CssHandleGradientPaintValue,
   CssPaint,
+  CssPaintBlendMode,
   CssSolidPaintValue,
   PrintedCssPaint,
   ResolvedCssPaint,

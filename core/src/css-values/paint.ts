@@ -1,5 +1,5 @@
 import type { SnapshotGradientPaint, SnapshotSolidPaint } from "../snapshot.js";
-import { cssBlendModeFromFigma, parseCssBlendMode, type CssBlendMode } from "./blend.js";
+import { cssBlendModeDeviation, parseCssBlendMode, type CssBlendMode } from "./blend.js";
 import type { CssBox } from "./box.js";
 import { brandCssValue, type CssBranded } from "./brand.js";
 import {
@@ -28,11 +28,14 @@ import {
 import { dispatchByKind, type KindHandlerTable } from "./handler-table.js";
 import { parseCssComponentValues } from "./lexer.js";
 
+/** A paint's blend, only ever a deviation: normal is the default every paint omits. */
+export type CssPaintBlendMode = Exclude<CssBlendMode, "normal">;
+
 /** A solid. A paint's own opacity is folded into the colour's alpha. */
 export interface CssSolidPaintValue {
   readonly kind: "solid";
   readonly color: CssColor;
-  readonly blendMode?: CssBlendMode;
+  readonly blendMode?: CssPaintBlendMode;
 }
 
 /**
@@ -43,7 +46,7 @@ export interface CssGradientPaintValue {
   readonly kind: "cssGradient";
   readonly gradient: CssGradient;
   readonly diamond: boolean;
-  readonly blendMode?: CssBlendMode;
+  readonly blendMode?: CssPaintBlendMode;
 }
 
 /**
@@ -54,7 +57,7 @@ export interface CssHandleGradientPaintValue {
   readonly kind: "handleGradient";
   readonly geometry: GradientHandleGeometry;
   readonly opacity: number;
-  readonly blendMode?: CssBlendMode;
+  readonly blendMode?: CssPaintBlendMode;
 }
 
 export type CssPaint = CssBranded<
@@ -68,8 +71,8 @@ export type ResolvedCssPaint = Extract<CssPaint, { kind: "solid" | "handleGradie
 /** A paint as the read prints it: a bare colour, a blended solid, or a gradient leaf. */
 export type PrintedCssPaint =
   | string
-  | { type: "SOLID"; color: string; blendMode: CssBlendMode }
-  | { type: GradientType; gradient: string; blendMode?: CssBlendMode };
+  | { type: "SOLID"; color: string; blendMode: CssPaintBlendMode }
+  | { type: GradientType; gradient: string; blendMode?: CssPaintBlendMode };
 
 const makeCssPaint = (
   value: CssSolidPaintValue | CssGradientPaintValue | CssHandleGradientPaintValue,
@@ -79,7 +82,8 @@ const makeHandleGradientPaint = (
   value: CssHandleGradientPaintValue,
 ): Extract<CssPaint, { kind: "handleGradient" }> => brandCssValue("CssPaint", value);
 
-const withBlend = (blendMode: CssBlendMode | undefined) => (blendMode ? { blendMode } : {});
+const withBlend = (blendMode: CssPaintBlendMode | undefined) => (blendMode ? { blendMode } : {});
+const nonNormal = (blendMode: CssBlendMode) => (blendMode === "normal" ? undefined : blendMode);
 
 // ---- parse ----
 
@@ -125,29 +129,34 @@ export function parseCssPaintLeaf(leaf: {
   readonly blendMode?: unknown;
 }): CssPaint {
   const blend = withBlend(
-    leaf.blendMode === undefined ? undefined : parseCssBlendMode(leaf.blendMode),
+    leaf.blendMode === undefined
+      ? undefined
+      : CssValueError.inField("blendMode", () => nonNormal(parseCssBlendMode(leaf.blendMode))),
   );
   if (leaf.type === "SOLID") {
-    const paint = parseCssPaint(leaf.color);
-    if (paint.kind !== "solid") throw new CssValueError(String(leaf.color), 0, "a CSS color");
-    return makeCssPaint({ ...paint, ...blend });
+    return CssValueError.inField("color", () => {
+      const paint = parseCssPaint(leaf.color);
+      if (paint.kind !== "solid") throw new CssValueError(String(leaf.color), 0, "a CSS color");
+      return makeCssPaint({ ...paint, ...blend });
+    });
   }
   if (!isGradientType(leaf.type)) {
-    throw CssValueError.notText(
+    const error = CssValueError.notText(
       leaf.type,
       'a paint leaf type: "SOLID", "GRADIENT_LINEAR", "GRADIENT_RADIAL", "GRADIENT_ANGULAR" or "GRADIENT_DIAMOND"',
     );
+    error.field = "type";
+    throw error;
   }
-  const paint = parseCssPaint(leaf.gradient);
-  const want = CSS_FUNCTION_BY_GRADIENT_TYPE[leaf.type];
-  if (paint.kind !== "cssGradient" || paint.gradient.kind !== want) {
-    throw new CssValueError(
-      String(leaf.gradient),
-      0,
-      `a ${want}-gradient(…) for a ${leaf.type} leaf`,
-    );
-  }
-  return makeCssPaint({ ...paint, diamond: leaf.type === "GRADIENT_DIAMOND", ...blend });
+  const type = leaf.type;
+  return CssValueError.inField("gradient", () => {
+    const paint = parseCssPaint(leaf.gradient);
+    const want = CSS_FUNCTION_BY_GRADIENT_TYPE[type];
+    if (paint.kind !== "cssGradient" || paint.gradient.kind !== want) {
+      throw new CssValueError(String(leaf.gradient), 0, `a ${want}-gradient(…) for a ${type} leaf`);
+    }
+    return makeCssPaint({ ...paint, diamond: type === "GRADIENT_DIAMOND", ...blend });
+  });
 }
 
 // ---- from a snapshot (a read, or a native alias the plugin decoded) ----
@@ -158,7 +167,7 @@ function cssPaintFromSnapshotWith(
   paint: SnapshotSolidPaint | SnapshotGradientPaint,
   geometry: (paint: SnapshotGradientPaint) => GradientHandleGeometry,
 ): CssPaint {
-  const blend = withBlend(cssBlendModeFromFigma(paint.blendMode));
+  const blend = withBlend(cssBlendModeDeviation(paint.blendMode));
   if (paint.type === "SOLID") {
     return makeCssPaint({
       kind: "solid",
@@ -236,20 +245,13 @@ const GRADIENT_TYPE_BY_CSS_KIND: Readonly<Record<CssGradient["kind"], GradientTy
   conic: "GRADIENT_ANGULAR",
 };
 
-const nonNormalBlend = (blendMode: CssBlendMode | undefined) =>
-  withBlend(blendMode === "normal" ? undefined : blendMode);
-
 const CSS_PAINT_PRINTERS: KindHandlerTable<CssPaint, [CssBox], PrintedCssPaint> = {
-  solid: ({ color, blendMode }) => {
-    const blend = nonNormalBlend(blendMode).blendMode;
-    return blend
-      ? { type: "SOLID", color: printCssColor(color), blendMode: blend }
-      : printCssColor(color);
-  },
+  solid: ({ color, blendMode }) =>
+    blendMode ? { type: "SOLID", color: printCssColor(color), blendMode } : printCssColor(color),
   cssGradient: ({ gradient, diamond, blendMode }) => ({
     type: diamond ? "GRADIENT_DIAMOND" : GRADIENT_TYPE_BY_CSS_KIND[gradient.kind],
     gradient: printCssGradient(gradient),
-    ...nonNormalBlend(blendMode),
+    ...withBlend(blendMode),
   }),
   handleGradient: ({ geometry, opacity, blendMode }, box) => {
     // The paint's opacity multiplies into each stop's alpha: CSS has no paint opacity.
@@ -264,7 +266,7 @@ const CSS_PAINT_PRINTERS: KindHandlerTable<CssPaint, [CssBox], PrintedCssPaint> 
     return {
       type: geometry.type,
       gradient: printCssGradient(describeGradientHandlesAsCss(folded, box)),
-      ...nonNormalBlend(blendMode),
+      ...withBlend(blendMode),
     };
   },
 };

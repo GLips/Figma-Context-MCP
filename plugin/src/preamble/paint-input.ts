@@ -8,7 +8,7 @@
 // (ADR 0015: accepted, never documented).
 
 import {
-  cssBlendModeFromFigma, cssPaintFromNativeAlias, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
+  cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, CssValueError, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
   type GradientType,
 } from "@framelink/core";
 import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint } from "./ir.js";
@@ -53,11 +53,14 @@ export function parseFill(value: unknown, field: string): WritePaint {
   throw badFill(field, value);
 }
 
-// The blend is read first only so its refusal names its own path; the codec reads the leaf whole.
+// The codec tags a refusal with the leaf field it came from, so the error names that field's path.
 function cssPaintLeaf(leaf: Record<string, unknown>, keys: ReadonlySet<string>, field: string): WritePaint {
   rejectUnknownKeys(leaf, keys, field, { reference: "values" });
-  if (leaf.blendMode !== undefined) located(() => parseCssBlendMode(leaf.blendMode), field + ".blendMode");
-  return parseCssPaintLeaf(leaf);
+  try {
+    return parseCssPaintLeaf(leaf);
+  } catch (cause) {
+    throw locateFailure(cause, { path: cause instanceof CssValueError && cause.field ? field + "." + cause.field : field });
+  }
 }
 
 const SOLID_LEAF_KEYS: ReadonlySet<string> = new Set(["type", "color", "blendMode"]);
@@ -229,9 +232,9 @@ type NativeWritePaint = WriteHiddenPaint["paint"];
 // PASS_THROUGH and NORMAL are the default every paint blends with, so neither is carried.
 function nativeBlendMode(blendMode: unknown, path: string): WriteBlendMode | undefined {
   if (blendMode === undefined || blendMode === "PASS_THROUGH") return undefined;
-  const keyword = typeof blendMode === "string" ? cssBlendModeFromFigma(blendMode) : undefined;
-  if (!keyword) throw nativeRefusal(path, "blendMode must be a Figma BlendMode, got " + JSON.stringify(blendMode));
-  return keyword === "normal" ? undefined : figmaBlendModeFromCss(keyword);
+  if (typeof blendMode !== "string" || !cssBlendModeFromFigma(blendMode)) throw nativeRefusal(path, "blendMode must be a Figma BlendMode, got " + JSON.stringify(blendMode));
+  const keyword = cssBlendModeDeviation(blendMode);
+  return keyword && figmaBlendModeFromCss(keyword);
 }
 
 function nativeColor(color: unknown, path: string, alpha: boolean): { r: number; g: number; b: number; a: number } {
