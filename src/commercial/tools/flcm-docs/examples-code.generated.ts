@@ -222,7 +222,7 @@ await flcm.render({
 // Each returned child carries its live identity.
 return { set: set.id, label: small.children[1].id };`,
   components: `// A toolbar from the file's Button set. Read it first: the \`components\` sidecar lists its property
-// names and sublayer paths, e.g. { Size: { type: "variant", variantOptions: [...] }, Label: { type: "text" } }.
+// names, e.g. { Size: { type: "variant", variantOptions: [...] }, Label: { type: "text" } }.
 const button = await flcm.findOne({ type: "COMPONENT_SET", name: "Button" });
 const { components } = await flcm.get(button);
 
@@ -238,14 +238,14 @@ const toolbar = {
       key: "save",
       componentProperties: { Size: "Large", State: "Default", Label: "Save" },
     },
-    // Plus a root-level override (width) and a sublayer override by component-relative path.
+    // Plus a root-level override (width) and a sublayer override by layer name, the same in every variant.
     {
       type: "INSTANCE",
       componentId: button,
       key: "cancel",
       width: 120,
       componentProperties: { Size: "Large", Label: "Cancel" },
-      overrides: { "11:9": { fill: "#B91C1C" } },
+      overrides: { Background: { fill: "#B91C1C" } },
     },
   ],
 };
