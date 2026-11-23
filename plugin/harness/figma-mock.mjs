@@ -1460,7 +1460,9 @@ function cloneInto(mainNode, instId, isRoot) {
   // Figma spells a sublayer with exactly ONE leading `I` however deep the nesting, so a main node
   // that is ITSELF a sublayer of a nested instance (`I<nested>;<child>`) contributes its chain
   // without its own `I`. The read side of the same rule is core's componentPath.
-  n.id = isRoot ? instId : "I" + instId + ";" + (mainNode.id.startsWith("I") ? mainNode.id.slice(1) : mainNode.id);
+  // A nested instance re-pointed in place is already a sublayer (`I<outer>;<path>`), so its own
+  // sublayers extend that chain rather than opening a second `I`.
+  n.id = isRoot ? instId : (instId.startsWith("I") ? instId : "I" + instId) + ";" + (mainNode.id.startsWith("I") ? mainNode.id.slice(1) : mainNode.id);
   registry.set(n.id, n);
   for (const k of COPY_FIELDS) n[k] = k === "gridRowSizes" || k === "gridColumnSizes" ? mainNode[k].map(t => ({ ...t })) : mainNode[k];
   n.fills = clonePaints(mainNode.fills);
