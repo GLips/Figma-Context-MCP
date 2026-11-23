@@ -101,7 +101,11 @@ export function compileTree(input: unknown, subject: string): WriteNode {
     const props = withoutReadRecords(words);
     if (liftedChildEdits) props.overrides = mergeLiftedChildEdits(props.overrides, liftedChildEdits, at);
     const compiledChildren = (children as unknown[] | undefined)?.flatMap((child, i) => isElision(child) ? [] : [visit(child, at + ".children[" + i + "]")]);
-    const inherited = () => false;
+    // A template (an instance read, its root id removed) still lists the source's own placeholder
+    // sublayers among its slot content. The new instance shows its own copy of each, so they are
+    // echoes, not content to move; content with a plain id still moves.
+    const template = type === "INSTANCE" && id === undefined ? templateSourceId(readChildren, props) : undefined;
+    const inherited = template === undefined ? () => false : (child: unknown) => isBagWithId(child) && child.id.startsWith(sublayerPrefix(template));
     Object.assign(props, compileStatedSlotContent(props, at, (child, where) => {
       const compiled = visit(child, where);
       assertNoComponentPropertyBindings(compiled, where);

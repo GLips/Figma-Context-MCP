@@ -400,6 +400,32 @@ test("an instance nesting instances pastes back from its own read as a no-op: as
   }
 });
 
+test("an instance's read with its id removed creates one with the same nested values, swap and slot", async () => {
+  const { holder, tag, card, nested, live } = await cardWithNestedBadge();
+  const source = await flcm.append(holder, {
+    type: "INSTANCE", componentId: card.id, overrides: { [nested]: { componentId: tag.id } },
+  });
+  const valued = await flcm.append(holder, {
+    type: "INSTANCE", componentId: card.id, overrides: { [nested]: { componentProperties: { Label: "Hi" } } },
+  });
+  const placeholder = (await flcm.get(source)).node.children![1].children![0];
+  await flcm.edit(source, { slots: { Content: [placeholder, { type: "TEXT", text: "More" }] } });
+  const texts = async (inst: { id: string }) => (await live(inst.id)).children[1].children.map((child: any) => child.characters);
+  const filled = await texts(source);
+  for (const from of [source, valued]) {
+    const { id: _id, ...template } = (await flcm.get(from)).node as any;
+    const created = await flcm.append(holder, template);
+    const [badge] = (await live(created.id)).children;
+    const [fromBadge] = (await live(from.id)).children;
+    assert.equal((await badge.getMainComponentAsync()).id, (await fromBadge.getMainComponentAsync()).id);
+    assert.equal(badge.children[0].characters, fromBadge.children[0].characters);
+    if (from === source) assert.deepEqual(await texts(created), filled);
+  }
+  // The source keeps its placeholder (its own content, a plain layer, moved), and the copy shows
+  // exactly one placeholder, its own.
+  assert.deepEqual((await live(source.id)).children[1].children.map((child: any) => child.id), [placeholder.id]);
+});
+
 test("a nested instance's value set through the outer instance, in read words either way", async () => {
   const { holder, card, nested, live } = await cardWithNestedBadge();
   const inst = await flcm.append(holder, { type: "INSTANCE", componentId: card.id });
