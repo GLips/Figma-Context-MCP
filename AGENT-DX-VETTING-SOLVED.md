@@ -136,7 +136,9 @@ This is tiered 🔴 because the result is serialized in plugin host code: `plugi
 
 **Partial verdict (Graham, 2026-10-02): approve preserving real parent context for targeted reads of nested nodes.** A nested node should retain the same sizing intent and parent-relative position whether read directly or through its parent: fill/hug remain semantic values, and fixed dimensions remain numeric. Apply this consistently to plugin and REST reads through the shared converter. Plugin reads can obtain the live parent directly. For targeted REST reads, investigate the filtered GET file endpoint with ids, which includes ancestor chains, instead of the current isolated file-nodes response. Keep returned content scoped to the requested subtree and preserve target-relative depth semantics; verify payload cost and parity. Actual canvas-level sizing policy remains unchanged pending its separate decision. Do not add measured pixel dimensions alongside every fill/hug value; explicit measurement remains the way to request them. The representation and write semantics for actual canvas-level design frames remain under discussion. Neither removing contextual everywhere nor the proposed bare-contextual refusal is approved by this partial verdict.
 
-**Tickets:** fig-123 (shipped)
+**Tickets:** fig-123 (shipped), fig-162 (open, planner rewriting the plan: the canvas-level half, below)
+
+**Canvas-level follow-up (Graham, 2026-11-22):** `"contextual"` and the `designed*` fields go everywhere, and sizes read as plain px. A read root whose parent is a page or section is flagged `artboard: true`. One line in the `get_figma_data` description carries the don't-hardcode advice. A nested node keeps reading `fill`/`hug` from its real parent.
 
 **Status:** open.
 
@@ -332,6 +334,119 @@ This is server-only, but it is part of the first-run experience.
 
 **Confidence:** medium · **Size:** S · **Sources:** NOTES §6, NOTES §7, NOTES §8, NOTES §9, T8, T22
 
+### A-23. Instance sublayer residuals 🟡
+
+**Verdict (2026-11-22): approve as planned in fig-167.** The silent no-op was already gone: `instance-write-policy.ts` (`fe0eeac`) refuses explicit sizes on every locked sublayer type, not only RECTANGLE. `flcm.detach` now leaves a warning naming the component (and variant values) it left and the overrides baked in. The size refusal points at a variant of the enclosing component. Live-verified. No count of other attached instances.
+
+**Tickets:** fig-167 (shipped)
+
+**Status:** partly.
+
+- An inherited RECTANGLE refuses width/height, but the check is gated on `node.type === "RECTANGLE"` (`bridge.ts:759-767`), so other inherited types may still no-op silently.
+- `flcm.detach` returns a handle and records nothing about what was lost.
+- There is no doc line on planning a size variant axis when a component has fixed-size children.
+
+**Problem:** Silent no-op beside applied neighbours: the "one mutation lies, the neighbouring one throws" pattern.
+
+**Fix (note):** Widen the refusal to every inherited sublayer type. `detach` logs component, baked overrides and sibling count. Add one line on fixed-child components needing a variant axis.
+
+**Confidence:** medium (the RECTANGLE gating is from code reading, not a live check) · **Size:** S · **Sources:** mobile §9, mobile §10, T6, T17
+
+### A-25. Stated font-loading and raw-escape responsibilities 🟡
+
+**Verdict (2026-11-22): approve.** flcm loads fonts once per run, raw loads are deduped, and the reference states flcm's font guarantee and the raw caller's duty. `setProperties` on a TEXT property needs no font loaded (checked live), so that path needs no change.
+
+**Tickets:** fig-169 (shipped), fig-186 (dismissed: live check showed no fix needed)
+
+**Status:** partly. flcm preloads fonts in parallel (`fonts.ts:145-150`). The reference only implies this, there is no "if you drop to raw, you own font loading" line, and `figma.mixed` isn't mentioned. T33 (keep these as raw responsibilities) is pending your decision.
+
+**Problem:** A 300s hang left a half-mutated document because serial `loadFontAsync` calls ran inside a loop. The agent dropped to raw only because it wasn't sure flcm handled fonts.
+
+**Fix (note):** Two sentences in the raw-escape section: flcm loads fonts for you, raw callers must dedupe and parallelise, and `figma.mixed` is a Symbol.
+
+**Confidence:** high · **Size:** XS · **Sources:** NOTES §1, NOTES §19, T33
+
+### A-27. Whole-script partial-write boundary: decided 🟡
+
+**Verdict:** decided 2026-11-22. T14's recommendation is accepted: partial writes are the contract, and no whole-script transactions. The quick-start already says "Not a transaction… inspect before retrying". A failed run that changed the file (raw `figma.*` writes included) now ends its error with "those changes stay… re-read what it touched before you retry"; a verb's own error no longer counts earlier calls, which missed raw writes.
+
+**Confidence:** high · **Size:** XS (decision) · **Sources:** slots §3, CS §13, T14, REMAINING §3
+
+**Tickets:** fig-171 (shipped)
+
+### A-28. Bare unitless `0` refused in the padding shorthand 🟡
+
+**Verdict (2026-11-22): approve.** A unitless `0` is accepted in every CSS length, through the shared lexer that the S1 codec (fig-188) builds on.
+
+**Tickets:** fig-174 (shipped)
+
+**Status:** open. `css.ts:327-347`: only `box-shadow` accepts a bare 0.
+
+**Problem:** `padding: "0 48px"` took four sheets down in one script. Unitless zero is the one bare number every CSS author writes by reflex.
+
+**Fix (note):** Accept unitless `0` in shorthands only.
+
+**Confidence:** high · **Size:** XS · **Sources:** SE §6
+
+### A-31. `flcm.remove` on an absent node throws, so every cleanup is try/catch 🟡
+
+**Verdict (2026-11-22): approve.** `flcm.remove` on an already-gone id or handle succeeds and leaves an event record saying so. A missing key still throws.
+
+**Tickets:** fig-173 (shipped)
+
+**Status:** open.
+
+**Fix (note):** Add a tolerant `removeMany(ids)` that reports which ids were absent, or document swallowing as intended.
+**Fix (mine):** Weigh this against fails-loud. An absent id in cleanup is usually benign, but not always.
+
+**Confidence:** medium · **Size:** XS · **Sources:** PD §13
+
+### A-32. `lineHeight` isn't a top-level alias while `fontSize` is 🟡
+
+**Tickets:** fig-175 (shipped)
+
+**Status:** resolved (fig-175). Neither is top-level now: the `fontSize` alias is gone, so every type word lives only in `textStyle`, where a read puts it. A top-level `fontSize` gets the same refusal as `lineHeight`: `"fontSize" goes in textStyle: { textStyle: { fontSize: … } }.` Aliasing all ~17 type words was rejected because it gives each one two homes that a read never produces. The rule now sits at `INPUT_ALIASES`: an alias exists only for a foreign vocabulary (Figma plugin API, CSS), never to give a flcm word a second home.
+
+**Fix (note):** Alias it, or make neither of them top-level.
+
+**Confidence:** high · **Size:** XS · **Sources:** CS §17
+
+### A-39. Content-review workflow: wrong tiles, stale labels and names ⚪
+
+**Verdict (2026-11-22): close; accept T20.** The labels were in the reads the agent had, so this is a workflow error.
+
+**Tickets:** fig-180 (dismissed)
+
+**Status:** open decision (T20). The recommendation is to treat these as agent workflow errors using existing reads. Full-fidelity reads (B-13) now put instance property values in reach, which weakens the original complaint.
+
+**Fix (note):** Accept the T20 recommendation.
+
+**Confidence:** medium · **Size:** — · **Sources:** mobile §12, NOTES §22, T20
+
+### A-40. Historical stalls and timeouts remain unexplained ⚪
+
+**Verdict (2026-11-22): close.** The stalls are fixed or covered by fig-169's bounded font loads. Reopen with a fresh trace if one recurs.
+
+**Tickets:** fig-182 (dismissed)
+
+**Status:** investigation. Tracing landed (`6a869b2`). The page-switch stall, the SLOT-append timeout and the queued-read timeout are all unreproduced. The CS §16b call-count theory is unproven, so don't close T13 on it.
+
+**Fix (note):** One controlled active-file vs inactive-file comparison when possible.
+
+**Confidence:** low · **Size:** M · **Sources:** slots §2, CS §16b, T13, OVERNIGHT, SLOT-ACCESS-RESOLUTION
+
+### A-41. Measure a string without creating a node ⚪
+
+**Verdict (2026-11-22): close.** The plugin API has no text-metrics call, so measuring needs a node. On-demand `measure` of `lines` (A-15) covers the need.
+
+**Tickets:** fig-184 (dismissed)
+
+**Status:** open question. It may be a platform limit.
+
+**Fix (note):** Treat it as a question. A-15 removes most of the pain.
+
+**Confidence:** low · **Size:** ? · **Sources:** PD §9b
+
 ### A-42. `measure` has no page coordinates; `clone`'s return shape differs from its siblings ⚪
 
 **Verdict (Graham, 2026-10-09): approve the clone fix; drop page coordinates.**
@@ -363,3 +478,18 @@ This is server-only, but it is part of the first-run experience.
 **Fix (note):** Reproduce first. The rollback message itself is praised; only the attribution is wrong.
 
 **Confidence:** low · **Size:** ? · **Sources:** PD §5
+
+### A-44. Loose ends: probe litter and one unreproduced `editMany` miss ⚪
+
+**Tickets:** fig-181 (shipped), fig-185 (superseded by fig-181)
+
+**Status:** fixed (fig-181).
+
+- Failed probes still leave nodes: host-side `fail()` just exits, and three probes have no `finally`. This is dev-only.
+- One `editMany` entry didn't land and couldn't be reproduced. It is recorded, and there is no action.
+
+**Fix (note):** Look at `fail()` vs. reply ordering. Otherwise, ignore unless the `editMany` miss recurs.
+
+**Outcome:** Every live probe now ends through one harness (`scripts/probes/live-probe.ts`). It names each probe's nodes with a prefix unique to the run and, however the probe ends, sweeps them in a separate run and commits the removal; if it can't, it prints the prefix to delete by hand. The original incident's cause stays unknown. The guess that the process exited before the plugin's cleanup landed is refuted: the plugin replies only after the run's own `finally` has finished. The `editMany` miss is closed by the call finalizer: a write that doesn't land now fails the call and rolls it back.
+
+**Confidence:** low · **Size:** XS · **Sources:** GTD1 §9, SE §9
