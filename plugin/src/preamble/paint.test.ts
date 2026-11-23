@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { createFigmaMock, seedVariables } from "../../harness/figma-mock.mjs";
 import { render, get } from "./runtime.js";
 import { decodeScenePaint } from "./node-to-snapshot.js";
-import { gradientTransformFromHandles } from "./paint.js";
+import { gradientTransformFromHandles, handlesFromTransform } from "./gradient-transform.js";
 
 const figma = createFigmaMock();
 const live = (target: { id: string }) => figma.getNodeByIdAsync(target.id) as Promise<any>;
@@ -25,7 +25,7 @@ async function handlesPx(target: { id: string }, index = 0) {
 
 const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 0.05, `${what}: ${a} vs ${b}`);
 
-test("the transform from handles is the exact inverse of the read's handles from transform", () => {
+test("the transform from handles is the exact inverse of the handles from transform", () => {
   const transforms = [
     [[1, 0, 0], [0, 1, 0]],
     [[0.8, 0.3, 0.1], [-0.3, 0.8, 0.2]],
@@ -34,7 +34,7 @@ test("the transform from handles is the exact inverse of the read's handles from
   ];
   for (const type of ["GRADIENT_LINEAR", "GRADIENT_RADIAL", "GRADIENT_ANGULAR", "GRADIENT_DIAMOND"] as const) {
     for (const gradientTransform of transforms) {
-      const { handles } = decodeScenePaint({ type, gradientTransform, gradientStops: [] } as never) as { handles: { x: number; y: number }[] };
+      const handles = handlesFromTransform(type, gradientTransform as never);
       const back = gradientTransformFromHandles(type, [handles[0], handles[1], handles[2]]);
       back.flat().forEach((n, i) => assert.ok(Math.abs(n - gradientTransform.flat()[i]) < 1e-9, `${type} entry ${i}`));
     }
