@@ -28,23 +28,27 @@ import {
   type AnnotationCursor,
   type ServerRequestType,
 } from "./protocol.js";
-import type { ConnKey, HostInbound, PanelControl } from "./panel.js";
+import type { ConnKey, HostInbound, PanelControl, PanelRender } from "./panel.js";
+import { createServerSkewTracker } from "./server-skew.js";
 
 
 /**
- * The toast for a server on another protocol. Worded here, so a peer can't author it. Every build
- * users hold keeps this text forever, so it names only what stays true: a newer server has already
- * replaced this plugin's files on disk, and Figma loads them when the plugin is next opened.
+ * The panel's advice while no linked server speaks this plugin's protocol, worded here from the number
+ * alone so a peer can't author it. Every build users hold keeps this text forever, so it names only
+ * what stays true: a newer server has already replaced this plugin's files on disk, and Figma loads
+ * them when the plugin is next opened.
  */
-function skewNotice(serverProtocol: number): string {
-  const fix =
-    serverProtocol > PROTOCOL_VERSION
-      ? "Your MCP server has updated this plugin: close Framelink and open it again, then retry."
-      : "Update the Framelink MCP server to the latest figma-developer-mcp, restart it, then retry.";
-  return (
-    `Framelink: a connected server speaks plugin protocol v${serverProtocol}, and this plugin ` +
-    `(v${PLUGIN_VERSION}) speaks v${PROTOCOL_VERSION}, so nothing was run. ${fix}`
-  );
+function serverSkewAdvice(serverProtocol: number): NonNullable<PanelRender["serverSkew"]> {
+  const reopen = serverProtocol > PROTOCOL_VERSION;
+  const fix = reopen
+    ? "Your MCP server has updated this plugin: close Framelink and open it again."
+    : "Update the Framelink MCP server to the latest figma-developer-mcp and restart it.";
+  return {
+    reopen,
+    advice:
+      `The linked server speaks plugin protocol v${serverProtocol}, and this plugin ` +
+      `(v${PLUGIN_VERSION}) speaks v${PROTOCOL_VERSION}, so agents can't run anything here. ${fix}`,
+  };
 }
 
 let grantStorageError: string | null = null;
@@ -90,6 +94,7 @@ const gate = createGrantGate({
   },
   takeBaton: (key) => panel.takeBaton(key),
 });
+const serverSkew = createServerSkewTracker();
 const panel = createGrantPanel({
   rows: gate.rows,
   prompts: gate.prompts,
@@ -105,6 +110,10 @@ const panel = createGrantPanel({
   pairings: () => linkAuth.pairingRows(),
   get storageError() {
     return grantStorageError;
+  },
+  serverSkew: () => {
+    const protocol = serverSkew.unusableServerProtocol();
+    return protocol === null ? null : serverSkewAdvice(protocol);
   },
   isConnected: gate.isConnected,
   isGranted: gate.isGranted,
@@ -200,6 +209,8 @@ function handlePanelControl(msg: PanelControl): void {
       executor.cancelConnection(msg.connKey, "disconnected");
       panel.forget(msg.connKey);
       linkAuth.closed(msg.connKey);
+      serverSkew.closed(msg.connKey);
+      // Repaints the panel, so it must follow every forgetting above.
       gate.closed(msg.connKey);
       return;
     case "UI_DECISION":
@@ -283,9 +294,10 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
   }
   switch (msg.type) {
     case "HELLO":
-      // Human channel of a version mismatch: the plugin words the toast from the number, so a peer
-      // can never put its own text in front of the human.
-      if (msg.serverProtocol !== PROTOCOL_VERSION) figma.notify(skewNotice(msg.serverProtocol), { timeout: 15_000 });
+      // No toast: a mismatched server may merely sit on a port. The panel advises only while no
+      // linked server can drive this plugin.
+      serverSkew.hello(key, msg.serverProtocol);
+      panel.render();
       reply(to, { type: "HELLO_RESULT", pluginVersion: PLUGIN_VERSION, protocolVersion: PROTOCOL_VERSION });
       return;
     case "AUTHENTICATE":

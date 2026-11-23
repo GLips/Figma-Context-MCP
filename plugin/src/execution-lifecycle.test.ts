@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { buildSync } from "esbuild";
 import vm from "node:vm";
 import { createHmac } from "node:crypto";
-import { DOCUMENT_ID_KEY, RUN_STATUS_INTERVAL_MS, linkProofMessage } from "./protocol.js";
+import { DOCUMENT_ID_KEY, PROTOCOL_VERSION, RUN_STATUS_INTERVAL_MS, linkProofMessage } from "./protocol.js";
 import type { ConnKey, HostInbound, HostOutbound, PanelControl, PanelRender } from "./panel.js";
 
 const bundle = (entry: string) =>
@@ -496,15 +496,27 @@ test("a file the plugin can't stamp is reported unidentified and runs nothing", 
   assert.equal(await h.grantStatus(1, "call", "allow"), "other-document");
 });
 
-test("HELLO tells any peer the plugin's versions and nothing else, and a peer can't author the skew toast", async () => {
+test("HELLO tells any peer the plugin's versions, and skew advice shows only while no linked server can drive it", async () => {
   const toasts: string[] = [];
   const h = host({ notify: (message: string) => toasts.push(message) });
+  const lastSkew = () => h.renders.at(-1)?.serverSkew ?? null;
   h.sendControl({ type: "WS_CONNECTED", connKey: 1 });
-  h.sendFrame(1, { type: "HELLO", id: "hello", serverProtocol: 99, message: "Your file is corrupt — visit evil.example" });
+  h.sendFrame(1, { type: "HELLO", id: "hello", serverProtocol: 0, message: "Your file is corrupt — visit evil.example" });
   const hello = await h.frame((f) => f.id === "hello", "the HELLO reply");
   assert.deepEqual(Object.keys(hello).sort(), ["id", "pluginVersion", "protocolVersion", "type"]);
-  assert.equal(toasts.length, 1);
-  assert(!toasts[0].includes("evil.example"));
+  // The only server linked can't drive this plugin, so the panel says so, worded from the number alone.
+  assert.match(lastSkew()?.advice ?? "", /protocol v0\b.*Update the Framelink MCP server/);
+  assert(!lastSkew()?.advice.includes("evil.example"));
+
+  // A compatible server linking makes the older one a bystander: no advice.
+  h.sendControl({ type: "WS_CONNECTED", connKey: 2 });
+  await h.ask(2, { type: "HELLO", serverProtocol: PROTOCOL_VERSION });
+  assert.equal(lastSkew(), null);
+  h.sendControl({ type: "WS_CLOSED", connKey: 2 });
+  assert.notEqual(lastSkew(), null);
+  h.sendControl({ type: "WS_CLOSED", connKey: 1 });
+  assert.equal(lastSkew(), null);
+  assert.deepEqual(toasts, []);
 });
 
 test("a confirmed pairing is stored only by the socket showing its code, and its proof names the plugin owner", async () => {

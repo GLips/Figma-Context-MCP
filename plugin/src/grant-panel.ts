@@ -40,6 +40,7 @@ export interface GrantPanelSource {
   document(): PanelDocument | null;
   pairings(): PanelPairing[];
   readonly storageError: string | null;
+  serverSkew(): PanelRender["serverSkew"];
   isConnected(key: ConnKey): boolean;
   isGranted(key: ConnKey): boolean;
   projectOf(key: ConnKey): string | null;
@@ -123,6 +124,7 @@ export function createGrantPanel(source: GrantPanelSource) {
       expanded,
       showOrientation,
       grantStorageError: source.storageError,
+      serverSkew: source.serverSkew(),
     };
     figma.ui.postMessage({ to: "panel", render: update });
     scheduleExpiryRender(now);

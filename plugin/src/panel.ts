@@ -118,6 +118,9 @@ export interface PanelRender {
   expanded: boolean;
   showOrientation: boolean;
   grantStorageError: string | null;
+  // Set only while no linked server speaks this plugin's protocol. `reopen` when the fix is closing
+  // and reopening this plugin (a newer server has replaced its files), else updating the server.
+  serverSkew: { reopen: boolean; advice: string } | null;
 }
 
 /** The panel's input to the host: the human's clicks, the iframe's measurements, the relay's signals. */
