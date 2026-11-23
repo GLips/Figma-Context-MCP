@@ -189,9 +189,9 @@ An id-bearing VECTOR accepts d or vectorPaths as a geometry edit and preserves i
 
 export const PAINT_INTRO = `A paint value (for \`fill\`, \`stroke\`, or a run's \`color\`) is one of:
 
-- a **solid color string** — \`"#FF0000"\`, \`"#FF0000AA"\`, \`"rgba(255,0,0,0.5)"\`;
-- a **gradient string** — \`"linear-gradient(…)"\` / \`"radial-gradient(…)"\`;
-- \`flcm.gradient(...)\`, which builds the same value without the string; or
+- a **color string** — \`"#FF0000"\`, \`"tomato"\`, \`"rgba(255,0,0,0.5)"\`, \`"oklch(0.7 0.1 200)"\`;
+- a **gradient string** — \`"linear-gradient(…)"\`, \`"radial-gradient(…)"\` or \`"conic-gradient(…)"\` (see **The CSS subset**);
+- a **gradient leaf** \`{ type, gradient, blendMode? }\`, the form a read prints. \`type\` must match the function: \`GRADIENT_LINEAR\` takes \`linear-gradient\`, \`GRADIENT_RADIAL\` and \`GRADIENT_DIAMOND\` take \`radial-gradient\`, \`GRADIENT_ANGULAR\` takes \`conic-gradient\`. A diamond exists only as this leaf: CSS has none, so its string is the radial with the same handles; or
 - \`flcm.image(src)\` — a raster fill from a url or local path (see **Images**).
 
 ${sample("paintForms")}
@@ -224,7 +224,7 @@ Creating variables, collections, modes and styles, switching modes, and binding 
 
 export const IMAGE_INTRO = `Place a **real raster image** — feed media, an avatar, a thumbnail — instead of faking it with a gradient (which carries no signal it was ever meant to be an image).
 
-\`flcm.image(src, opts?)\` is a **paint value**, like \`flcm.gradient\`. An image in Figma is a fill, so any shape carries one: a RECTANGLE for a photo, an ELLIPSE for a circular avatar, a FRAME for a hero. \`src\` is an https url or a local file path, like CSS \`url()\`.
+\`flcm.image(src, opts?)\` is a **paint value**, like a color or gradient string. An image in Figma is a fill, so any shape carries one: a RECTANGLE for a photo, an ELLIPSE for a circular avatar, a FRAME for a hero. \`src\` is an https url or a local file path, like CSS \`url()\`.
 
 ${sample("imageFills")}
 
@@ -282,30 +282,40 @@ export const CSS_SUBSET = `Leaf values are CSS-familiar, but only a **documented
 
 ### Colors
 
-- Hex: \`#rgb\`, \`#rgba\`, \`#rrggbb\`, \`#rrggbbaa\` (the 4th/8th component is alpha).
-- \`rgb(r, g, b)\` / \`rgba(r, g, b, a)\` — channels are **0–255**, alpha is **0–1**. Comma, space, or slash separators are all fine (\`rgb(255 0 0 / 0.5)\`).
-- **Not** supported (these throw): named colors (\`red\`, \`transparent\`), percent channels (\`rgb(100% 0% 0%)\`), other color spaces (\`hsl()\`, \`lab()\`). Use hex or \`rgb\`/\`rgba\`.
+- A CSS color name (\`tomato\`, \`transparent\`), hex (\`#rgb\`, \`#rgba\`, \`#rrggbb\`, \`#rrggbbaa\`), \`rgb()\`/\`rgba()\`, \`hsl()\`/\`hsla()\` and \`hwb()\`, in comma or space/slash syntax, with number or percent channels.
+- \`oklch()\` and \`oklab()\`, converted to sRGB (a color outside sRGB is gamut-mapped, as a browser does).
+- Out-of-range channels clamp, as CSS computes them.
+- **Refused:** \`currentColor\`, \`inherit\` and the other CSS-wide keywords, system colors (\`Canvas\`), \`lab()\`, \`lch()\` and \`color()\`.
+- A read prints every color one way: \`#RRGGBB\` when opaque, \`rgba(R, G, B, A)\` otherwise.
 
 ### Gradients
 
-\`linear-gradient(<head>?, <stop>, <stop>, …)\`:
-- \`<head>\` is optional: an **angle** \`"<deg>deg"\` (default \`180\`, top→bottom) **or** a side \`"to top|right|bottom|left"\`.
-- Not supported: \`grad\`/\`rad\`/\`turn\` angles, corner sides (\`to top right\`).
+\`linear-gradient([<angle> | to <side-or-corner>,] <stop>, …)\`:
+- The angle takes \`deg\`, \`grad\`, \`rad\` or \`turn\`; default \`180deg\` (top→bottom). \`to right\`, \`to top left\` and the other sides and corners work as in CSS.
+- The gradient line is CSS's: it runs through the box's center, long enough that 0% and 100% touch opposite corners, so \`45deg\` on a 400×100 box renders as a browser draws it.
 
-\`radial-gradient(<geometry>?, <stop>, …)\`:
-- \`<geometry>\` is optional: \`circle\` (renders as a radial), \`ellipse\` (renders as a diamond), and/or an \`at X% Y%\` center (**percentages only**).
-- Not supported: pixel/keyword centers, size keywords (\`closest-side\`).
+\`radial-gradient([<shape> || <size>] [at <position>], <stop>, …)\`:
+- \`<shape>\` is \`circle\` or \`ellipse\`. \`<size>\` is an extent (\`closest-side\`, \`farthest-side\`, \`closest-corner\`, \`farthest-corner\`, the default), a circle radius in px, or an ellipse's two radii in px or %.
+- \`<position>\` is any CSS position: keywords, lengths, percents, or offsets like \`right 10px top 20%\`.
+- Figma has no circle that keeps its shape on a non-square box: a radial is an ellipse fitted to that box, so a read prints \`radial-gradient(ellipse RX% RY% at X% Y%, …)\`.
 
-\`conic-gradient(...)\` is **not supported** (it maps to an angular gradient, outside the subset) — it throws.
+\`conic-gradient([from <angle>] [at <position>], <stop>, …)\` — an angular gradient. Stops take % or an angle.
 
-**Stops** (both types): \`<color> [<position>%]\`, e.g. \`#0B1020 0%\`, \`rgba(0,0,0,0.5) 70%\`. A stop with no position is placed by an even spread.
+**Stops:** \`<color> [<position> [<position>]]\`. Positions are % or px (angles in a conic). A stop without a position is placed as CSS places it: the first at 0%, the last at 100%, the rest spread evenly between their positioned neighbors; a position before an earlier one moves up to it. Two positions make a hard band. Positions outside 0–100% work.
+
+**Refused:** \`repeating-*-gradient()\`, color hints (a lone position between two stops, which Figma can't interpolate), and interpolation methods (\`in oklch\`).
+
+**Approximate:** Figma blends a gradient's alpha straight, not premultiplied as a browser does, so a stretch whose alpha changes (a fade to \`transparent\`) can look slightly darker in its middle than in a browser. Stretches of equal alpha are exact.
+
+**A later resize stretches the gradient.** The gradient is fitted to the node's box when you write it; Figma then keeps it in the node's proportions, so resizing the node afterwards stretches it, and a read of the resized node prints its new angle and extent. Write the gradient again after a resize to refit it.
 
 \`\`\`js
-"linear-gradient(180deg, #0B1020 0%, #131A2E 100%)"    // ok
-"linear-gradient(to right, #000, #fff)"                // ok
-"radial-gradient(circle, #2A3A66 0%, #0B102000 70%)"   // ok — fades to transparent
-"conic-gradient(#000, #fff)"                           // ✗ throws (angular, out of subset)
-"linear-gradient(0.25turn, #000, #fff)"                // ✗ throws (only deg)
+"linear-gradient(180deg, #0B1020 0%, #131A2E 100%)"      // ok
+"linear-gradient(to top right, navy, 30%, white)"        // ✗ throws (a color hint)
+"radial-gradient(circle, #2A3A66 0%, #0B102000 70%)"     // ok: fades out before the edges
+"radial-gradient(closest-side at 30% 40%, gold, black)"  // ok
+"conic-gradient(from 90deg, red 0 25%, blue 0)"          // ok: a quarter of red, then blue
+"repeating-linear-gradient(red 0 10px, blue 10px 20px)"  // ✗ throws (no Figma equivalent)
 \`\`\`
 
 ### Effects (CSS strings)

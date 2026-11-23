@@ -54,3 +54,14 @@ it("never documents an input alias", () => {
     for (const key of rule.keys) expect(doc).not.toContain(key);
   }
 });
+
+// A pasted Figma paint is accepted as input (ADR 0015) but never taught: an agent shown its fields
+// would author Figma's matrix instead of CSS, and the two spellings would split every read.
+it("never documents a Figma-native paint", () => {
+  const doc = [MCP_DOCS_CHANNEL, CLI_DOCS_CHANNEL]
+    .map((channel) => buildFullReference(channel) + buildQuickStart(channel))
+    .join("\n");
+  for (const field of ["gradientTransform", "gradientStops", "gradientHandlePositions"]) {
+    expect(doc).not.toContain(field);
+  }
+});

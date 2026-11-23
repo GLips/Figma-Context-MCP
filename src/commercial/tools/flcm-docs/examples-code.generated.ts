@@ -308,13 +308,14 @@ await flcm.render({
   height: 24,
 });`,
   paintForms: `const background = { type: "FRAME", fill: "linear-gradient(180deg, #0B1020 0%, #131A2E 100%)" };
-const sameBackground = { type: "FRAME", fill: flcm.gradient({ stops: ["#0B1020", "#131A2E"], angle: 180 }) };
-const positional = flcm.gradient("linear", ["#0B1020", "#131A2E"], 180); // (type, stops, angle?)`,
+const glow = { type: "ELLIPSE", width: 900, height: 900, fill: "radial-gradient(circle, #F0A63A 0%, #F0A63A00 70%)" };
+const sweep = { type: "ELLIPSE", width: 120, height: 120, fill: "conic-gradient(from 90deg, tomato, gold, tomato)" };
+const diamond = { type: "RECTANGLE", width: 400, height: 200, fill: { type: "GRADIENT_DIAMOND", gradient: "radial-gradient(ellipse 50% 50% at 50% 50%, white, navy)" } };`,
   paintStack: `const hero = {
   type: "RECTANGLE", width: 390, height: 260,
   fill: [
-    flcm.gradient({ stops: ["rgba(0,0,0,0)", "rgba(0,0,0,0.65)"], angle: 180 }), // the scrim, on top
-    flcm.image("https://example.com/photo.jpg"),                                 // the photo, beneath
+    "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 100%)", // the scrim, on top
+    flcm.image("https://example.com/photo.jpg"),                        // the photo, beneath
   ],
 };`,
   tokenWrites: `await flcm.edit(card, {
