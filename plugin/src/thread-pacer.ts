@@ -40,6 +40,8 @@ export interface ThreadPacer {
   /** A pause now, however long the work has run; undefined once pausing has stopped. */
   pauseNow(): Promise<void> | undefined;
   stats(): ThreadPaceStats;
+  /** When the latest pause that has ended began; undefined before the first one ends. */
+  lastPauseStartedAt(): number | undefined;
 }
 
 /**
@@ -50,6 +52,7 @@ export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<
   let resumedAt = Date.now();
   let pending: Promise<void> | undefined;
   let stopped = false;
+  let lastPauseStartedAt: number | undefined;
   const stats: ThreadPaceStats = { pauses: 0, pausedMs: 0, longestStretchMs: 0 };
   const pause = (): Promise<void> | undefined => {
     if (pending || stopped) return pending;
@@ -58,6 +61,7 @@ export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<
     const timer = new Promise<void>((resolve) => setTimeout(resolve, 0));
     pending = (interrupt ? interrupt(timer) : timer).finally(() => {
       resumedAt = Date.now();
+      lastPauseStartedAt = pausedAt;
       stats.pauses++;
       stats.pausedMs += resumedAt - pausedAt;
       if (resumedAt - pausedAt > PAUSE_OVERRUN_MS) stopped = true;
@@ -70,6 +74,7 @@ export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<
     due,
     pauseNow: pause,
     stats: () => ({ ...stats, longestStretchMs: Math.max(stats.longestStretchMs, pending ? 0 : Date.now() - resumedAt) }),
+    lastPauseStartedAt: () => lastPauseStartedAt,
   };
 }
 

@@ -22,8 +22,8 @@ export interface ReadChanges {
   nodeIds: string[];
   styleIds: string[];
   /**
-   * This run committed a verb in the window, and Figma had delivered none of the run's own change
-   * events by the end of it, so which nodes that verb changed is unknown.
+   * This run committed a verb in the window, and the read counted none of the run's own change
+   * events by its end, so which nodes that verb changed is unknown.
    */
   unattributedWrite: boolean;
 }
@@ -35,24 +35,29 @@ export interface ReadTaken {
   styles: ReadonlySet<string>;
 }
 
+/**
+ * Figma delivers a change's event at the first task boundary at least this long after the change
+ * (measured live, scripts/probes/event-latency.ts: 102–105 ms). So an event delivered after a
+ * boundary that began this far into the read is a change made during it; one delivered sooner may
+ * predate it, such as the agent's own write just before, and is not counted.
+ *
+ * Negative space: a change in a read's first ~100 ms goes unseen.
+ */
+const FIGMA_EVENT_DELAY_MS = 100;
+// Waited out as a read that could still count a change ends, so a change in its last stretch arrives.
+const LAST_EVENTS_WAIT_MS = FIGMA_EVENT_DELAY_MS + 20;
+
 export interface ReadChangeWatch {
-  /**
-   * End the window and judge it. A read that gave the thread back, or ran beside one of this run's
-   * own verbs, first pauses once, so the events Figma queued meanwhile are delivered. `taken` is
-   * asked only when something changed.
-   */
-  close(pace: ThreadPacer, taken: () => ReadTaken): Promise<ReadChanges>;
+  /** End the window and judge it. `taken` is asked only when something changed. */
+  close(taken: () => ReadTaken): Promise<ReadChanges>;
   /** Stop listening without judging: the read failed. Safe after close. */
   stop(): void;
 }
 
-/**
- * Start a read's window: before its first document access. A run that has already written first
- * pauses once, so the events Figma still owes for those writes, already awaited, go out before
- * anyone listens; caught in the window they would name the agent's own finished edit as a change.
- */
-export async function watchReadChanges(pace: ThreadPacer): Promise<ReadChangeWatch> {
-  if (committedVerbCount() > 0) await pace.pauseNow();
+/** Start a read's window, before its first document access; `pace` is the read's. */
+export function watchReadChanges(pace: ThreadPacer): ReadChangeWatch {
+  const openedAt = Date.now();
+  const madeDuringRead = (): boolean => (pace.lastPauseStartedAt() ?? -Infinity) - FIGMA_EVENT_DELAY_MS >= openedAt;
   // Below scene access, like the host's observer: a subscription is no scene read. Every page, since
   // a read's definitions can live on any of them; what counts is filtered by what the read took.
   const pages = [...figma.root.children];
@@ -61,12 +66,14 @@ export async function watchReadChanges(pace: ThreadPacer): Promise<ReadChangeWat
   let ownEventSeen = false;
   const committedAtStart = committedVerbCount();
   const onNodeChange = (event: NodeChangeEvent): void => {
+    if (!madeDuringRead()) return;
     for (const change of event.nodeChanges) {
       nodeChanges.push(change);
       if (change.origin === "LOCAL") ownEventSeen = true;
     }
   };
   const onStyleChange = (event: StyleChangeEvent): void => {
+    if (!madeDuringRead()) return;
     for (const change of event.styleChanges) styleIds.add(change.id);
   };
   for (const page of pages) page.on("nodechange", onNodeChange);
@@ -79,11 +86,10 @@ export async function watchReadChanges(pace: ThreadPacer): Promise<ReadChangeWat
     figma.off("stylechange", onStyleChange);
   };
   return {
-    async close(pace, taken) {
+    async close(taken) {
       const wrote = committedVerbCount() !== committedAtStart;
       try {
-        const pause = wrote || pace.stats().pauses > 0 ? pace.pauseNow() : undefined;
-        if (pause) await pause;
+        if (madeDuringRead()) await new Promise((resolve) => setTimeout(resolve, LAST_EVENTS_WAIT_MS));
       } finally {
         stop();
       }

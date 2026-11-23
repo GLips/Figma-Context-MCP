@@ -140,10 +140,10 @@ async function runRead<T>(verb: string, read: (run: ReadRun, closeWindow: () => 
     tookFields: [],
     tookLists: [],
   };
-  const watch = await watchReadChanges(run.pace);
+  const watch = watchReadChanges(run.pace);
   let changes: ReadChanges | undefined;
   const closeWindow = async (): Promise<void> => {
-    changes ??= await watch.close(run.pace, () => ({
+    changes ??= await watch.close(() => ({
       nodes: new Set(run.tookFields.flatMap((took) => [...took()])),
       lists: new Set([...run.visited, ...run.tookLists.flatMap((took) => [...took()])]),
       styles: run.styles,

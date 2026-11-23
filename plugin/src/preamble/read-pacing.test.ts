@@ -18,10 +18,10 @@ import { serializeForWire } from "../serialize.js";
 import { createThreadPacer } from "../thread-pacer.js";
 
 // Enough nodes that the mock's read runs well past one stretch of work.
-function buildLargeFrame(figma: any): string {
+function buildLargeFrame(figma: any, cards = 600): string {
   const root = figma.createFrame();
   figma.currentPage.appendChild(root);
-  for (let card = 0; card < 600; card++) {
+  for (let card = 0; card < cards; card++) {
     const frame = figma.createFrame();
     root.appendChild(frame);
     for (let leaf = 0; leaf < 9; leaf++) frame.appendChild(figma.createRectangle());
@@ -73,7 +73,9 @@ test("a run cancelled while its read is paused ends the read there", async () =>
   }
 });
 
-// The page's change listeners, fired by hand as Figma would deliver them: late, at a pause.
+// The page's change listeners, fired by hand as Figma would deliver them: late, at a pause. A change
+// made during a read arrives well into it, past Figma's ~100 ms delay (read-changes.ts).
+const MID_READ_MS = 200;
 function captureNodeChanges(figma: any): (changes: { id: string; node: unknown }[]) => void {
   const listeners = new Set<(event: unknown) => void>();
   figma.currentPage.on = (_: string, listener: (event: unknown) => void) => listeners.add(listener);
@@ -90,15 +92,17 @@ test("a node the read took that changes mid-read is named on the result; an edit
   const deliver = captureNodeChanges(figma);
   const elsewhere = figma.createFrame();
   figma.currentPage.appendChild(elsewhere);
-  const id = buildLargeFrame(figma);
+  const id = buildLargeFrame(figma, 2000);
   const card = (await figma.getNodeByIdAsync(id)).children[3];
   const before = warnings.events.length;
-  setTimeout(() => deliver([{ id: elsewhere.id, node: elsewhere }]), 0);
+  setTimeout(() => deliver([{ id: elsewhere.id, node: elsewhere }]), MID_READ_MS);
   await get(id);
   assert.deepEqual(warnings.events.slice(before), []);
 
-  setTimeout(() => deliver([{ id: card.id, node: card }, { id: elsewhere.id, node: elsewhere }]), 0);
+  setTimeout(() => deliver([{ id: card.id, node: card }, { id: elsewhere.id, node: elsewhere }]), MID_READ_MS);
+  const started = Date.now();
   await get(id);
+  assert.ok(Date.now() - started > MID_READ_MS + 100, "the read outlasts the change's delivery");
   const said = warnings.events.slice(before).map((record) => record.message);
   assert.equal(said.length, 1);
   assert.match(said[0], new RegExp(`flcm\\.get: 1 node\\(s\\) or style\\(s\\) this read took changed while it ran \\(${card.id}\\)`));
