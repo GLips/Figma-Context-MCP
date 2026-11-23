@@ -13,20 +13,27 @@
  * with the run — which is also what keeps one user's comments out of another's run.
  */
 import { hitTestCommentPin, type CommentPinGeometry } from "@framelink/core";
-import { sceneFigma as figma } from "./scene-access.js";
+import { sceneFigma as figma, sceneAccessGeneration } from "./scene-access.js";
 import { requestHostCommentPins, type HostCommentPin } from "./host.js";
 import { isReadableSceneNode, readableChildren } from "./scene-readability.js";
 import type { CommentCounts } from "./scene-read.js";
 
 
 let pins: Promise<readonly HostCommentPin[]> | undefined;
+let assigned: { generation: number; counts: Promise<CommentCounts> } | undefined;
 
 /**
- * Counts against the document as it stands now. The pins are fetched once per run; the assignment is
- * redone on every read, because the run's own edits can move a node out from under a pin.
- * Empty, never an error, when comments can't be read.
+ * Counts against the document as it stands now. The pins are fetched once per run, and assigned
+ * again only once the scene-access generation moves: the run's own edits can move a node out from
+ * under a pin. Empty, never an error, when comments can't be read.
  */
-export async function readCommentCounts(): Promise<CommentCounts> {
+export function readCommentCounts(): Promise<CommentCounts> {
+  const generation = sceneAccessGeneration();
+  if (assigned?.generation !== generation) assigned = { generation, counts: assignPins() };
+  return assigned.counts;
+}
+
+async function assignPins(): Promise<CommentCounts> {
   pins ??= loadCommentPins();
   const tally = new Map<string, number>();
   for (const pin of await pins) {
