@@ -1,10 +1,9 @@
-import type { Paint, Effect } from "@figma/rest-api-spec";
+import type { BlurEffect, Effect, Paint } from "@figma/rest-api-spec";
 import type {
-  SnapshotColor,
+  SnapshotBlurShape,
   SnapshotEffect,
   SnapshotPaint,
   SnapshotTokenRef,
-  SnapshotVector,
 } from "@framelink/core/snapshot";
 import { tagError } from "~/utils/error-meta.js";
 
@@ -103,29 +102,77 @@ export function decodePaint(paint: Paint): SnapshotPaint | undefined {
   }
 }
 
-/**
- * Decode a REST `Effect` into a `SnapshotEffect`. Shadow/blur/texture carry a
- * radius; noise effects don't (they're not rendered downstream, so `?? 0` is
- * inert). Shadows additionally carry color + offset; the core reads whichever it
- * needs per type. Read through a permissive view because the REST `Effect` union
- * types `type` as optional on inner shadows and omits `radius`/`color`/`offset`
- * on the members that don't have them.
- */
-export function decodeEffect(effect: Effect): SnapshotEffect {
-  const e = effect as {
-    type: string;
-    visible?: boolean;
-    color?: SnapshotColor;
-    offset?: SnapshotVector;
-    radius?: number;
-    spread?: number;
-  };
+function decodeBlur(effect: BlurEffect): SnapshotBlurShape {
+  const { visible, radius } = effect;
+  if (effect.blurType !== "PROGRESSIVE") return { visible, radius };
   return {
-    type: e.type,
-    visible: e.visible,
-    color: e.color,
-    offset: e.offset,
-    radius: e.radius ?? 0,
-    spread: e.spread,
+    visible,
+    blurType: "PROGRESSIVE",
+    radius,
+    startRadius: effect.startRadius,
+    startOffset: effect.startOffset,
+    endOffset: effect.endOffset,
   };
+}
+
+/** Decode an effect list, dropping any the boundary can't decode (see decodeEffect). */
+export function decodeEffects(effects: Effect[]): SnapshotEffect[] {
+  const decoded: SnapshotEffect[] = [];
+  for (const effect of effects) {
+    const e = decodeEffect(effect);
+    if (e) decoded.push(e);
+  }
+  return decoded;
+}
+
+/**
+ * Decode a REST `Effect` into a `SnapshotEffect`, field by field per type. An inner shadow's
+ * `type` is optional in the spec, so an untyped effect that carries an offset is one. A type the
+ * pinned spec doesn't know (GLASS, which REST doesn't type) is logged and dropped, as for paints.
+ */
+export function decodeEffect(effect: Effect): SnapshotEffect | undefined {
+  if (
+    effect.type === undefined ||
+    effect.type === "INNER_SHADOW" ||
+    effect.type === "DROP_SHADOW"
+  ) {
+    return {
+      type: effect.type ?? "INNER_SHADOW",
+      visible: effect.visible,
+      color: effect.color,
+      offset: effect.offset,
+      radius: effect.radius,
+      spread: effect.spread,
+    };
+  }
+  switch (effect.type) {
+    case "LAYER_BLUR":
+      return { type: "LAYER_BLUR", ...decodeBlur(effect) };
+    case "BACKGROUND_BLUR":
+      return { type: "BACKGROUND_BLUR", ...decodeBlur(effect) };
+    case "TEXTURE":
+      return {
+        type: "TEXTURE",
+        visible: effect.visible,
+        noiseSize: effect.noiseSize,
+        radius: effect.radius,
+        clipToShape: effect.clipToShape,
+      };
+    case "NOISE":
+      return {
+        type: "NOISE",
+        visible: effect.visible,
+        noiseType: effect.noiseType,
+        color: effect.color,
+        noiseSize: effect.noiseSize,
+        density: effect.density,
+        ...(effect.noiseType === "DUOTONE" ? { secondaryColor: effect.secondaryColor } : {}),
+        ...(effect.noiseType === "MULTITONE" ? { opacity: effect.opacity } : {}),
+      };
+    default:
+      tagError(new Error(`Unknown effect type: ${(effect as { type: string }).type}`), {
+        category: "internal",
+      });
+      return undefined;
+  }
 }

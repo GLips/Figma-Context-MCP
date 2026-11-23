@@ -28,8 +28,11 @@ import { handlesFromTransform } from "./gradient-transform.js";
 import type {
   NodeSnapshot,
   SnapshotColor,
+  SnapshotBackgroundBlurEffect,
+  SnapshotBlurShape,
   SnapshotEffect,
   SnapshotImageFilters,
+  SnapshotLayerBlurEffect,
   SnapshotPaint,
   SnapshotNodeVariableField,
   SnapshotNodeVariables,
@@ -123,32 +126,20 @@ export type ScenePaint =
   | ScenePatternPaint
   | SceneUndecodedPaint;
 
-export interface SceneEffect {
-  type: string;
-  visible?: boolean;
-  color?: SnapshotColor;
-  offset?: SnapshotVector;
-  radius?: number;
-  spread?: number;
+/**
+ * The live Effect union, field by field as the read takes it. A live effect also carries
+ * `boundVariables`, a shadow's `blendMode`/`showShadowBehindNode` and a noise's `blendMode`/
+ * `noiseSizeVector`, which the snapshot doesn't (REST has no counterpart for most of them).
+ */
+export type SceneEffect =
+  | Exclude<SnapshotEffect, SnapshotLayerBlurEffect | SnapshotBackgroundBlurEffect>
+  | ({ type: "LAYER_BLUR" | "BACKGROUND_BLUR" } & SnapshotBlurShape)
+  | SceneUndecodedEffect;
 
-  // Beyond-CSS effect fields the live plugin carries (GLASS / NOISE / TEXTURE / PROGRESSIVE layer blur).
-  // REST never sees these; the read walk decodes them straight onto the snapshot's beyond-CSS fields so
-  // the core can emit the flcm.effects({...}) object form. `radius`/`color` above are reused.
-  lightIntensity?: number;
-  lightAngle?: number;
-  refraction?: number;
-  depth?: number;
-  dispersion?: number;
-  noiseType?: string;
-  noiseSize?: number;
-  density?: number;
-  secondaryColor?: SnapshotColor;
-  opacity?: number;
-  clipToShape?: boolean;
-  blurType?: string;
-  startRadius?: number;
-  startOffset?: SnapshotVector;
-  endOffset?: SnapshotVector;
+/** An effect the snapshot has no member for. Named so the typings check sees it; the decoder drops it. */
+interface SceneUndecodedEffect {
+  type: "SHADER";
+  visible?: boolean;
 }
 
 /**
@@ -594,7 +585,7 @@ async function sceneSubtreeToSnapshot(
     fills:
       typeof node.fills === "symbol" ? text?.style.fills : decodeScenePaints(node.fills),
     strokes: decodeScenePaints(node.strokes),
-    effects: node.effects?.length ? node.effects.map(decodeSceneEffect) : undefined,
+    effects: node.effects?.length ? decodeSceneEffects(node.effects) : undefined,
 
     // Text — override tables have no plugin spelling; the resolved segments
     // decode straight into per-line runs (Invariant 2)
@@ -941,33 +932,46 @@ function styleDelta(style: SnapshotTextStyle, base: SnapshotTextStyle): Snapshot
 // Effects / per-side / per-corner scalars
 // ---------------------------------------------------------------------------
 
-export function decodeSceneEffect(effect: SceneEffect): SnapshotEffect {
-  // Field by field like the node itself: a live Effect also carries `boundVariables`, `blendMode`,
-  // `showShadowBehindNode`, which the contract doesn't declare and REST has no counterpart for.
-  // Only `radius` needs a default; every other value is raw Figma-domain already.
-  return {
-    type: effect.type,
-    visible: effect.visible,
-    color: effect.color,
-    offset: effect.offset,
-    radius: effect.radius ?? 0,
-    spread: effect.spread,
-    lightIntensity: effect.lightIntensity,
-    lightAngle: effect.lightAngle,
-    refraction: effect.refraction,
-    depth: effect.depth,
-    dispersion: effect.dispersion,
-    noiseType: effect.noiseType,
-    noiseSize: effect.noiseSize,
-    density: effect.density,
-    secondaryColor: effect.secondaryColor,
-    opacity: effect.opacity,
-    clipToShape: effect.clipToShape,
-    blurType: effect.blurType,
-    startRadius: effect.startRadius,
-    startOffset: effect.startOffset,
-    endOffset: effect.endOffset,
-  };
+/** A node's effects as the snapshot carries them, an effect with no snapshot member dropped. */
+export function decodeSceneEffects(effects: readonly SceneEffect[]): SnapshotEffect[] {
+  return effects.flatMap((effect) => {
+    const decoded = decodeSceneEffect(effect);
+    return decoded ? [decoded] : [];
+  });
+}
+
+function decodeSceneBlur(effect: SnapshotBlurShape): SnapshotBlurShape {
+  const { visible, radius } = effect;
+  if (effect.blurType !== "PROGRESSIVE") return { visible, radius };
+  return { visible, blurType: "PROGRESSIVE", radius, startRadius: effect.startRadius, startOffset: effect.startOffset, endOffset: effect.endOffset };
+}
+
+// Field by field like the node itself, so nothing the snapshot doesn't declare rides along.
+function decodeSceneEffect(effect: SceneEffect): SnapshotEffect | undefined {
+  const { visible } = effect;
+  switch (effect.type) {
+    case "DROP_SHADOW":
+    case "INNER_SHADOW":
+      return { type: effect.type, visible, color: effect.color, offset: effect.offset, radius: effect.radius, spread: effect.spread };
+    case "LAYER_BLUR":
+      return { type: "LAYER_BLUR", ...decodeSceneBlur(effect) };
+    case "BACKGROUND_BLUR":
+      return { type: "BACKGROUND_BLUR", ...decodeSceneBlur(effect) };
+    case "GLASS": {
+      const { lightIntensity, lightAngle, refraction, depth, dispersion, radius } = effect;
+      return { type: "GLASS", visible, lightIntensity, lightAngle, refraction, depth, dispersion, radius };
+    }
+    case "NOISE":
+      return {
+        type: "NOISE", visible, noiseType: effect.noiseType, color: effect.color, noiseSize: effect.noiseSize, density: effect.density,
+        ...(effect.noiseType === "DUOTONE" ? { secondaryColor: effect.secondaryColor } : {}),
+        ...(effect.noiseType === "MULTITONE" ? { opacity: effect.opacity } : {}),
+      };
+    case "TEXTURE":
+      return { type: "TEXTURE", visible, noiseSize: effect.noiseSize, radius: effect.radius, clipToShape: effect.clipToShape };
+    case "SHADER":
+      return undefined;
+  }
 }
 
 function decodePerSideWeights(node: SceneNodeLike): NodeSnapshot["individualStrokeWeights"] {

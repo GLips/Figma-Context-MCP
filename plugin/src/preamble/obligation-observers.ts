@@ -11,7 +11,7 @@
 
 import { componentPath, liveSublayerId, parsePaint, pixelRound, simplifyEffectStack, stableStringify } from "@framelink/core";
 import type { SnapshotPaint } from "@framelink/core/snapshot";
-import { decodeSceneEffect, decodeScenePaints, type SceneEffect, type ScenePaint } from "./node-to-snapshot.js";
+import { decodeSceneEffects, decodeScenePaints, type SceneEffect, type ScenePaint } from "./node-to-snapshot.js";
 import { aspectRatioAgrees } from "./aspect-ratio.js";
 import { unrotatedCornerOf } from "./pivot.js";
 import { normalizePathData } from "./path.js";
@@ -163,7 +163,7 @@ function describePaints(paints: readonly ScenePaint[] | symbol | undefined, hasC
 }
 
 function canonicalEffects(effects: readonly SceneEffect[] | undefined, onText: boolean): string {
-  return stableStringify(simplifyEffectStack((effects ?? []).map(decodeSceneEffect), onText));
+  return stableStringify(simplifyEffectStack(decodeSceneEffects(effects ?? []), onText));
 }
 
 // ---- text, read segment by segment ----

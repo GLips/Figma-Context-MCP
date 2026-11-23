@@ -65,3 +65,22 @@ export type {
   PrintedCssSolidLeaf,
   ResolvedCssPaint,
 } from "./paint.js";
+export {
+  CSS_EFFECTS_BAG_KEYS,
+  cssEffectFromNativeAlias,
+  cssEffectFromSnapshot,
+  parseCssEffectsBag,
+  printCssEffectStack,
+} from "./effects.js";
+export type {
+  CssEffect,
+  CssEffectsInput,
+  CssNoiseType,
+  PrintedCssBeyondEffects,
+  PrintedCssEffects,
+  PrintedCssGlass,
+  PrintedCssNoise,
+  PrintedCssProgressiveBlur,
+  PrintedCssStringEffects,
+  PrintedCssTexture,
+} from "./effects.js";

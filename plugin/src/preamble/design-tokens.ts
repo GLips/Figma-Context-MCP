@@ -27,7 +27,7 @@ import { enabledLibraryListing, scanUsedTokens, TokenLookups } from "./tokens.js
 import { warnings } from "./warnings.js";
 import { mapInBatches } from "./batches.js";
 import { liveFontWords } from "./fonts.js";
-import { decodeSceneEffect, decodeScenePaints, decodeSegmentStyle } from "./node-to-snapshot.js";
+import { decodeSceneEffects, decodeScenePaints, decodeSegmentStyle } from "./node-to-snapshot.js";
 import {
   cssColorFromSnapshot, foldPaintStack, pixelRound, printCssColor, UNIT_CSS_BOX, simplifyEffectStack, simplifyLiteralTextStyle,
   styleReference, variableReference,
@@ -317,7 +317,7 @@ async function styleValue(style: ListedStyle, variables: VariableDescriber): Pro
     return foldPaintStack(paints, UNIT_CSS_BOX);
   }
   if (style.type === "EFFECT") {
-    const effects = simplifyEffectStack(style.effects.map((e) => decodeSceneEffect(e)), false);
+    const effects = simplifyEffectStack(decodeSceneEffects(style.effects), false);
     return Object.keys(effects).length ? effects : undefined;
   }
   // A text style is the segment a node set to it would report. A style has no weight or slant field of

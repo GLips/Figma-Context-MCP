@@ -137,41 +137,79 @@ export type SnapshotPaint =
   | SnapshotImagePaint
   | SnapshotPatternPaint;
 
-/** A visual effect (shadow/blur), raw values (Figma `Effect` subset, decoupled). */
-export interface SnapshotEffect {
-  type: string;
+/**
+ * A visual effect, raw Figma-domain values (Figma `Effect` subset, decoupled), one member per
+ * `type`. A blur's `radius` is Figma's (twice CSS blur()); a progressive blur's is its END radius,
+ * ramped from `startRadius` along `startOffset`→`endOffset` in the node's 0–1 object space.
+ * Shadow `blendMode`/`showShadowBehindNode` and effect variable bindings are not carried.
+ */
+export type SnapshotEffect =
+  | SnapshotDropShadowEffect
+  | SnapshotInnerShadowEffect
+  | SnapshotLayerBlurEffect
+  | SnapshotBackgroundBlurEffect
+  | SnapshotGlassEffect
+  | SnapshotNoiseEffect
+  | SnapshotTextureEffect;
+
+interface SnapshotShadowFields {
   visible?: boolean;
-  color?: SnapshotColor;
-  offset?: SnapshotVector;
+  color: SnapshotColor;
+  offset: SnapshotVector;
   radius: number;
   spread?: number;
+}
+export interface SnapshotDropShadowEffect extends SnapshotShadowFields {
+  type: "DROP_SHADOW";
+}
+export interface SnapshotInnerShadowEffect extends SnapshotShadowFields {
+  type: "INNER_SHADOW";
+}
 
-  // Beyond-CSS effects (GLASS / NOISE / TEXTURE, and the PROGRESSIVE variant of a LAYER_BLUR) — the
-  // newest Figma effects, which have no CSS spelling and read back as the flcm.effects({...}) object
-  // form. Only the plugin adapter (`sceneNodeToSnapshot`) populates these; REST can't see them, so
-  // `restNodeToSnapshot` leaves them absent. All values are raw Figma-domain — `radius` here is a Figma
-  // radius, NOT halved the way a plain LAYER_BLUR/BACKGROUND_BLUR radius is (there is no CSS px to scale
-  // from). Fields are grouped by the effect that carries them; `radius`/`color` above are reused.
-  // glass
-  lightIntensity?: number;
-  lightAngle?: number;
-  refraction?: number;
-  depth?: number;
-  dispersion?: number;
-  // noise (MONOTONE / DUOTONE / MULTITONE); `color` above is the primary grain color
-  noiseType?: string;
-  noiseSize?: number;
-  density?: number;
+/** A blur's own shape, uniform or progressive, shared by both blur types. */
+export type SnapshotBlurShape =
+  | { visible?: boolean; blurType?: "NORMAL"; radius: number }
+  | {
+      visible?: boolean;
+      blurType: "PROGRESSIVE";
+      radius: number;
+      startRadius: number;
+      startOffset: SnapshotVector;
+      endOffset: SnapshotVector;
+    };
+export type SnapshotLayerBlurEffect = { type: "LAYER_BLUR" } & SnapshotBlurShape;
+export type SnapshotBackgroundBlurEffect = { type: "BACKGROUND_BLUR" } & SnapshotBlurShape;
+
+/** Plugin-only: the REST API has no glass effect. */
+export interface SnapshotGlassEffect {
+  type: "GLASS";
+  visible?: boolean;
+  lightIntensity: number;
+  lightAngle: number;
+  refraction: number;
+  depth: number;
+  dispersion: number;
+  radius: number;
+}
+
+/** `secondaryColor` belongs to DUOTONE and `opacity` to MULTITONE; the other types ignore them. */
+export interface SnapshotNoiseEffect {
+  type: "NOISE";
+  visible?: boolean;
+  noiseType: "MONOTONE" | "DUOTONE" | "MULTITONE";
+  color: SnapshotColor;
+  noiseSize: number;
+  density: number;
   secondaryColor?: SnapshotColor;
   opacity?: number;
-  // texture reuses `noiseSize` + `radius`
-  clipToShape?: boolean;
-  // progressive layer-blur: `radius` above is the END radius, ramped from `startRadius` along the
-  // `startOffset`→`endOffset` axis (offsets normalized to the node's 0–1 object space)
-  blurType?: string;
-  startRadius?: number;
-  startOffset?: SnapshotVector;
-  endOffset?: SnapshotVector;
+}
+
+export interface SnapshotTextureEffect {
+  type: "TEXTURE";
+  visible?: boolean;
+  noiseSize: number;
+  radius: number;
+  clipToShape: boolean;
 }
 
 // ---------------------------------------------------------------------------

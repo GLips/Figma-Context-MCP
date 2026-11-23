@@ -16,15 +16,6 @@ export type {
 // container-config shape. Re-exported here so consumers (the plugin's slim
 // read projection) source them from the core barrel, not a deep path.
 export type { SimplifiedDimension, SimplifiedLayout } from "./transformers/layout.js";
-// Beyond-CSS effect object forms — re-exported so the plugin sources them from the barrel for the
-// read↔create symmetry guard (see plugin effects.test.ts).
-export type {
-  SimplifiedGlass,
-  SimplifiedNoise,
-  SimplifiedTexture,
-  SimplifiedProgressiveBlur,
-} from "./transformers/effects.js";
-
 // The rounding every emitted number passes through. Exported from the barrel so the plugin's write side
 // (render's handle geometry) rounds identically to the read side — one numeric currency at the agent edge.
 export { pixelRound } from "./utils.js";
@@ -112,7 +103,7 @@ export {
 export { hitTestCommentPin } from "./comment-pin.js";
 export type { CommentPinGeometry } from "./comment-pin.js";
 
-// CSS values have one home (css-values/): every px length and paint, and later every effect, is
+// CSS values have one home (css-values/): every px length, paint and effect is
 // read and printed there, for the REST read, the plugin read and the plugin's writes alike. Named
 // one by one: only what the root and the plugin consume is published, never the codecs' value
 // trees or geometry internals, which a consumer could rebuild CSS meaning from.
@@ -137,6 +128,10 @@ export {
   cssPaintFromNativeAlias,
   CSS_SOLID_LEAF_KEYS,
   CSS_GRADIENT_LEAF_KEYS,
+  CSS_EFFECTS_BAG_KEYS,
+  parseCssEffectsBag,
+  printCssEffectStack,
+  cssEffectFromNativeAlias,
 } from "./css-values/index.js";
 export type {
   CssPxLength,
@@ -152,4 +147,11 @@ export type {
   PrintedCssPaint,
   PrintedCssSolidLeaf,
   PrintedCssGradientLeaf,
+  CssEffect,
+  CssEffectsInput,
+  PrintedCssEffects,
+  PrintedCssGlass,
+  PrintedCssNoise,
+  PrintedCssProgressiveBlur,
+  PrintedCssTexture,
 } from "./css-values/index.js";

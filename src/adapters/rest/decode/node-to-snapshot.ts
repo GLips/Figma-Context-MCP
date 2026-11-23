@@ -10,7 +10,7 @@ import type {
 import { isCoordinateTransparentType } from "@framelink/core";
 import { ROOT_SPACE, solveOwnBox, type RestParentSpace } from "./own-box.js";
 import { rotateIntoParentFrame } from "@framelink/core";
-import { decodePaints, decodeEffect, restVariableRef, type RestVariableAlias } from "./paint.js";
+import { decodePaints, decodeEffects, restVariableRef, type RestVariableAlias } from "./paint.js";
 import { decodeText } from "./text.js";
 import { definitionEntry, mainComponentOf, type RestComponentTables } from "./component-tables.js";
 
@@ -215,7 +215,7 @@ function restSubtreeToSnapshot(
     // Wire-divergent encodings, decoded rather than carried
     fills: raw.fills && decodePaints(raw.fills),
     strokes: raw.strokes && decodePaints(raw.strokes),
-    effects: raw.effects?.map(decodeEffect),
+    effects: raw.effects && decodeEffects(raw.effects),
 
     // Text nodes: resolve the wire override tables into runs (undefined otherwise).
     text: decodeText(node),
