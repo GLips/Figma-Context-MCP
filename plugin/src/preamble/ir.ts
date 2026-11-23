@@ -49,8 +49,9 @@ export type WriteType = "FRAME" | "TEXT" | "RECTANGLE" | "ELLIPSE" | "LINE" | "V
 // builds one.
 export type EditableType = WriteType | "COMPONENT" | "COMPONENT_SET" | "SLOT" | "POLYGON" | "STAR";
 
-// ---- Token references. A compiled `{ variable }` / `{ style }` input: the author named a token by id,
-// by name, or both (id wins), and the word it stands in for decides what kind it must be. Nothing here
+// ---- Token references. A compiled `{ variable }` / `{ style }` input: the author named a token by name
+// (a variable's narrowed by its collection, if given), with an id hint a read adds where the name is
+// ambiguous, or by id alone; the word it stands in for decides what kind it must be. Nothing here
 // knows the live token — prepare resolves every ref (tokens.ts) and the appliers bind what it found.
 //
 // Negative space: variables on gradient stops, effect fields, grid gaps, `characters`/`visible` and
@@ -60,6 +61,7 @@ export interface VariableRef {
   token: "variable";
   id?: string;
   name?: string;
+  collection?: string;
   /** The authored word, for every refusal: "fill", "layout.padding.top", "TEXT run[1].fontSize". */
   word: string;
   resolvedType: "COLOR" | "FLOAT" | "STRING";
@@ -79,8 +81,9 @@ export function isTokenRef(value: unknown): value is TokenRef {
   return typeof value === "object" && value !== null && "token" in value;
 }
 
-// Author input naming a token: a name or id string, or { id?, name? } (the read emits both; id wins).
-export type TokenIdentityInput = string | { id?: string; name?: string };
+// Author input naming a token: its name (or an id, where a read could give no name), or the read's
+// { name, collection?, id? } where the name alone doesn't pick one token.
+export type TokenIdentityInput = string | { name: string; collection?: string; id?: string };
 // `value` is the literal a read reports beside the token; a write ignores it and binds by identity.
 export interface VariableInput { variable: TokenIdentityInput; value?: unknown }
 export interface StyleInput { style: TokenIdentityInput; value?: unknown }

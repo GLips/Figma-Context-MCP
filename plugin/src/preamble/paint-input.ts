@@ -231,7 +231,7 @@ function nativeSolid(value: Record<string, unknown>, field: string, blendMode: W
     if (!isPlainObject(alias) || alias.type !== "VARIABLE_ALIAS" || typeof alias.id !== "string" || !alias.id) {
       throw nativeRefusal(field + ".boundVariables.color", 'a color binding must be { type: "VARIABLE_ALIAS", id }');
     }
-    return boundSolid(compileVariableRef({ variable: { id: alias.id } }, field + ".boundVariables.color", "COLOR"), opacity, blendMode);
+    return boundSolid(compileVariableRef({ variable: alias.id }, field + ".boundVariables.color", "COLOR"), opacity, blendMode);
   }
   const scene: ScenePaint = { type: "SOLID", color: { r: color.r, g: color.g, b: color.b }, opacity, ...(blendMode ? { blendMode } : {}) };
   return fromScene(scene);

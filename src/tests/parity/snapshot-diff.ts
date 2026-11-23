@@ -59,7 +59,7 @@ export const SNAPSHOT_DIVERGENCES: Record<string, (d: SnapshotDifference) => boo
       (key === "opacity" && scene === 1 && /\.(fills|strokes)\.\d+$/.test(path))),
   // Pin 3: REST can't name a variable (Enterprise-only endpoint), so it can't vouch for a name.
   tokenNames: ({ path, key, rest }) =>
-    (key === "name" || key === "nameSuffices") &&
+    (key === "name" || key === "collection" || key === "bindsBy") &&
     rest === undefined &&
     /(boundVariables|Variable|\.styles)\b/.test(path),
   // Figma's REST API reports a GROUP's clipsContent as false; a plugin GroupNode has no such field.

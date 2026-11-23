@@ -6,12 +6,13 @@
 // pipeline's three phases:
 //
 //   compile  pure. `{ variable }` / `{ style }` author input becomes a TokenRef that records which token
-//            was named (id, name, or both — id wins) and what kind the word needs. The loose write forms
-//            (`{ variable: "name-or-id" }`, `{ variable: { name } }`, …) all normalize here, so a read's
-//            `{ variable: { id, name } }` and an author's `{ variable: "color/primary" }` meet one shape.
-//   prepare  async. resolveTokenRefs looks every ref up — by id, else by name among the file's local
-//            tokens, else among the tokens the current page already uses (how a library token is found
-//            by name) — and refuses an unknown, ambiguous or wrong-kind token before any write.
+//            was named (a name, narrowed by a collection, with an id hint; or an id alone) and what kind
+//            the word needs. A read's `{ variable: { name, collection, id } }` and an author's
+//            `{ variable: "color/primary" }` meet one shape here.
+//   prepare  async. resolveTokenRefs looks every ref up — by its id hint if that is in this file, else by
+//            name (within its collection, if given) among the file's local tokens, else among the tokens
+//            the current page already uses and the enabled libraries — and refuses an unknown,
+//            ambiguous or wrong-kind token before any write.
 //   apply    sync. The binders below write a ref onto a live node from what prepare resolved, keyed by
 //            CONTENT (tokenKey) because edit compiles its delta twice and the gate's refs are new objects.
 //
@@ -48,26 +49,36 @@ const VARIABLE_ID = /^VariableID:/;
 const STYLE_ID = /^S:/;
 const TOKEN_KEY = /^[0-9a-f]{40}$/i;
 
-function tokenIdentity(raw: unknown, token: "variable" | "style", word: string): { id?: string; name?: string } {
-  if (typeof raw === "string" && raw.trim()) {
-    const isId = (token === "variable" ? VARIABLE_ID : STYLE_ID).test(raw) || TOKEN_KEY.test(raw);
-    return isId ? { id: raw } : { name: raw };
-  }
+/** Whether a string names a token by Figma's id or key grammar rather than by name. */
+export function isTokenId(raw: string, token: "variable" | "style"): boolean {
+  return (token === "variable" ? VARIABLE_ID : STYLE_ID).test(raw) || TOKEN_KEY.test(raw);
+}
+
+interface TokenIdentityParts { id?: string; name?: string; collection?: string }
+
+// A style has no collection: Figma keeps styles in one flat namespace per file.
+const IDENTITY_KEYS = { variable: ["name", "collection", "id"], style: ["name", "id"] } as const;
+
+export function tokenIdentity(raw: unknown, token: "variable" | "style", word: string): TokenIdentityParts {
+  const text = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+  if (text(raw)) return isTokenId(raw, token) ? { id: raw } : { name: raw };
   if (isPlainObject(raw)) {
-    const extra = Object.keys(raw).filter((k) => k !== "id" && k !== "name");
-    const id = raw.id, name = raw.name;
-    const ok = (v: unknown) => v === undefined || (typeof v === "string" && v.trim() !== "");
-    if (!extra.length && ok(id) && ok(name) && (id !== undefined || name !== undefined)) {
-      const out: { id?: string; name?: string } = {};
+    const keys: readonly string[] = IDENTITY_KEYS[token];
+    const extra = Object.keys(raw).filter((k) => !keys.includes(k));
+    const { name, collection, id } = raw;
+    if (!extra.length && text(name) && (collection === undefined || text(collection)) && (id === undefined || text(id))) {
+      const out: TokenIdentityParts = { name };
+      if (collection !== undefined) out.collection = collection as string;
       if (id !== undefined) out.id = id as string;
-      if (name !== undefined) out.name = name as string;
       return out;
     }
   }
   throw new FlcmError(
     "authoring",
-    "`" + token + "` names a " + token + " by name, id or key — got " + JSON.stringify(raw) +
-      '. Write "color/primary", { name }, { id }, or the read\'s { id, name }.',
+    "`" + token + "` names a " + token + " by its name, or by its id where a read gave no name — got " + JSON.stringify(raw) +
+      (token === "variable"
+        ? '. Write "color/primary", { name, collection } where two collections share the name, or paste the read\'s { name, collection, id }.'
+        : '. Write "Heading/H1", or paste the read\'s { name, id }.'),
     { path: word },
   );
 }
@@ -115,7 +126,8 @@ export function refuseTokenInput(value: unknown, word: string, why: string): voi
 /** Content identity: what was named and what it must be. Two refs with one key resolve once. */
 export function tokenKey(ref: TokenRef): string {
   const kind = ref.token === "variable" ? ref.resolvedType : ref.styleType;
-  return ref.token + "|" + kind + "|" + (ref.id ?? "") + "|" + (ref.name ?? "");
+  const collection = ref.token === "variable" ? ref.collection ?? "" : "";
+  return ref.token + "|" + kind + "|" + (ref.id ?? "") + "|" + (ref.name ?? "") + "|" + collection;
 }
 
 interface ResolvedVariable {
@@ -199,6 +211,7 @@ export async function resolveTokenRefs(refs: readonly TokenRef[]): Promise<Resol
 /** A variable a name could mean. A library one is known by key until a write imports it. */
 interface VariableCandidate {
   name: string;
+  collection: string;
   key: string;
   resolvedType: Variable["resolvedType"];
   variable?: Variable;
@@ -209,12 +222,14 @@ interface VariableCandidate {
 /**
  * Which token a name binds, shared by writes and reads: the file's local tokens first; when none has
  * that name, the tokens the current page uses and (variables only) the enabled libraries' together.
- * A local token never loses to a farther one; any two candidates past it are ambiguous.
+ * A local token never loses to a farther one; any two candidates past it are ambiguous. A variable's
+ * collection, when given, narrows every tier before the tiers are weighed.
  *
- * A read emits a bare name only when it binds from ANY page (nameBinds*): a unique local token, or a
- * library variable unique among enabled libraries with no local namesake. A token reached only
- * through what a page uses keeps its id, since another page can use a different token of that name.
- * Library styles have no tier — Figma gives plugins no list of them — so they always keep theirs.
+ * A read drops the id only when the name binds from ANY page (variableBinding, nameBindsStyle): a
+ * unique local token, or a library variable unique among enabled libraries with no local namesake —
+ * by name alone, or else by name within its collection. A token reached only through what a page uses
+ * keeps its id, since another page can use a different token of that name. Library styles have no
+ * tier — Figma gives plugins no list of them — so they always keep theirs.
  *
  * Each tier loads lazily, once per instance; the library listing once per run (enabledLibraryListing).
  */
@@ -223,6 +238,7 @@ export class TokenLookups {
   private localStyles?: Promise<BaseStyle[]>;
   private pageUsed?: Promise<{ variables: Variable[]; styles: BaseStyle[] }>;
   private libraryCandidates?: Promise<VariableCandidate[]>;
+  private localCandidateList?: Promise<VariableCandidate[]>;
   private collections = new Map<string, Promise<VariableCollection | null>>();
 
   async variable(ref: VariableRef): Promise<Variable> {
@@ -234,23 +250,30 @@ export class TokenLookups {
       if (ref.name === undefined) throw new FlcmError("authoring", "no variable has the id " + JSON.stringify(ref.id) + " in this file — it may be deleted, or from a library this file hasn't enabled. Name it instead.", { path: ref.word });
     }
     const name = ref.name!;
-    const named = await this.variablesNamed(name);
+    const named = await this.variablesNamed(name, ref.collection);
     const fitting = named.filter((v) => v.resolvedType === ref.resolvedType);
     if (fitting.length === 1) return fitting[0].variable ?? figma.variables.importVariableByKeyAsync(fitting[0].key);
     if (fitting.length > 1) {
+      const sameCollection = new Set(fitting.map((v) => v.collection)).size < fitting.length;
       throw new FlcmError(
         "authoring",
-        fitting.length + " " + ref.resolvedType + " variables are named " + JSON.stringify(name) + " — name one by id: " +
+        fitting.length + " " + ref.resolvedType + " variables are named " + JSON.stringify(name) +
+          (sameCollection ? " — name one by its id: " : " — name one as { name, collection }: ") +
           capped(await Promise.all(fitting.map((v) => v.describe()))) + ".",
         { path: ref.word },
       );
     }
-    if (named.length) throw new FlcmError("authoring", "the variable " + JSON.stringify(name) + " is " + named[0].resolvedType + ", and this property needs a " + ref.resolvedType + " variable. Name one of that type, or give the literal.", { path: ref.word });
+    const where = ref.collection === undefined ? "" : " in a collection named " + JSON.stringify(ref.collection);
+    if (named.length) throw new FlcmError("authoring", "the variable " + JSON.stringify(name) + where + " is " + named[0].resolvedType + ", and this property needs a " + ref.resolvedType + " variable. Name one of that type, or give the literal.", { path: ref.word });
+    const elsewhere = ref.collection === undefined ? [] : await this.variablesNamed(name);
+    if (elsewhere.length) {
+      throw new FlcmError("authoring", "no variable named " + JSON.stringify(name) + where + "; it is in " + capped(await Promise.all(elsewhere.map((v) => v.describe()))) + ". Name that collection, or drop collection.", { path: ref.word });
+    }
     const all = [...(await this.localVars()), ...(await this.page()).variables].filter((v) => v.resolvedType === ref.resolvedType);
     const near = closestWords(name, all.map((v) => v.name));
     throw new FlcmError(
       "authoring",
-      "no " + ref.resolvedType + " variable is named " + JSON.stringify(name) + " in this file's variables, on this page or in its enabled libraries" +
+      "no " + ref.resolvedType + " variable is named " + JSON.stringify(name) + where + " in this file's variables, on this page or in its enabled libraries" +
         (ref.id !== undefined ? " (and its id " + JSON.stringify(ref.id) + " is gone)" : "") +
         (near.length ? ". Nearest: " + capped(near.map((n) => JSON.stringify(n))) : ". Call flcm.designTokens() to list the variables you can bind") + ".",
       { path: ref.word },
@@ -287,12 +310,28 @@ export class TokenLookups {
     );
   }
 
-  /** Whether writing this variable's name alone binds this variable, whichever page is current — the read's cue to drop its id. */
-  async nameBindsVariable(variable: Variable): Promise<boolean> {
-    const local = (await this.localVars()).filter((v) => v.name === variable.name);
-    const tier = local.length ? local : (await this.library()).filter((v) => v.name === variable.name);
-    const fitting = tier.filter((v) => v.resolvedType === variable.resolvedType);
-    return fitting.length === 1 && fitting[0].key === variable.key;
+  /**
+   * What writing this variable back needs to bind it, whichever page is current: its name alone, its
+   * name within its collection, or neither (the read keeps the id). The read's cue to drop the id.
+   */
+  async variableBinding(variable: Variable): Promise<"name" | "collection" | undefined> {
+    const binds = async (collection?: string) => {
+      const reach = async (tier: () => Promise<VariableCandidate[]>) =>
+        (await tier()).filter((v) => v.name === variable.name && (collection === undefined || v.collection === collection));
+      const local = await reach(() => this.localCandidates());
+      const fitting = (local.length ? local : await reach(() => this.library())).filter((v) => v.resolvedType === variable.resolvedType);
+      return fitting.length === 1 && fitting[0].key === variable.key;
+    };
+    if (await binds()) return "name";
+    return (await binds(await this.collectionName(variable))) ? "collection" : undefined;
+  }
+
+  /** The name of a variable's collection, or its id when Figma can't hand the collection back. */
+  async collectionName(variable: Variable): Promise<string> {
+    const id = variable.variableCollectionId;
+    let collection = this.collections.get(id);
+    if (!collection) this.collections.set(id, collection = figma.variables.getVariableCollectionByIdAsync(id));
+    return (await collection)?.name ?? id;
   }
 
   /** Whether writing this style's name alone binds this style, whichever page is current. */
@@ -301,13 +340,19 @@ export class TokenLookups {
     return fitting.length === 1 && fitting[0].id === style.id;
   }
 
-  private async variablesNamed(name: string): Promise<VariableCandidate[]> {
-    const local = (await this.localVars()).filter((v) => v.name === name);
-    if (local.length) return local.map((v) => this.candidate(v));
+  private async variablesNamed(name: string, collection?: string): Promise<VariableCandidate[]> {
+    const fits = (v: VariableCandidate) => v.name === name && (collection === undefined || v.collection === collection);
+    const local = (await this.localCandidates()).filter(fits);
+    if (local.length) return local;
     // A used library variable is usually in an enabled library too: one token, by key, not two.
-    const page = (await this.page()).variables.filter((v) => v.name === name).map((v) => this.candidate(v));
-    const library = (await this.library()).filter((v) => v.name === name && !page.some((p) => p.key === v.key));
+    const page = (await Promise.all((await this.page()).variables.map((v) => this.candidate(v)))).filter(fits);
+    const library = (await this.library()).filter((v) => fits(v) && !page.some((p) => p.key === v.key));
     return [...page, ...library];
+  }
+
+  private localCandidates(): Promise<VariableCandidate[]> {
+    this.localCandidateList ??= this.localVars().then((vars) => Promise.all(vars.map((v) => this.candidate(v))));
+    return this.localCandidateList;
   }
 
   private async stylesNamed(name: string): Promise<BaseStyle[]> {
@@ -315,13 +360,17 @@ export class TokenLookups {
     return local.length ? local : (await this.page()).styles.filter((s) => s.name === name);
   }
 
-  private candidate(v: Variable): VariableCandidate {
-    return { name: v.name, key: v.key, resolvedType: v.resolvedType, variable: v, describe: () => this.describeVariable(v) };
+  private async candidate(v: Variable): Promise<VariableCandidate> {
+    const collection = await this.collectionName(v);
+    return {
+      name: v.name, collection, key: v.key, resolvedType: v.resolvedType, variable: v,
+      describe: async () => JSON.stringify(v.name) + " (collection " + JSON.stringify(collection) + ", id " + v.id + ")",
+    };
   }
 
   private library(): Promise<VariableCandidate[]> {
     this.libraryCandidates ??= enabledLibraryListing().then((listing) => listing.flatMap(({ collection, variables }) => (variables ?? []).map((v) => ({
-      name: v.name, key: v.key, resolvedType: v.resolvedType,
+      name: v.name, collection: collection.name, key: v.key, resolvedType: v.resolvedType,
       describe: async () => JSON.stringify(v.name) + " (library " + JSON.stringify(collection.libraryName) + ", collection " + JSON.stringify(collection.name) + ", key " + v.key + ")",
     }))));
     return this.libraryCandidates;
@@ -371,13 +420,6 @@ export class TokenLookups {
       "the style " + JSON.stringify(s.name) + " (id " + s.key + ") is a " + s.type + " style, and this property needs a " + ref.styleType + " style. Name one of that type.",
       { path: ref.word },
     );
-  }
-
-  private async describeVariable(v: Variable): Promise<string> {
-    let collection = this.collections.get(v.variableCollectionId);
-    if (!collection) this.collections.set(v.variableCollectionId, collection = figma.variables.getVariableCollectionByIdAsync(v.variableCollectionId));
-    const c = await collection;
-    return JSON.stringify(v.name) + " (collection " + JSON.stringify(c ? c.name : v.variableCollectionId) + ", id " + v.id + ")";
   }
 
   private page(): Promise<{ variables: Variable[]; styles: BaseStyle[] }> {

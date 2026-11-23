@@ -27,7 +27,7 @@ import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, r
 /**
  * Token names for one read. Cached per id because a token repeats across a tree — every run of a
  * bound text, every card on one fill variable. An unresolvable id (a deleted style, an unloaded
- * library variable) reads as a reference carrying its id only. Whether the name alone suffices is
+ * library variable) reads as a reference carrying its id only. Whether the name (or name and collection) suffices is
  * asked of the write side's own reach, so a read pasted back binds the tokens it showed.
  */
 function liveTokenResolver(): SceneTokenResolver {
@@ -38,8 +38,10 @@ function liveTokenResolver(): SceneTokenResolver {
     let lookup = cache.get(key);
     if (!lookup) {
       lookup = kind === "style"
-        ? figma.getStyleByIdAsync(id).then(async (style) => style && { name: style.name, key: style.key, nameSuffices: await reach.nameBindsStyle(style) })
-        : figma.variables.getVariableByIdAsync(id).then(async (variable) => variable && { name: variable.name, nameSuffices: await reach.nameBindsVariable(variable) });
+        ? figma.getStyleByIdAsync(id).then(async (style) => style && { name: style.name, key: style.key, bindsBy: (await reach.nameBindsStyle(style)) ? "name" as const : undefined })
+        : figma.variables.getVariableByIdAsync(id).then(async (variable) => variable && {
+          name: variable.name, collection: await reach.collectionName(variable), bindsBy: await reach.variableBinding(variable),
+        });
       cache.set(key, lookup);
     }
     return lookup;

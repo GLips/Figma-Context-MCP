@@ -11,8 +11,9 @@
  * Like scene-read.ts, it never touches the `figma` global; its document lookups arrive as arguments.
  */
 import { simplify, type PlacementContext, type SimplifiedNode } from "@framelink/core";
-import type { NodeSnapshot, SnapshotNodeVariableField, SnapshotTokenRef } from "@framelink/core/snapshot";
+import type { NodeSnapshot, SnapshotNodeVariableField } from "@framelink/core/snapshot";
 import {
+  namedRef,
   sceneOwnPlacement,
   scenePlacement,
   type SceneNodeLike,
@@ -110,12 +111,7 @@ async function slimBindings(
     const id = bound[field]?.id;
     if (!id) continue;
     const variable = await resolveToken("variable", id);
-    const ref: SnapshotTokenRef = { id };
-    if (variable?.name) {
-      ref.name = variable.name;
-      if (variable.nameSuffices) ref.nameSuffices = true;
-    }
-    out[field] = ref;
+    out[field] = variable?.name ? namedRef(id, variable) : { id };
   }
   return Object.keys(out).length ? out : undefined;
 }

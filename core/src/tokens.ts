@@ -8,11 +8,13 @@ import type { SnapshotTokenRef } from "./snapshot.js";
  * whole. Two keys, never one: a variable binds one field, a style binds a whole slot, and Figma
  * binds them through different calls.
  *
- * The identity is the token's NAME — `{ variable: "color/bg" }` — whenever the producer vouches
- * that writing that name back binds this same token. Otherwise it is `{ id, name? }`: an ambiguous
- * or unreachable name, or a producer that can't name it (REST never names variables).
+ * The identity is the token's NAME, portable across files, narrowed only as far as binding needs:
+ *   - `"color/bg"` when the producer vouches that the name alone binds this same token;
+ *   - `{ name, collection }` when the name binds it only within its collection (variables only);
+ *   - `{ name, collection?, id }` when neither picks it out, the id a hint a write tries first;
+ *   - the bare id, when the producer can't name the token at all (REST never names variables).
  */
-export type TokenIdentity = string | { id: string; name?: string };
+export type TokenIdentity = string | { name: string; collection?: string; id?: string };
 
 /**
  * A read carries `value`, the literal the token resolves to in the read's ordinary spelling, since
@@ -48,11 +50,14 @@ function withValue<T extends object, V>(reference: T, value: V | undefined): T &
   return value === undefined ? reference : { ...reference, value };
 }
 
-// Key order is fixed (id, then name) so a reference's wire bytes match whichever producer built it.
-// Hashing sorts keys itself (`stableStringify`); this order is for byte-stable output and goldens.
+// Key order is fixed (name, collection, id) so a reference's wire bytes match whichever producer
+// built it. Hashing sorts keys itself (`stableStringify`); this order is for byte-stable goldens.
 function tokenIdentity(ref: SnapshotTokenRef): TokenIdentity {
-  if (ref.name !== undefined && ref.nameSuffices) return ref.name;
-  return ref.name === undefined ? { id: ref.id } : { id: ref.id, name: ref.name };
+  const { name, collection } = ref;
+  if (name === undefined) return ref.id;
+  if (ref.bindsBy === "name") return name;
+  if (ref.bindsBy === "collection" && collection !== undefined) return { name, collection };
+  return collection === undefined ? { name, id: ref.id } : { name, collection, id: ref.id };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

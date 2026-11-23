@@ -164,8 +164,8 @@ function sameKeys(keys: string[], modes: string[]): boolean {
   return keys.length === modes.length && keys.every((key, i) => key === modes[i]);
 }
 
-// `{ variable: "color/bg" }` reads `"color/bg"`; an `{ id, name }` target reads like a node line,
-// `"name" #id`. Anything else in the reference trails as key=value; an unexpected shape stays JSON.
+// `{ variable: "color/bg" }` reads `"color/bg"`; a `{ name, collection, id }` target reads like a node
+// line, `"name" collection=Theme #id`. Anything else trails as key=value; an unexpected shape stays JSON.
 function renderReference(reference: unknown): string {
   if (!reference || typeof reference !== "object" || Array.isArray(reference)) {
     return `reference=${JSON.stringify(reference)}`;
@@ -181,10 +181,10 @@ function renderReference(reference: unknown): string {
     const { id, name, ...more } = target as Record<string, unknown>;
     if (name !== undefined)
       parts.push(typeof name === "string" ? quote(name) : `name=${JSON.stringify(name)}`);
-    if (id !== undefined)
-      parts.push(typeof id === "string" ? `#${id}` : `id=${JSON.stringify(id)}`);
     for (const [key, value] of Object.entries(more))
       parts.push(`${renderKey(key)}=${renderInline(value)}`);
+    if (id !== undefined)
+      parts.push(typeof id === "string" ? `#${id}` : `id=${JSON.stringify(id)}`);
   } else return `reference=${JSON.stringify(reference)}`;
   for (const [key, value] of Object.entries(rest))
     parts.push(`${renderKey(key)}=${renderInline(value)}`);

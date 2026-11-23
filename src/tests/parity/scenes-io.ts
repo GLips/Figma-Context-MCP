@@ -103,7 +103,9 @@ export function loadScene(name: string): LoadedScene {
     roots: fixture.nodes.map((raw) => reviveNode(raw, byId, page)),
     resolveToken: async (kind, id) => {
       const token = tables[kind][id];
-      return token ? { ...token, nameSuffices: !sharedNames[kind].has(token.name) } : null;
+      return token
+        ? { ...token, bindsBy: sharedNames[kind].has(token.name) ? undefined : ("name" as const) }
+        : null;
     },
   };
 }

@@ -51,7 +51,7 @@ import { CSS_FONT_WEIGHT_NAMES } from "@framelink/core";
 // on purpose, or reference the typed currency). `z.custom<T>()` infers exactly T with no runtime check —
 // perfect here, since these are never validated by zod, only inferred and documented. ----
 type LengthInput = number | string; // a number or "Npx"
-// A length a variable may stand in for: the read emits `{ variable: "name" }` (or `{ variable: { id, name? } }`) in a bound word's place.
+// A length a variable may stand in for: the read emits `{ variable: "name" }` (or `{ variable: { name, collection?, id? } }`) in a bound word's place.
 type BindableLength = LengthInput | VariableInput;
 export type PadInput =
   | number

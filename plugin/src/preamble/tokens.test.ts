@@ -28,7 +28,7 @@ test("fill and padding bind by name and by id", async () => {
   const handle = await flcm.render({
     type: "FRAME",
     fill: { variable: "color/primary" },
-    layout: { mode: "row", padding: { top: { variable: { id: md.id } }, right: 4, bottom: 4, left: { variable: "space/md" } } },
+    layout: { mode: "row", padding: { top: { variable: md.id }, right: 4, bottom: 4, left: { variable: "space/md" } } },
   });
   const node = await figma.getNodeByIdAsync(handle.id);
   assert.equal(node.fills[0].boundVariables.color.id, primary.id);
@@ -123,7 +123,7 @@ test("a read written back unchanged keeps its bindings", async () => {
       { name: "space/md", type: "FLOAT", values: { Default: 12 } },
     ],
   });
-  // A second color/primary makes that name ambiguous, so the read has to keep the bound one's id.
+  // A second color/primary makes that name ambiguous, so the read narrows the bound one by its collection.
   seedVariables({ collection: "Alt", variables: [{ name: "color/primary", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } }] });
   const brand = seedStyle({ type: "PAINT", name: "Brand/Primary", paints: [{ type: "SOLID", color: BRAND_RED, opacity: 1 }] });
   const heading = seedStyle({
@@ -140,10 +140,10 @@ test("a read written back unchanged keeps its bindings", async () => {
     ],
   });
   const { node } = await flcm.get(parent);
-  // A token is named alone when its name binds it, else by id too; every reference carries its
-  // literal, which the write ignores.
+  // A token is named alone when its name binds it, else with its collection; every reference carries
+  // its literal, which the write ignores.
   const [chipRead, swatchRead, titleRead] = (node as any).children;
-  assert.deepEqual(chipRead.fill, { variable: { id: primary.id, name: "color/primary" }, value: "#FF0000" });
+  assert.deepEqual(chipRead.fill, { variable: { name: "color/primary", collection: "Tokens" }, value: "#FF0000" });
   assert.deepEqual(chipRead.layout.padding, { variable: "space/md", value: 12 });
   assert.deepEqual(swatchRead.fill, { style: "Brand/Primary", value: "#FF0000" });
   assert.equal(titleRead.textStyle.style, "Heading/L");

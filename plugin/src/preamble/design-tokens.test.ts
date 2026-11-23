@@ -111,9 +111,9 @@ test("library tokens the file uses are counted and load on request; an enabled l
   const used = await flcm.designTokens({ used: true });
   // A name reached only through what a page uses keeps its id: another page could use a different
   // token of that name. ds/accent is in an enabled library, so its name reaches it from any page.
-  assert.deepEqual(used.variables.map((v) => v.reference), [{ variable: "ds/accent" }, { variable: { id: lockedRed.id, name: "locked/red" } }]);
+  assert.deepEqual(used.variables.map((v) => v.reference), [{ variable: "ds/accent" }, { variable: { name: "locked/red", collection: "Locked Colors", id: lockedRed.id } }]);
   assert.deepEqual(used.variables[0], { reference: { variable: "ds/accent" }, collection: "DS Colors", library: "Design System", type: "COLOR", values: { Default: "#FF0000" }, remote: true });
-  assert.deepEqual(used.styles.map((s) => s.reference), [{ style: { id: usedStyle.key, name: "DS/Surface" } }]);
+  assert.deepEqual(used.styles.map((s) => s.reference), [{ style: { name: "DS/Surface", id: usedStyle.key } }]);
   const swatch = await flcm.render({ type: "RECTANGLE", width: 10, height: 10, fill: used.styles[0].reference });
   assert.equal((await figma.getNodeByIdAsync(swatch.id)).fillStyleId, usedStyle.id);
   assert.deepEqual((await flcm.designTokens({ used: true, type: "PAINT" })).variables, []);

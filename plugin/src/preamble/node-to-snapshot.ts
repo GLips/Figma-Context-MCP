@@ -379,14 +379,21 @@ export function sceneOwnPlacement(
  * Resolves a style or variable id to its name (`figma.getStyleByIdAsync` /
  * `figma.variables.getVariableByIdAsync` on the live path; fixture tables in the parity harness).
  * Injected because these are the only lookups that aren't node-local, and this module can't touch
- * the `figma` global. A null resolution keeps the token, id only. A style also answers its `key`.
- * `nameSuffices` says the write side resolves the name alone back to this token, so the read may
- * drop the id.
+ * the `figma` global. A null resolution keeps the token, id only. A style also answers its `key`, a
+ * variable its collection's name. `bindsBy` says what the write side needs to resolve back to this
+ * token (SnapshotTokenRef), so the read may drop the id.
  */
 export type SceneTokenResolver = (
   kind: "style" | "variable",
   id: string,
-) => Promise<{ name: string; key?: string; nameSuffices?: boolean } | null>;
+) => Promise<ResolvedSceneToken | null>;
+
+export interface ResolvedSceneToken {
+  name: string;
+  key?: string;
+  collection?: string;
+  bindsBy?: SnapshotTokenRef["bindsBy"];
+}
 
 /** How far a read goes: the levels of children still to read, and how to count what lies past them. */
 export interface SceneReadLimit {
@@ -1178,8 +1185,11 @@ async function decodeStyleSlots(
   return resolved;
 }
 
-function namedRef(id: string, token: { name: string; nameSuffices?: boolean }): SnapshotTokenRef {
-  return token.nameSuffices ? { id, name: token.name, nameSuffices: true } : { id, name: token.name };
+export function namedRef(id: string, token: ResolvedSceneToken): SnapshotTokenRef {
+  const ref: SnapshotTokenRef = { id, name: token.name };
+  if (token.collection !== undefined) ref.collection = token.collection;
+  if (token.bindsBy !== undefined) ref.bindsBy = token.bindsBy;
+  return ref;
 }
 
 function variableRef(alias: SceneVariableAlias | undefined): SnapshotTokenRef | undefined {

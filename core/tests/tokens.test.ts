@@ -24,7 +24,7 @@ test("a paint style wins over the paint variables under it, valued as its litera
     fills: [solid(1, { colorVariable: brand })],
     styles: { fill: { id: "S:fill", name: "Brand" } },
   });
-  expect(styled.fill).toEqual({ style: { id: "S:fill", name: "Brand" }, value: "#FF0000" });
+  expect(styled.fill).toEqual({ style: { name: "Brand", id: "S:fill" }, value: "#FF0000" });
 
   // Two literal solids would composite to one color; a bound layer keeps the stack apart.
   const stacked = await wireNode({
@@ -35,7 +35,7 @@ test("a paint style wins over the paint variables under it, valued as its litera
   });
   expect(stacked.fill).toEqual([
     // The variable's own color; the paint's opacity rides beside the reference, not inside its value.
-    { type: "SOLID", color: { variable: { id: brand.id }, value: "#FF0000" }, opacity: 0.5 },
+    { type: "SOLID", color: { variable: brand.id, value: "#FF0000" }, opacity: 0.5 },
     "#000000",
   ]);
 });
@@ -72,7 +72,7 @@ test("four-part words collapse to one reference only when every part shares it",
       top: ref,
       right: ref,
       bottom: ref,
-      left: { variable: { id: "VariableID:3:1" }, value: 8 },
+      left: { variable: "VariableID:3:1", value: 8 },
     },
     // A bound gap is emitted even where a literal 0 would be omitted.
     gap: { variable: space, value: 0 },
@@ -108,14 +108,14 @@ test("a text style keeps only the words it can't cover; runs differ from the bas
 
   const styled = await wireNode(text({ text: { id: "S:text", name: "Heading" } }));
   expect(styled.textStyle).toEqual({
-    style: { id: "S:text", name: "Heading" },
+    style: { name: "Heading", id: "S:text" },
     value: { fontFamily: "Inter", fontSize: 16 },
     textAlign: "center",
   });
 
   const bound = await wireNode(text());
   expect(bound.textStyle).toMatchObject({
-    fontSize: { variable: { id: "VariableID:4:0" }, value: 16 },
+    fontSize: { variable: "VariableID:4:0", value: 16 },
   });
   expect(bound.text).toEqual(["Hello ", ["world", { fontSize: { variable: size, value: 20 } }]]);
 });

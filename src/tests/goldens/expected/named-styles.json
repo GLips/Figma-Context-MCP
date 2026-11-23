@@ -10,8 +10,8 @@
       "text": "Alpha",
       "textStyle": {
         "style": {
-          "id": "k1",
-          "name": "Heading / Large"
+          "name": "Heading / Large",
+          "id": "k1"
         },
         "value": {
           "fontFamily": "Inter",
@@ -30,8 +30,8 @@
       "text": "Beta",
       "textStyle": {
         "style": {
-          "id": "k2",
-          "name": "Heading / Large"
+          "name": "Heading / Large",
+          "id": "k2"
         },
         "value": {
           "fontFamily": "Inter",
@@ -49,8 +49,8 @@
       "height": 40,
       "fill": {
         "style": {
-          "id": "k3",
-          "name": "Brand / Orange"
+          "name": "Brand / Orange",
+          "id": "k3"
         },
         "value": "#FF8000"
       }

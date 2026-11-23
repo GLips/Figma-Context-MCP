@@ -27,7 +27,7 @@ import { enabledLibraryListing, scanUsedTokens, TokenLookups } from "./tokens.js
 import { warnings } from "./warnings.js";
 import { mapInBatches } from "./batches.js";
 import { liveFontWords } from "./fonts.js";
-import { decodeSceneEffects, decodeScenePaints, decodeSegmentStyle } from "./node-to-snapshot.js";
+import { decodeSceneEffects, decodeScenePaints, decodeSegmentStyle, namedRef } from "./node-to-snapshot.js";
 import {
   cssColorFromSnapshot, foldPaintStack, pixelRound, printCssColor, UNIT_CSS_BOX, simplifyEffectStack, simplifyLiteralTextStyle,
   styleReference, variableReference,
@@ -258,7 +258,7 @@ class VariableDescriber {
       if (found) this.byId.set(id, variable = found);
     }
     if (!variable) return { id };
-    return (await this.lookups.nameBindsVariable(variable)) ? { id, name: variable.name, nameSuffices: true } : { id, name: variable.name };
+    return namedRef(id, { name: variable.name, collection: await this.lookups.collectionName(variable), bindsBy: await this.lookups.variableBinding(variable) });
   }
 
   private collection(id: string): Promise<VariableCollection | null> {
@@ -297,7 +297,7 @@ class VariableDescriber {
 
 async function describeStyle(style: ListedStyle, variables: VariableDescriber, lookups: TokenLookups): Promise<DesignTokenStyle> {
   // The style's key is its id in every read; see node-to-snapshot's decodeStyleSlots.
-  const ref: SnapshotTokenRef = (await lookups.nameBindsStyle(style)) ? { id: style.key, name: style.name, nameSuffices: true } : { id: style.key, name: style.name };
+  const ref = namedRef(style.key, { name: style.name, bindsBy: (await lookups.nameBindsStyle(style)) ? "name" : undefined });
   const entry: DesignTokenStyle = {
     reference: styleReference(ref),
     type: style.type,

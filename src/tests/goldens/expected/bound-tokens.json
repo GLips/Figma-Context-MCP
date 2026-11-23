@@ -10,37 +10,29 @@
       "layout": {
         "mode": "column",
         "padding": {
-          "variable": {
-            "id": "VariableID:2:1"
-          },
+          "variable": "VariableID:2:1",
           "value": 16
         },
         "gap": {
-          "variable": {
-            "id": "VariableID:2:2"
-          },
+          "variable": "VariableID:2:2",
           "value": 8
         }
       },
       "fill": {
-        "variable": {
-          "id": "VariableID:1:1"
-        },
+        "variable": "VariableID:1:1",
         "value": "#FFFFFF"
       },
       "effects": {
         "style": {
-          "id": "k4",
-          "name": "Elevation / 1"
+          "name": "Elevation / 1",
+          "id": "k4"
         },
         "value": {
           "boxShadow": "0px 2px 4px rgba(0, 0, 0, 0.25)"
         }
       },
       "borderRadius": {
-        "variable": {
-          "id": "VariableID:3:1"
-        },
+        "variable": "VariableID:3:1",
         "value": 12
       },
       "children": [
@@ -49,9 +41,7 @@
           "name": "Chip",
           "type": "FRAME",
           "width": {
-            "variable": {
-              "id": "VariableID:4:1"
-            },
+            "variable": "VariableID:4:1",
             "value": 80
           },
           "height": 24,
@@ -62,9 +52,7 @@
               "right": 12,
               "bottom": 4,
               "left": {
-                "variable": {
-                  "id": "VariableID:2:1"
-                },
+                "variable": "VariableID:2:1",
                 "value": 12
               }
             }
@@ -72,9 +60,7 @@
           "fill": {
             "type": "SOLID",
             "color": {
-              "variable": {
-                "id": "VariableID:1:2"
-              },
+              "variable": "VariableID:1:2",
               "value": "#3366FF"
             },
             "opacity": 0.5
@@ -91,9 +77,7 @@
               "world",
               {
                 "fontSize": {
-                  "variable": {
-                    "id": "VariableID:5:2"
-                  },
+                  "variable": "VariableID:5:2",
                   "value": 24
                 }
               }
@@ -103,9 +87,7 @@
             "fontFamily": "Inter",
             "fontWeight": 600,
             "fontSize": {
-              "variable": {
-                "id": "VariableID:5:1"
-              },
+              "variable": "VariableID:5:1",
               "value": 20
             }
           },
@@ -119,8 +101,8 @@
           "text": "Centered body",
           "textStyle": {
             "style": {
-              "id": "k5",
-              "name": "Body / Regular"
+              "name": "Body / Regular",
+              "id": "k5"
             },
             "value": {
               "fontFamily": "Inter",
@@ -131,8 +113,8 @@
           },
           "fill": {
             "style": {
-              "id": "k6",
-              "name": "Ink"
+              "name": "Ink",
+              "id": "k6"
             },
             "value": "#000000"
           }
@@ -145,24 +127,18 @@
           "height": 32,
           "fill": [
             {
-              "variable": {
-                "id": "VariableID:1:2"
-              },
+              "variable": "VariableID:1:2",
               "value": "#FF0000"
             },
             "#FFFFFF"
           ],
           "stroke": "fill_314185fc",
           "strokeWidth": {
-            "variable": {
-              "id": "VariableID:7:1"
-            },
+            "variable": "VariableID:7:1",
             "value": 1
           },
           "opacity": {
-            "variable": {
-              "id": "VariableID:6:1"
-            },
+            "variable": "VariableID:6:1",
             "value": 0.8
           }
         }

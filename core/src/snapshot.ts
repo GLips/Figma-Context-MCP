@@ -322,8 +322,13 @@ export interface SnapshotText {
 export interface SnapshotTokenRef {
   id: string;
   name?: string;
-  /** The producer checked that writing `name` back binds this token, so the read may drop the id. */
-  nameSuffices?: true;
+  /** A variable's collection, by name, when the producer knows it. */
+  collection?: string;
+  /**
+   * What the producer checked binds this token when written back: its name alone, or its name
+   * within `collection`. The read then drops the id. Absent, the id rides along as a hint.
+   */
+  bindsBy?: "name" | "collection";
 }
 
 /**
