@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { createFigmaMock, seedStyle, seedVariables } from "../../harness/figma-mock.mjs";
 import { stableStringify } from "@framelink/core";
 import * as flcm from "./runtime.js";
-import { installIdleFlcmHost, overTheWire, restatableWords, PAINT_ROUND_TRIP_FIXTURES, EFFECT_ROUND_TRIP_FIXTURES } from "./test-support/paste-back.js";
+import { installIdleFlcmHost, overTheWire, restatableWords, PAINT_ROUND_TRIP_FIXTURES, EFFECT_ROUND_TRIP_FIXTURES, LENGTH_ROUND_TRIP_FIXTURES } from "./test-support/paste-back.js";
 
 async function chipOnHolder() {
   const figma = createFigmaMock();
@@ -258,6 +258,36 @@ for (const fixture of EFFECT_ROUND_TRIP_FIXTURES) {
     const second = await overTheWire(figma, (await flcm.get(pasted)).node);
     assert.deepEqual(second.effects, first.effects);
     assert.deepEqual(await visibleEffects(pasted), await visibleEffects(seeded));
+  });
+}
+
+// A length is read and written by one codec, so a read pasted onto a fresh node prints the same
+// words and lands the same native lengths: a lineHeight multiplier stays a percent of the font
+// size, never px, and px stays px.
+const NATIVE_LENGTHS = [
+  "lineHeight", "letterSpacing", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "itemSpacing", "counterAxisSpacing",
+  "topLeftRadius", "topRightRadius", "bottomRightRadius", "bottomLeftRadius", "strokeTopWeight", "strokeRightWeight", "strokeBottomWeight", "strokeLeftWeight",
+];
+for (const fixture of LENGTH_ROUND_TRIP_FIXTURES) {
+  test(`${fixture.name}: a read pasted back prints and writes the same lengths`, async () => {
+    const figma = createFigmaMock();
+    installIdleFlcmHost();
+    // Lossy by design: the read prints letter spacing in em whatever unit set it (REST carries only
+    // px), so a px spacing pastes back as a percent of the same font size. Compared as px.
+    const natives = async (target: { id?: string }) => {
+      const node = (await figma.getNodeByIdAsync(target.id!)) as any;
+      const spacing = node.letterSpacing && (node.letterSpacing.unit === "PERCENT" ? (node.letterSpacing.value * node.fontSize) / 100 : node.letterSpacing.value);
+      return { ...Object.fromEntries(NATIVE_LENGTHS.map((key) => [key, node[key]])), letterSpacing: spacing && Math.round(spacing * 1e4) / 1e4 };
+    };
+    const seeded = await flcm.render(fixture.spec as never);
+    const first = await overTheWire(figma, (await flcm.get(seeded)).node);
+    if (fixture.expect) assert.partialDeepStrictEqual(first, fixture.expect);
+    // Warnings describe the node read (a text with no font loaded here), not words it restates.
+    const words = (read: Record<string, any>) => { const { warnings: _warnings, ...rest } = restatableWords(read); return rest; };
+    const pasted = await flcm.render({ type: fixture.spec.type, ...words(first) } as never);
+    const second = await overTheWire(figma, (await flcm.get(pasted)).node);
+    assert.deepEqual(words(second), words(first));
+    assert.deepEqual(await natives(pasted), await natives(seeded));
   });
 }
 

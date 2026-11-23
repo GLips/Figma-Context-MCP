@@ -94,3 +94,30 @@ export const EFFECT_ROUND_TRIP_FIXTURES: readonly EffectRoundTripFixture[] = [
     ],
   },
 ];
+
+/**
+ * Length words an agent writes, read and pasted back. `expect` pins part of what the read prints,
+ * so a lineHeight written any way prints its one spelling and a shorthand prints its shortest.
+ */
+export interface LengthRoundTripFixture {
+  name: string;
+  spec: Record<string, unknown>;
+  expect?: Record<string, unknown>;
+}
+
+const text = (textStyle: Record<string, unknown>) => ({ type: "TEXT", text: "Line", width: 200, textStyle: { fontSize: 16, ...textStyle } });
+
+export const LENGTH_ROUND_TRIP_FIXTURES: readonly LengthRoundTripFixture[] = [
+  { name: "a lineHeight multiplier in text", spec: text({ lineHeight: "1.5" }), expect: { textStyle: { lineHeight: "1.5" } } },
+  { name: "a lineHeight in em and percent", spec: text({ lineHeight: "125%", letterSpacing: "5%" }), expect: { textStyle: { lineHeight: "1.25", letterSpacing: "0.05em" } } },
+  { name: "a lineHeight in px, as a number", spec: text({ lineHeight: 24, letterSpacing: -0.32 }), expect: { textStyle: { lineHeight: "24px", letterSpacing: "-0.02em" } } },
+  { name: "a lineHeight in px, as text", spec: text({ lineHeight: "20px" }), expect: { textStyle: { lineHeight: "20px" } } },
+  { name: "a zero lineHeight multiplier", spec: text({ lineHeight: "0" }), expect: { textStyle: { lineHeight: "0" } } },
+  {
+    name: "a frame's shorthands", spec: {
+      type: "FRAME", width: 240, height: 120, borderRadius: "8px 4px", strokeWidth: "0px 0px 1px", stroke: "#CCCCCC",
+      layout: { mode: "row", wrap: true, padding: "8px 16px 4px", gap: "4px 12px" },
+    },
+    expect: { borderRadius: "8px 4px", strokeWidth: "0px 0px 1px", layout: { padding: "8px 16px 4px", gap: "4px 12px" } },
+  },
+];
