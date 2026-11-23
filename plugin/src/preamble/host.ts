@@ -75,6 +75,8 @@ export interface FlcmHost {
   scratchNodeCreated(id: string): void;
   /** The scratch node is removed: none of its events are a Write, whenever Figma delivers them. */
   scratchNodeRemoved(id: string): void;
+  /** Whether Figma is showing this plugin's window or tab: a long read paces itself by it (thread-pacer.ts). */
+  isFigmaShowing(): boolean;
 }
 
 // run-executor.ts passes the host as the PARAMETER of the eval'd async wrapper the preamble runs inside, so

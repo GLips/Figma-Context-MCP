@@ -104,7 +104,8 @@ export const PROTOCOL_VERSION = 28;
  *     FlcmHost.scratchNodeCreated/scratchNodeRemoved name a text's measuring copy, whose events
  *     metering ignores.
  * v28: a long reply hands Figma its thread back as it is built. The preamble's factory exports
- *     projectResultForEgress, an async, pausing projectForEgress for the result channel.
+ *     projectResultForEgress, an async, pausing projectForEgress for the result channel, and
+ *     FlcmHost.isFigmaShowing tells a long read whether Figma is showing, which sets how it paces.
  */
 
 // ---- Transport ----

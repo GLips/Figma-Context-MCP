@@ -120,6 +120,7 @@ const executor = createRunExecutor({
   refusalAtDequeue: gate.refusalAtDequeue,
   sessions,
   activity,
+  isFigmaShowing: () => panelVisible,
 });
 // Random per plugin run, so a watcher's cursor from before a reload is recognised as stale.
 const annotationLog = createAnnotationChangeLog({

@@ -249,7 +249,7 @@ test("the destination is read at the seal: an anchor moved during the image fetc
       right.appendChild(anchor);
       return Object.fromEntries(urls.map((u) => [u, Buffer.from("bytes").toString("base64")]));
     },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
+    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true,
   };
   try {
     await insertAfter("anchor", {
@@ -313,7 +313,7 @@ test("a destination dragged to a page this call never loaded refuses before the 
       figma.createPage().appendChild(anchor); // under dynamic-page that page's child list is unreadable until loaded
       return Object.fromEntries(urls.map((u) => [u, Buffer.from("bytes").toString("base64")]));
     },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
+    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true,
   };
   try {
     await assert.rejects(

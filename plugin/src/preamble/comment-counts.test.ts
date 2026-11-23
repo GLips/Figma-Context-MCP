@@ -29,7 +29,7 @@ test("reads carry counts on the node under each pin, fetched once per run and re
   g.__flcmHost = {
     callStarted: () => 0, callSettled: () => {},
     runCancellation: () => null, onCancelled: () => () => {},
-    isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
+    isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true,
     callServer: async (capability: string, payload: unknown) => {
       calls.push([capability, payload]);
       return {

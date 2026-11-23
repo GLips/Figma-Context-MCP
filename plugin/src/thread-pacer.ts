@@ -4,7 +4,7 @@
  */
 // Long plugin work hands Figma its thread back now and then, so the canvas keeps repainting and
 // taking input while it runs. Only a task boundary does that: awaiting a resolved or native promise
-// is a microtask and keeps the thread. So the work asks `due()` per item, and once WORK_MS has gone
+// is a microtask and keeps the thread. So the work asks `due()` per item, and once its stretch has gone
 // by since the last pause, everything waits on one setTimeout(0).
 //
 // One pause at a time, shared: work that reads siblings concurrently asks from many branches, and a
@@ -12,14 +12,16 @@
 //
 // A leaf both bundles import: the preamble paces reads, the host paces the reply it sends them in.
 
-/** Work this long, then pause. */
-const WORK_MS = 50;
 /**
- * A hidden window can slow chained timers to one tick a second, or a minute (figma-pause.ts). Nobody
- * watches a hidden window repaint, so a pause this late ends pausing for the rest of the work. With
- * no pause, no message reaches the plugin either: a cancel then lands when the work ends.
+ * Work this long between pauses while Figma is showing, whatever the pauses cost: Figma answering
+ * a click or a scroll comes before a read finishing sooner (Graham, fig-197).
  */
-const PAUSE_OVERRUN_MS = 250;
+const SHOWING_WORK_MS = 100;
+/**
+ * Hidden, nobody watches Figma repaint, and its timers slow to a tick a second or more
+ * (figma-pause.ts): work this many times the last pause, so pausing costs a tenth of the work.
+ */
+const HIDDEN_WORK_PER_PAUSE = 10;
 
 export interface ThreadPaceStats {
   pauses: number;
@@ -37,39 +39,53 @@ export interface ThreadPacer {
    * after another, and those behind must wait out the next pause the ones ahead used the time up for.
    */
   readonly due: () => Promise<void> | undefined;
-  /** A pause now, however long the work has run; undefined once pausing has stopped. */
-  pauseNow(): Promise<void> | undefined;
+  /** A pause now, however long the work has run. */
+  pauseNow(): Promise<void>;
   stats(): ThreadPaceStats;
   /** When the latest pause that has ended began; undefined before the first one ends. */
   lastPauseStartedAt(): number | undefined;
 }
 
-/**
- * A pacer for one piece of work. `interrupt` wraps each pause, for work that must stop at a pause
- * (a cancelled run): a rejection rejects every branch waiting on it.
- */
-export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<void>): ThreadPacer {
+export interface ThreadPacerOptions {
+  /** Whether Figma is showing this plugin's window or tab; asked as each stretch ends. */
+  isFigmaShowing: () => boolean;
+  /**
+   * Wraps each pause, for work that must stop at a pause (a cancelled run): a rejection rejects
+   * every branch waiting on it.
+   */
+  interrupt?: (pause: Promise<void>) => Promise<void>;
+}
+
+/** A pacer for one piece of work. */
+export function createThreadPacer({ isFigmaShowing, interrupt }: ThreadPacerOptions): ThreadPacer {
   let resumedAt = Date.now();
   let pending: Promise<void> | undefined;
-  let stopped = false;
   let lastPauseStartedAt: number | undefined;
+  let lastPauseMs = 0;
   const stats: ThreadPaceStats = { pauses: 0, pausedMs: 0, longestStretchMs: 0 };
-  const pause = (): Promise<void> | undefined => {
-    if (pending || stopped) return pending;
+  const pause = (): Promise<void> => {
+    if (pending) return pending;
     const pausedAt = Date.now();
     stats.longestStretchMs = Math.max(stats.longestStretchMs, pausedAt - resumedAt);
     const timer = new Promise<void>((resolve) => setTimeout(resolve, 0));
     pending = (interrupt ? interrupt(timer) : timer).finally(() => {
       resumedAt = Date.now();
       lastPauseStartedAt = pausedAt;
+      lastPauseMs = resumedAt - pausedAt;
       stats.pauses++;
-      stats.pausedMs += resumedAt - pausedAt;
-      if (resumedAt - pausedAt > PAUSE_OVERRUN_MS) stopped = true;
+      stats.pausedMs += lastPauseMs;
       pending = undefined;
     });
     return pending;
   };
-  const due = (): Promise<void> | undefined => (pending || Date.now() - resumedAt >= WORK_MS ? pause() : undefined);
+  const stretchMs = (): number =>
+    isFigmaShowing() ? SHOWING_WORK_MS : Math.max(SHOWING_WORK_MS, HIDDEN_WORK_PER_PAUSE * lastPauseMs);
+  const due = (): Promise<void> | undefined => {
+    if (pending) return pending;
+    const worked = Date.now() - resumedAt;
+    // The cheap test first: `due` is asked per node, and the host is asked only once a stretch could end.
+    return worked >= SHOWING_WORK_MS && worked >= stretchMs() ? pause() : undefined;
+  };
   return {
     due,
     pauseNow: pause,

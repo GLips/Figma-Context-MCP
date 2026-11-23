@@ -21,7 +21,7 @@ import { warnings } from "./warnings.js";
 import { judgeVariantBindingGaps } from "./canvas-conditions.js";
 import { mapInBatches } from "./batches.js";
 import { createThreadPacer, type ThreadPacer } from "../thread-pacer.js";
-import { untilCancelled } from "./host.js";
+import { currentHost, untilCancelled } from "./host.js";
 import { reportReadChanges, watchReadChanges, type ReadChanges } from "./read-changes.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
@@ -133,7 +133,10 @@ interface ReadRun {
 async function runRead<T>(verb: string, read: (run: ReadRun, closeWindow: () => Promise<void>) => Promise<T>): Promise<T> {
   const run: ReadRun = {
     // A read stops at its next pause once its run is cancelled: a pause is when the CANCEL can arrive.
-    pace: createThreadPacer((pause) => untilCancelled(`flcm.${verb}`, pause)),
+    pace: createThreadPacer({
+      isFigmaShowing: () => currentHost()?.isFigmaShowing() ?? true,
+      interrupt: (pause) => untilCancelled(`flcm.${verb}`, pause),
+    }),
     unreadable: new Set(),
     visited: new Set(),
     styles: new Set(),
