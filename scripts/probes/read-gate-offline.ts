@@ -488,6 +488,7 @@ export async function runOfflineReadGate(): Promise<void> {
       diffValues(before, after),
       sectionChildIds,
       rootParentLayout,
+      "offline",
     );
     if (process.env.READ_GATE_DUMP === gateCase.name) console.log(JSON.stringify(after, null, 1));
     if (unexpected.length) {

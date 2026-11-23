@@ -232,6 +232,7 @@ async function runGate(
         new Set(after.sectionChildIds),
         // The egress copy carries no snapshot, and the raw one is a hash: no root layout is asked.
         () => undefined,
+        "live",
       );
       if (unexpected.length) failed++;
       else if (expected.length) expectedCount++;

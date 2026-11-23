@@ -152,11 +152,15 @@ const snapshotGateReason = new Function(`return ${SNAPSHOT_GATE_RULE_JS}`)() as 
  */
 export type RootParentLayout = (nodeId: string) => string | undefined;
 
+/** Which gate run is comparing: the figma mock's reads, or the live file's. */
+export type ReadGateMode = "offline" | "live";
+
 /** A listed difference's label, or null when the difference fails the gate. */
 export function expectedDifferenceReason(
   difference: ValueDifference,
   sectionChildIds: ReadonlySet<string>,
   rootParentLayout: RootParentLayout,
+  mode: ReadGateMode,
 ): string | null {
   if (isExpectedSectionChildPlacement(difference, sectionChildIds))
     return "section child placement";
@@ -171,7 +175,10 @@ export function expectedDifferenceReason(
     current < reference
   )
     return "smaller cut size";
-  const derived = derivedFromGatedField(difference);
+  // The mock answers every property on every node, so the reference read finds a value Figma never
+  // declares on that type. Live, Figma answers only what the type declares, so a derived field that
+  // goes missing there is a real loss.
+  const derived = mode === "offline" ? derivedFromGatedField(difference) : null;
   if (derived) return derived;
   // Only `<node>.readOnlySource.<field>`, present before and absent now.
   if (reference === MISSING || current !== MISSING || key === undefined) return null;
@@ -219,11 +226,12 @@ export function partitionDifferences(
   differences: ValueDifference[],
   sectionChildIds: ReadonlySet<string>,
   rootParentLayout: RootParentLayout,
+  mode: ReadGateMode,
 ): { expected: (ValueDifference & { reason: string })[]; unexpected: ValueDifference[] } {
   const expected: (ValueDifference & { reason: string })[] = [];
   const unexpected: ValueDifference[] = [];
   for (const difference of differences) {
-    const reason = expectedDifferenceReason(difference, sectionChildIds, rootParentLayout);
+    const reason = expectedDifferenceReason(difference, sectionChildIds, rootParentLayout, mode);
     if (reason) expected.push({ ...difference, reason });
     else unexpected.push(difference);
   }
