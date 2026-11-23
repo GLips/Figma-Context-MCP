@@ -479,7 +479,7 @@ const INSTANCE_FIELDS = fieldsFor(WORD_GROUPS.instance)({
   ),
   overrides: prop(
     z.custom<Record<string, OverrideDeltaInput>>(),
-    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a nested instance's SLOT path the delta also takes `children`.",
+    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary. At a nested INSTANCE's path the delta also takes that instance's own `componentId`, `componentProperties`, `overrides` and `slots`, and the paths inside it address the component it shows once they land: `\"11:9;11:14\"` and `overrides[\"11:9\"].overrides[\"11:14\"]` name the same layer. At a nested instance's SLOT path the delta also takes `children`.",
     "{ [path]: delta }",
   ),
   slots: prop(
