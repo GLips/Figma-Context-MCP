@@ -17,6 +17,7 @@ import { unrotatedCornerOf } from "./pivot.js";
 import { normalizePathData } from "./path.js";
 import { AXES, layoutModeOf, type Axis } from "./layout-mode.js";
 import { readKey } from "./identity.js";
+import { describeExportSettings } from "./export-settings.js";
 import { fontHonoursWords } from "./fonts.js";
 import { toFigmaPaint, boundSolidPlaceholder, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import type { ApplySpan, StyleSlot } from "./apply-span.js";
@@ -399,6 +400,7 @@ interface ObligationReadings {
   blendMode: string | undefined;
   visible: boolean;
   locked: boolean;
+  exportSettings: string;
   pluginKey: string;
   opacity: BindableReading;
   paintStack: { holds: boolean; ended: string };
@@ -490,6 +492,12 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
   blendMode: equalityObserver((node) => node.blendMode, (held, asked) => held === asked || (asked === "NORMAL" && held === "PASS_THROUGH")),
   visible: equalityObserver((node) => node.visible),
   locked: equalityObserver((node) => node.locked),
+  exportSettings: {
+    read: (node: any) => describeExportSettings(node.exportSettings ?? []),
+    realizes: (held, asked) => held === describeExportSettings(asked),
+    describeRequest: (request) => describeExportSettings(request),
+    describeReading: (reading) => reading,
+  },
   pluginKey: equalityObserver((node) => readKey(node)),
   opacity: bindableObserver("opacity", 1),
   paintStack: {

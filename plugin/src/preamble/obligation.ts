@@ -10,7 +10,7 @@
 
 import { liveSublayerId } from "@framelink/core";
 import { describeNodeIdentity } from "./flcm-error.js";
-import type { Align, CornerRadii, Edges, Justify, WriteLayout, WritePaint, WriteProps, WriteBoundSolid } from "./ir.js";
+import type { Align, CornerRadii, Edges, Justify, WriteLayout, WritePaint, WriteProps, WriteBoundSolid, WriteExportSetting } from "./ir.js";
 import type { GridTrack } from "./grid-tracks.js";
 import type { Axis } from "./layout-mode.js";
 import type { ScenePaint } from "./node-to-snapshot.js";
@@ -69,6 +69,7 @@ export interface ObligationRequests {
   blendMode: string;
   visible: boolean;
   locked: boolean;
+  exportSettings: readonly WriteExportSetting[];
   pluginKey: string;
   opacity: BindableObligationRequest;
   paintStack: PaintStackRequest & { slot: "fills" | "strokes"; except: readonly TextRange[] };

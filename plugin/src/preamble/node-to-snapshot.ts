@@ -29,7 +29,7 @@ import {
   type SceneFields,
 } from "./scene-fields.js";
 import { isReadableSceneNode, readableChildren, readableName } from "./scene-readability.js";
-import { isCoordinateTransparentType, rotateIntoParentFrame, type PlacementContext } from "@framelink/core";
+import { isCoordinateTransparentType, rotateIntoParentFrame, snapshotExportSettings, type PlacementContext } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
 import { handlesFromTransform } from "./gradient-transform.js";
 import type {
@@ -39,6 +39,7 @@ import type {
   SnapshotBackgroundBlurEffect,
   SnapshotBlurShape,
   SnapshotEffect,
+  SnapshotExportSetting,
   SnapshotImageFilters,
   SnapshotLayerBlurEffect,
   SnapshotPaint,
@@ -193,6 +194,7 @@ export interface SceneNodeLike {
   readonly annotations?: readonly SceneAnnotation[];
   /** Collection id → mode id, for the collections this node sets itself. */
   readonly explicitVariableModes?: { readonly [collectionId: string]: string };
+  readonly exportSettings?: readonly SnapshotExportSetting[];
   readonly id: string;
   readonly name: string;
   readonly type: string;
@@ -559,6 +561,8 @@ async function sceneSubtreeToSnapshot(
   const snapshot: NodeSnapshot = {
     annotations: decodeAnnotations(fields.annotations, annotationCategories),
     variableModes: modes,
+    // A page's presets are left out with its modes: a page is never a write's node.
+    exportSettings: type === "PAGE" ? undefined : snapshotExportSettings(fields.exportSettings),
     id: node.id,
     name,
     type: type === "POLYGON" ? "REGULAR_POLYGON" : type,

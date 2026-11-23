@@ -74,6 +74,22 @@
         "spread": 0
       }
     ],
+    "exportSettings": [
+      {
+        "format": "PNG"
+      },
+      {
+        "format": "PNG",
+        "constraint": {
+          "type": "SCALE",
+          "value": 2
+        },
+        "suffix": "@2x"
+      },
+      {
+        "format": "SVG"
+      }
+    ],
     "children": [
       {
         "id": "1:2",

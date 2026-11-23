@@ -22,6 +22,40 @@
       "strokeAlign": "OUTSIDE",
       "opacity": 0.9,
       "cornerRadius": 8,
+      "exportSettings": [
+        {
+          "format": "PNG",
+          "suffix": "",
+          "constraint": {
+            "type": "SCALE",
+            "value": 1
+          },
+          "contentsOnly": true,
+          "useAbsoluteBounds": false,
+          "colorProfile": "DOCUMENT"
+        },
+        {
+          "format": "PNG",
+          "suffix": "@2x",
+          "constraint": {
+            "type": "SCALE",
+            "value": 2
+          },
+          "contentsOnly": true,
+          "useAbsoluteBounds": false,
+          "colorProfile": "DOCUMENT"
+        },
+        {
+          "format": "SVG",
+          "suffix": "",
+          "contentsOnly": true,
+          "useAbsoluteBounds": false,
+          "svgOutlineText": true,
+          "svgIdAttribute": false,
+          "svgSimplifyStroke": true,
+          "colorProfile": "DOCUMENT"
+        }
+      ],
       "fills": [
         {
           "type": "SOLID",

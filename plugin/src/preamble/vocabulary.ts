@@ -34,7 +34,7 @@ const CONTAINER_LAYOUT = [...CONTAINER_ALIASES, "mode", "gridTemplateColumns", "
 // takes beside a node (flcm.image opts, flcm.component options, …) are groups of their own.
 export const WORD_GROUPS = {
   annotation: ["annotations"],
-  shared: ["name", "key", "opacity", "mixBlendMode", "visible", "locked"],
+  shared: ["name", "key", "opacity", "mixBlendMode", "visible", "locked", "exportSettings"],
   size: [...PLACEMENT, ...BOUND_WORDS, "width", "height", "aspectRatio"],
   placement: PLACEMENT,
   appearance: ["fill", "stroke", "strokeWidth", "strokeAlign", "borderRadius", "effects", "rotation"],
@@ -82,6 +82,7 @@ export const NESTED_WORDS = {
   corners: ["topLeft", "topRight", "bottomRight", "bottomLeft"],
   constraints: ["x", "y"],
   vectorPath: ["data", "windingRule"],
+  exportSetting: ["format", "scale", "width", "height", "suffix"],
 } as const;
 export type NestedWord<K extends keyof typeof NESTED_WORDS> = (typeof NESTED_WORDS)[K][number];
 
@@ -106,6 +107,7 @@ export const WORD_VALUES = {
   scaleMode: ["FILL", "FIT", "CROP", "TILE"],
   propertyType: ["boolean", "text", "instance_swap", "slot"],
   windingRule: ["NONZERO", "EVENODD", "NONE"],
+  exportFormat: ["jpg", "png", "svg", "pdf"],
 } as const;
 export type WordValue<K extends keyof typeof WORD_VALUES> = (typeof WORD_VALUES)[K][number];
 
@@ -349,7 +351,7 @@ export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   comments: "record",
   template: { refuse: "this is a compressed template reference; read the expanded node with flcm.get" },
   strokeDashes: { refuse: "flcm strokes are solid and have no dash pattern" },
-  name: "author", locked: "author", visible: "author", opacity: "author", mixBlendMode: "author",
+  name: "author", locked: "author", visible: "author", opacity: "author", mixBlendMode: "author", exportSettings: "author",
   annotations: "author", variableModes: "author", clip: "author", constraints: "author", layout: "author",
   minWidth: "author", maxWidth: "author", minHeight: "author", maxHeight: "author",
   width: "author", height: "author", aspectRatio: "author", position: "author", left: "author", top: "author", rotation: "author",

@@ -338,6 +338,10 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   },
   visible: { authoredBy: ["visible"], derive: (visible, ctx) => [draft("visible", visible, pathOf(ctx, ["visible"]), "appearance", appearance("visible"))] },
   locked: { authoredBy: ["locked"], derive: (locked, ctx) => [draft("locked", locked, pathOf(ctx, ["locked"]), "appearance", appearance("locked"))] },
+  exportSettings: {
+    authoredBy: ["exportSettings"],
+    derive: (settings, ctx) => [draft("exportSettings", settings, pathOf(ctx, ["exportSettings"]), "appearance", appearance("exportSettings"))],
+  },
   layout: { delegatedTo: "LAYOUT_OBLIGATION_DERIVATIONS" },
   children: { delegatedTo: "deriveParentageObligations" },
   exposed: { delegatedTo: "deriveInstanceEditObligations" },

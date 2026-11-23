@@ -117,6 +117,17 @@ const SHARED_FIELDS = fieldsFor(WORD_GROUPS.shared)({
   ),
   visible: prop(z.boolean(), "get and find still return hidden nodes, with their annotations."),
   locked: prop(z.boolean(), "Locks against pointer edits in Figma's UI; flcm.edit still writes to it."),
+  exportSettings: prop(
+    z.array(z.object(fieldsFor(NESTED_WORDS.exportSetting)({
+      format: z.enum(WORD_VALUES.exportFormat),
+      scale: z.number().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+      suffix: z.string().optional(),
+    }))),
+    "The export presets in Figma's Export panel, in its order. A jpg or png takes at most one size: `scale` (default 1), or a `width` or `height` in px; an svg or pdf takes none. `suffix` is added to the file name. A supplied array replaces every preset, and [] clears them; Figma's other export options keep their defaults. A read prints them the same way, leaving out 1× and an empty suffix.",
+    '{ format: "jpg" | "png" | "svg" | "pdf"; scale?: number; width?: number; height?: number; suffix?: string }[]',
+  ),
 });
 
 // Native aliases describe the same authored values; normalization removes them before compilation.
@@ -562,6 +573,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   mixBlendMode: SHARED_FIELDS.mixBlendMode,
   visible: SHARED_FIELDS.visible,
   locked: SHARED_FIELDS.locked,
+  exportSettings: SHARED_FIELDS.exportSettings,
   fill: APPEARANCE_FIELDS.fill,
   stroke: APPEARANCE_FIELDS.stroke,
   strokeWidth: APPEARANCE_FIELDS.strokeWidth,

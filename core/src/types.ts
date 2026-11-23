@@ -174,6 +174,18 @@ export type WarningRecord = { id: string | null; message: string } & (
   | { prop?: never; authored?: never; realized?: never }
 );
 
+/**
+ * One export preset, in the shape a write takes back: a raster's size is at most one of `scale`
+ * (absent at 1×), `width` or `height` in px; `suffix` is absent when empty.
+ */
+export interface SimplifiedExportSetting {
+  format: "jpg" | "png" | "svg" | "pdf";
+  scale?: number;
+  width?: number;
+  height?: number;
+  suffix?: string;
+}
+
 // Per-node geometry (width/height/position/rotation/…) sits at the node top
 // level per the canonical vocabulary's hybrid structure — inherited from
 // NodeGeometry so the extractor and the type can't drift.
@@ -198,6 +210,7 @@ export interface SimplifiedNode extends NodeGeometry {
    * the producer couldn't name it so a write finds it again.
    */
   variableModes?: Record<string, string>;
+  exportSettings?: SimplifiedExportSetting[];
   comments?: number;
   id: string;
   // Always populated during simplification, but the serialization pass drops it

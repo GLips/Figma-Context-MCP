@@ -23,6 +23,7 @@ import {
 } from "./transformers/component.js";
 import { rememberRead, type ReadContext } from "./read-context.js";
 import { depthCutCounts } from "./depth-cut.js";
+import { simplifyExportSettings } from "./export-settings.js";
 import {
   createComponentNotes,
   componentCatalog,
@@ -260,6 +261,8 @@ async function extractNode(
   result.readOnlySource = readOnlySource;
   if (node.visible === false) result.visible = false;
   if (node.locked) result.locked = true;
+  if (node.exportSettings?.length)
+    result.exportSettings = simplifyExportSettings(node.exportSettings);
   if (isFrameFamily(node) && node.clipsContent !== undefined) result.clip = node.clipsContent;
   const mixBlendMode = cssBlendModeFromFigma(node.blendMode);
   if (mixBlendMode) result.mixBlendMode = mixBlendMode;

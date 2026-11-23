@@ -124,7 +124,7 @@ const SHARED_DELTA_KEYS: ReadonlySet<string> = new Set(WORD_GROUPS.shared.filter
 // A SLICE is the one SceneNode with no MinimalBlendMixin — opacity/mixBlendMode don't exist on it,
 // so accepting them would commit an undo step that changed nothing (the silent no-op the surface
 // rejects everywhere else). The appliers' `in node` guards are belt for the same fact.
-const SLICE_DELTA_KEYS: ReadonlySet<string> = new Set(["name", "visible", "locked"]);
+const SLICE_DELTA_KEYS: ReadonlySet<string> = new Set(["name", "visible", "locked", "exportSettings"]);
 
 // Stage 1 — the document-blind gate (validate.ts owns it: an instance's `overrides` entries are
 // deltas judged by the same rule at construction), bound to the edit vocabulary.
@@ -555,7 +555,7 @@ function pivots(plan: AuthorizedEditPlan): boolean {
 // node as it stands (mintAuthorizedWriteSubset) before the applier sees them. ----
 
 const APPEARANCE_PROPS: readonly (keyof WriteProps)[] = [
-  "annotations", "variableModes", "name", "visible", "locked", "blendMode", "opacity", "fills", "strokes", "strokeWeight", "strokeAlign",
+  "annotations", "variableModes", "name", "visible", "locked", "exportSettings", "blendMode", "opacity", "fills", "strokes", "strokeWeight", "strokeAlign",
   "borderRadius", "effects", "styles", "clip", "rotation",
 ];
 // A run-styled text's base paint is part of the text write: runs land over it, never under.

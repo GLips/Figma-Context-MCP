@@ -16,6 +16,19 @@
       },
       "opacity": 0.9,
       "borderRadius": "8px",
+      "exportSettings": [
+        {
+          "format": "png"
+        },
+        {
+          "format": "png",
+          "scale": 2,
+          "suffix": "@2x"
+        },
+        {
+          "format": "svg"
+        }
+      ],
       "children": [
         {
           "id": "1:3",
