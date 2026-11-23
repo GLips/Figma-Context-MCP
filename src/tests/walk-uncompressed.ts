@@ -20,8 +20,9 @@ export async function walkUncompressed(
 ) {
   const full = await simplify(
     nodes.map((node) => restNodeToSnapshot(node, options.extraStyles, options.tables)),
+    { maxDepth: options.traversal?.maxDepth },
   );
-  const result = project(full, options.traversal);
+  const result = project(full);
   const surfaces = [
     result.nodes,
     ...Object.values(result.components).flatMap((entry) =>

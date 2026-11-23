@@ -16,6 +16,7 @@ import {
   simplifyPropertyReferences,
 } from "./transformers/component.js";
 import { rememberRead, type ReadContext } from "./read-context.js";
+import { depthCutCounts } from "./depth-cut.js";
 import {
   createComponentNotes,
   componentCatalog,
@@ -40,6 +41,12 @@ export interface SimplifyOptions {
   componentDefinitions?: NodeSnapshot[];
   /** Each targeted root's placement, keyed by the root's id; a root without one reads with no parent. */
   placements?: ReadonlyMap<string, PlacementContext>;
+  /**
+   * Levels of children kept below each root (and below each definition's own root). A node at the
+   * limit is still simplified from its full snapshot, so its own words can depend on its children,
+   * but emits none: it carries `elided.depth` instead, so the tree an agent holds is the cut tree.
+   */
+  maxDepth?: number;
 }
 
 /**
@@ -125,6 +132,8 @@ interface SimplifyContext {
   canvasLevelParent?: boolean;
   /** `parent`'s grid facts, computed once for all its children rather than per child. */
   parentGrid?: GridFacts;
+  /** This node's distance from its read root, for `SimplifyOptions.maxDepth`. */
+  depth: number;
   read: ReadContext;
   /**
    * Per-call mutable counter shared with the caller. Lives on the context so
@@ -150,7 +159,7 @@ function yieldIfDue(
   return scheduler && counter.count % YIELD_INTERVAL === 0 ? scheduler() : undefined;
 }
 
-/** Preserve every node and its sibling order; projection owns traversal cuts. */
+/** Preserve every node and its sibling order; only a depth limit cuts here, projection owns the rest. */
 async function walkNodes(
   nodes: NodeSnapshot[],
   options: SimplifyOptions,
@@ -160,6 +169,7 @@ async function walkNodes(
 ): Promise<SimplifiedNode[]> {
   const context: SimplifyContext = {
     components: notes,
+    depth: 0,
     read,
     nodeCounter: options.nodeCounter ?? { count: 0 },
   };
@@ -257,12 +267,19 @@ async function extractNode(
       result.d = node.vectorPaths[0].data;
     else result.vectorPaths = node.vectorPaths;
   }
-  if (node.children) {
+  const atDepthLimit = options.maxDepth !== undefined && context.depth >= options.maxDepth;
+  // Where the producer stopped short of the limit, its missing list is a cut all the same.
+  if (atDepthLimit || (options.maxDepth !== undefined && !node.children)) {
+    const counts = depthCutCounts(node);
+    if (counts) result.elided = { depth: counts };
+  }
+  if (node.children && !atDepthLimit) {
     const childContext = {
       ...context,
       parent: node,
       parentGrid: gridFacts(node),
       canvasLevelParent: CANVAS_LEVEL_PARENT_TYPES.has(node.type),
+      depth: context.depth + 1,
     };
     result.children = [];
     for (const child of node.children)

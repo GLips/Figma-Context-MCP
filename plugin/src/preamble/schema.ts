@@ -826,7 +826,7 @@ export interface Flcm {
   measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; lines?: number; oneLineWidth?: number; warnings?: WarningRecord[] }>;
   replace(target: Target, replacement: NodeSpec): Promise<AuthoredTree>;
   // Complete runtime tree, including hidden and inherited children, plus component definitions. With
-  // `depth`, only that many levels of children; each node cut there counts what lies under it.
+  // `depth`, only that many levels of children; each node cut there carries `elided.depth`, counting what lies under it.
   get(target: Target, options?: GetOptions): Promise<GetResult>;
   // Locate: every node matching the query, as slim handles (identity + a cheap layout world-model). May be
   // empty; AND-combines the query keys (default scope: current page). The query is a FILTER, not an

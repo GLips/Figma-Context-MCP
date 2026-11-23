@@ -289,6 +289,15 @@ function clone(node: SimplifiedNode): SimplifiedNode {
 }
 
 /**
+ * The one rule for a node with no child list that no walk emptied: the read never went below it (a
+ * component with no children, or a depth limit). Nothing under it is a difference, and an absent
+ * list diffed as empty would read as every child hidden by hand.
+ */
+function readStoppedAbove(node: SimplifiedNode, emptied: ReadonlySet<string>): boolean {
+  return !node.children && !emptied.has(node.id);
+}
+
+/**
  * Reduce one node in place, depth-first: an INSTANCE loses its children to an `overrides` diff
  * against its component's published children; everything else just recurses.
  */
@@ -301,9 +310,7 @@ function reduceNode(
     for (const child of node.children) reduceNode(child, resolveChildren, emptied);
   }
   if (node.type !== "INSTANCE" || !node.componentId) return node;
-  // No children AND the walk didn't empty it: either the component has none, or the depth limit
-  // stopped short of them. Neither is a difference, so there is nothing to diff.
-  if (!node.children && !emptied.has(node.id)) return node;
+  if (readStoppedAbove(node, emptied)) return node;
 
   const reference = resolveChildren(node.componentId);
   if (!reference) return node;
@@ -467,8 +474,11 @@ function diffNode(
     // A nested instance read with its children (the plugin read) states its differences through
     // them, which the walk below descends into; its own `overrides`/`slots` summarize the same
     // thing against ITS component, so comparing them would report the component's content as a
-    // difference of this instance, in words an override path can't carry.
-    if ((key === "overrides" || key === "slots") && actual.children) continue;
+    // difference of this instance, in words an override path can't carry. One a depth limit cut
+    // says nothing about them, nor about whether its content would collapse to an SVG.
+    if ((key === "overrides" || key === "slots") && (actual.children || actual.elided?.depth))
+      continue;
+    if (key === "type" && actual.elided?.depth) continue;
     if (overrideIdentity(before) !== overrideIdentity(after)) delta[key] = after;
   }
 
@@ -513,8 +523,7 @@ export function describeInstanceChanges(
   for (const node of nodes) {
     if (node.children) describeInstanceChanges(node.children, components);
     const entry = node.componentId ? components[node.componentId] : undefined;
-    // No child list: the producer stopped above this instance's children (a depth limit), so
-    // there is nothing to diff, and an empty list would read as every child hidden by hand.
+    // `readStoppedAbove`, with nothing emptied yet: the walk only empties containers at projection.
     if (node.type !== "INSTANCE" || !entry?.children || !node.children) continue;
     const overrides = diffChildren(
       entry.children,

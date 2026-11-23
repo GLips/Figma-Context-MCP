@@ -39,8 +39,8 @@ export interface ParityProducer {
 }
 
 /** The wire form both producers egress: compressed projection of a full simplify result. */
-function compressed(full: SimplifyResult, maxDepth?: number): SimplifiedDesign {
-  const { nodes, styles, templates, components } = compressDesign(project(full, { maxDepth }));
+function compressed(full: SimplifyResult): SimplifiedDesign {
+  const { nodes, styles, templates, components } = compressDesign(project(full));
   // `name` is scoped out of the parity view — no source name in a snapshot.
   return { name: "", nodes, components, styles, templates };
 }
@@ -82,7 +82,7 @@ const sceneProducer: ParityProducer = {
       annotationCategories: new Map(),
       depth: parityCase.depth,
     });
-    return compressed(full, parityCase.depth);
+    return compressed(full);
   },
 };
 

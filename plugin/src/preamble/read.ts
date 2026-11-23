@@ -141,7 +141,7 @@ export async function get(target: Target, options?: GetOptions): Promise<GetResu
   if (Object.keys(components).length > 0) result.components = components;
   if (note) result.note = note;
   registerRead(result, () => {
-    const projected = project(full, { maxDepth: depth });
+    const projected = project(full);
     const output: GetResult = { node: asReadNode(projectNames(projected.nodes[0] ?? projectReadNode(nodes[0], full))) };
     if (Object.keys(projected.components).length) output.components = projected.components;
     if (note) output.note = note;

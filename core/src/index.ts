@@ -90,7 +90,6 @@ export {
 // (`@framelink/core/compress`) the plugin preamble never imports — see compress.ts.
 
 export { project, projectReadNode, isElision } from "./project.js";
-export type { ProjectOptions } from "./project.js";
 export type { Elision } from "./types.js";
 export type { DepthCutCounts } from "./snapshot.js";
 

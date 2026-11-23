@@ -287,10 +287,13 @@ test("get with a depth returns that many levels, each cut node counting what lie
   assert.equal(card.children, undefined);
   assert.deepEqual(card.elided, { depth: { children: 2, descendants: 4 } });
   assert.equal(leaf.elided, undefined);
-  // Nothing below the level past the cut was read.
-  const inner = read.node.children![0].children![1];
-  assert.equal(inner.children, undefined);
-  assert.equal(inner.readOnlySource?.depthCutCounts?.descendants, 2);
+  // The agent holds the cut tree itself, counts included, so ranking branches needs no return.
+  const held = read.node.children![0];
+  assert.equal(held.children, undefined);
+  assert.deepEqual(held.elided, card.elided);
+  // The narrative's ranking expression, run where the agent runs it.
+  const layers = read.node.children!.map((n) => n.elided?.depth?.descendants);
+  assert.deepEqual(layers, [4, undefined]);
 });
 
 test("get refuses a depth that isn't a positive whole number, and options it doesn't know", async () => {

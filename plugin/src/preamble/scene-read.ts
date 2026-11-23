@@ -38,9 +38,9 @@ export interface SceneReadOptions {
   unreadable?: UnreadableSink;
   comments?: CommentCounts;
   /**
-   * The projection depth the caller will cut at (`ProjectOptions.maxDepth`). The walk reads one
-   * level past it, because a cut node's own words depend on its children (whether all of them
-   * stretch, a set's variants), and counts what lies below that. Unset, it reads everything.
+   * Levels of children to keep (`SimplifyOptions.maxDepth`). The walk reads one level past it,
+   * because a cut node's own words depend on its children (whether all of them stretch, a set's
+   * variants), and counts what lies below that; simplify then cuts. Unset, it reads everything.
    */
   depth?: number;
   /** Where each phase's time is added, for a caller that reports it (read-phases.ts). */
@@ -76,6 +76,7 @@ export async function readSceneDesign(
     simplify(snapshots, {
       componentDefinitions,
       placements,
+      maxDepth: depth,
     }),
   );
 }

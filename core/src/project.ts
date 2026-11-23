@@ -6,20 +6,19 @@ import { paintSlot } from "./transformers/style.js";
 import { hasAutoLayout } from "./utils.js";
 import { componentPath, liveSublayerId } from "./instance-path.js";
 import type { SimplifyResult } from "./simplify.js";
-import type { DepthCutCounts, NodeSnapshot } from "./snapshot.js";
+import type { NodeSnapshot } from "./snapshot.js";
 import type { SimplifiedNode, Elision } from "./types.js";
 
-export interface ProjectOptions {
-  maxDepth?: number;
-}
-
-/** Project copies the runtime tree; cuts never mutate data an agent is still using. */
-export function project(full: SimplifyResult, options: ProjectOptions = {}): SimplifyResult {
-  return projectTrees(full.nodes, readContext(full), options);
+/**
+ * Project copies the runtime tree; cuts never mutate data an agent is still using. A depth limit is
+ * not a projection cut: `simplify` already stopped there, so the tree it hands over is the cut tree.
+ */
+export function project(full: SimplifyResult): SimplifyResult {
+  return projectTrees(full.nodes, readContext(full));
 }
 
 export function projectReadNode(node: SimplifiedNode, full: SimplifyResult): SimplifiedNode {
-  const result = projectTrees([node], readContext(full), {});
+  const result = projectTrees([node], readContext(full));
   return (
     result.nodes[0] ?? {
       id: node.id,
@@ -29,22 +28,12 @@ export function projectReadNode(node: SimplifiedNode, full: SimplifyResult): Sim
   );
 }
 
-function projectTrees(
-  roots: SimplifiedNode[],
-  context: ReadContext,
-  options: ProjectOptions,
-): SimplifyResult {
+function projectTrees(roots: SimplifiedNode[], context: ReadContext): SimplifyResult {
   const notes = createComponentNotes();
   const cuts = new Map<string, Elision>();
-  const elide = (node: SimplifiedNode, entry: Elision) =>
-    cuts.set(node.id, { ...cuts.get(node.id), ...entry });
   const cut = (node: SimplifiedNode, field: "d" | "vectorPaths" | "children", value: unknown) =>
-    elide(node, { [field]: JSON.stringify(value).length });
-  const walk = (
-    input: SimplifiedNode[],
-    depth: number,
-    insideDefinition: boolean,
-  ): SimplifiedNode[] => {
+    cuts.set(node.id, { ...cuts.get(node.id), [field]: JSON.stringify(value).length });
+  const walk = (input: SimplifiedNode[], insideDefinition: boolean): SimplifiedNode[] => {
     const out: SimplifiedNode[] = [];
     for (const full of input) {
       const snapshot = context.snapshots.get(full);
@@ -89,38 +78,24 @@ function projectTrees(
         notes.instanceEdits.set(full.id, context.notes.instanceEdits.get(full.id)!);
       if (context.notes.unverifiedDefinitions.has(full.id))
         notes.unverifiedDefinitions.add(full.id);
-      const atLimit = options.maxDepth !== undefined && depth >= options.maxDepth;
-      if (children?.length && !atLimit) {
+      if (children?.length) {
         const order = computeGridChildOrder(snapshot) ?? children.map((_, i) => i);
         const ordered = order.map((i) => children[i]);
-        const projected = walk(
-          ordered,
-          depth + 1,
-          childrenInsideDefinition(full, insideDefinition),
-        );
+        const projected = walk(ordered, childrenInsideDefinition(full, insideDefinition));
         if (projected.length) {
           const kept = collapseSvgContainers(snapshot, node, projected);
           if (kept.length) node.children = kept;
         }
         if ((node.children?.length ?? 0) !== children.length) cut(full, "children", children);
-      } else if (children?.length && atLimit) elide(full, { depth: countBelow(snapshot) });
-      // The producer stopped above this node's children: a depth-limited plugin read counted them,
-      // a depth-limited REST file response omits the list with nothing to count it by.
-      if (snapshot.depthCutCounts) elide(full, { depth: { ...snapshot.depthCutCounts } });
-      else if (
-        children === undefined &&
-        options.maxDepth !== undefined &&
-        CONTAINER_TYPES.has(snapshot.type)
-      )
-        elide(full, { depth: { children: null, descendants: null } });
-      if (!atLimit && children && !node.children && node.type !== "IMAGE-SVG")
+      }
+      if (children && !node.children && node.type !== "IMAGE-SVG")
         notes.emptiedContainers.add(node.id);
       out.push(node);
     }
     return out;
   };
-  const nodes = walk(roots, 0, false);
-  const definitions = walk(context.definitions, 0, false);
+  const nodes = walk(roots, false);
+  const definitions = walk(context.definitions, false);
   const components = extractComponents(nodes, notes, definitions);
   const result: SimplifyResult = { nodes, styles: {}, templates: {}, components };
   // Markers attach after diffing so they cannot change component deltas; compression keeps them
@@ -129,8 +104,10 @@ function projectTrees(
     for (const node of list) {
       // A donated body is keyed in the definition's id space; its cuts were recorded on the donor.
       const fullId = donorId ? liveSublayerId(donorId, componentPath(node.id)) : node.id;
-      const entries = cuts.get(fullId);
-      if (entries && Object.keys(entries).length) node.elided = entries;
+      // A depth cut rides in on the node from simplify; the projection's own size cuts join it.
+      const entries = { ...node.elided, ...cuts.get(fullId) };
+      if (Object.keys(entries).length) node.elided = entries;
+      else delete node.elided;
       if (node.children) mark(node.children, donorId);
       for (const delta of Object.values(node.overrides ?? {}))
         if (delta.children) mark(delta.children, donorId);
@@ -147,28 +124,6 @@ function projectTrees(
   for (const entry of Object.values(components))
     if (entry.children) mark(entry.children, entry.childrenFrom);
   return result;
-}
-
-/**
- * What lies under a node whose children a depth limit cut, counted on the snapshot tree. Where the
- * producer stopped further down, its own counts stand in for the unread rest; a container it left
- * uncounted makes the total unknown rather than short.
- */
-function countBelow(snapshot: NodeSnapshot): DepthCutCounts {
-  const descendantsOf = (node: NodeSnapshot): number | null => {
-    if (node.children) {
-      let total = 0;
-      for (const child of node.children) {
-        const below = descendantsOf(child);
-        if (below === null) return null;
-        total += 1 + below;
-      }
-      return total;
-    }
-    if (node.depthCutCounts) return node.depthCutCounts.descendants;
-    return CONTAINER_TYPES.has(node.type) ? null : 0;
-  };
-  return { children: snapshot.children?.length ?? null, descendants: descendantsOf(snapshot) };
 }
 
 // ---------------------------------------------------------------------------
@@ -303,17 +258,3 @@ function isDepthCutCounts(value: unknown): boolean {
     isCount(value.descendants)
   );
 }
-
-const CONTAINER_TYPES = new Set([
-  "DOCUMENT",
-  "CANVAS",
-  "PAGE",
-  "FRAME",
-  "GROUP",
-  "INSTANCE",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "SECTION",
-  "SLOT",
-  "BOOLEAN_OPERATION",
-]);

@@ -95,8 +95,9 @@ export async function readRestDesign(
       placements: placement && new Map([[parsed.snapshots[0].id, placement]]),
       nodeCounter: options.nodeCounter,
       scheduler: eventLoopYield,
+      maxDepth: depth,
     });
-    const projected = project(full, { maxDepth: depth });
+    const projected = project(full);
     // The shipped REST output is compressed: shared styles hoisted, repeated bodies templated.
     const { nodes, styles, templates, components, elided } = compressDesign(projected);
     return {

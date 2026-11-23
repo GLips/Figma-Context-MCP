@@ -43,8 +43,10 @@ test("hidden roots and depth cuts have addresses; full reads have neither limit"
   expect(wire.elided).toEqual([
     { id: "hidden", elided: { node: JSON.stringify(full.nodes[0]).length } },
   ]);
-  const visible = await simplify([{ id: "root", name: "Root", type: "FRAME", children: [path] }]);
-  expect(project(visible, { maxDepth: 0 }).nodes[0].elided).toEqual({
+  const visible = await simplify([{ id: "root", name: "Root", type: "FRAME", children: [path] }], {
+    maxDepth: 0,
+  });
+  expect(project(visible).nodes[0].elided).toEqual({
     depth: { children: 1, descendants: 1 },
   });
 });
@@ -57,20 +59,23 @@ test("a depth cut counts everything below, hidden layers too, through where the 
     type: "FRAME",
     depthCutCounts: { children: 3, descendants: 40 },
   };
-  const full = await simplify([
-    {
-      id: "root",
-      name: "Root",
-      type: "FRAME",
-      children: [{ id: "card", name: "Card", type: "FRAME", children: [path, hidden, stopped] }],
-    },
-  ]);
-  const card = project(full, { maxDepth: 1 }).nodes[0].children![0];
-  expect(card.children).toBeUndefined();
-  expect(card.elided).toEqual({ depth: { children: 3, descendants: 43 } });
-  // Where the producer stopped, the node says so on its own, whatever the projection's depth.
-  const deep = projectReadNode(full.nodes[0].children![0].children![2], full);
-  expect(deep.elided).toEqual({ depth: { children: 3, descendants: 40 } });
+  const full = await simplify(
+    [
+      {
+        id: "root",
+        name: "Root",
+        type: "FRAME",
+        children: [{ id: "card", name: "Card", type: "FRAME", children: [path, hidden, stopped] }],
+      },
+    ],
+    { maxDepth: 1 },
+  );
+  // The agent holds the cut tree, counts and all; the wire says the same.
+  const held = full.nodes[0].children![0];
+  expect(held.children).toBeUndefined();
+  expect(held.elided).toEqual({ depth: { children: 3, descendants: 43 } });
+  expect(projectReadNode(held, full).elided).toEqual(held.elided);
+  expect(project(full).nodes[0].children![0].elided).toEqual(held.elided);
 });
 
 test("disabled paint/effect stacks, exact geometry and named-style identities remain inspectable", async () => {
@@ -168,8 +173,8 @@ test("solid paint stacks flatten only in project", async () => {
 });
 
 test("upstream depth omissions are marked with unknown size, not mistaken for empty containers", async () => {
-  const full = await simplify([{ id: "page", name: "Page", type: "CANVAS" }]);
-  const wire = project(full, { maxDepth: 1 });
+  const full = await simplify([{ id: "page", name: "Page", type: "CANVAS" }], { maxDepth: 1 });
+  const wire = project(full);
   expect(wire.nodes[0].elided).toEqual({ depth: { children: null, descendants: null } });
 });
 
