@@ -24,8 +24,8 @@ import { annotationCategoryId } from "./annotation-categories.js";
 import { CONSTRAINT_H, CONSTRAINT_V, effectiveLayoutMode, layoutModeOf, type Axis, type LayoutMode } from "./layout-mode.js";
 import { expectedSublayerIds } from "./obligation-observers.js";
 import { overrideWordPath, wordPathsOf } from "./authored-words.js";
-import { BINDING_FIELD_WIRE_KEYS, PROPERTY_TYPES, bareName, matchPropertyNames } from "./component-properties.js";
-import { instanceContextOf, propertyDefinitionsOf, type InstanceContextFacts } from "./identity.js";
+import { BINDING_FIELD_WIRE_KEYS, PROPERTY_TYPES, matchPropertyNames } from "./component-properties.js";
+import { instanceContextOf, propertyDefinitionsOf, type InstanceContextFacts, bareName } from "./identity.js";
 import type { RealizeOnlyFields } from "./instance-write-authorization.js";
 import type { RealizeOnlyCheck } from "./call-obligations.js";
 import type { EditPlan, GateResources } from "./edit-plan.js";
@@ -284,7 +284,8 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   },
   vector: {
     authoredBy: ["vectorPaths", "d"],
-    // Imported markup has no live edit (live-tree.ts refuses it); path scale is the built node's.
+    // Imported markup has no live edit (live-tree.ts refuses it). Path scale is a resize, which owes
+    // no obligation of its own at render or edit: the paths are compared up to their box.
     derive: (vector, ctx) => (vector.kind === "path" ? [draft("vectorPaths", { paths: vector.paths as VectorPaths }, pathOf(ctx, ["vectorPaths", "d"]), "vector-path", appearance("vector"))] : []),
   },
   textStyle: { authoredBy: ["textStyle"], derive: (style, ctx) => deriveTextStyle(style, ctx) },
@@ -331,12 +332,20 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   blendMode: { authoredBy: ["mixBlendMode"], derive: (mode, ctx) => [draft("blendMode", mode, pathOf(ctx, ["mixBlendMode"]), "appearance", appearance("blendMode"))] },
   borderRadius: { authoredBy: ["borderRadius"], derive: (radii, ctx) => [draft("cornerRadii", cornersRequest(radii, ctx.gate.tokens), pathOf(ctx, ["borderRadius"]), "appearance", appearance("borderRadius"))] },
   clip: { authoredBy: ["clip", "clipsContent"], derive: (clip, ctx) => [draft("clip", clip, pathOf(ctx, ["clip", "clipsContent"]), "appearance", appearance("clip"))] },
+  scrolls: {
+    authoredBy: ["overflow", "overflowX", "overflowY"],
+    derive: (scrolls, ctx) => [draft("scrolls", scrolls, pathOf(ctx, ["overflow", "overflowX", "overflowY"]), "appearance", appearance("scrolls"))],
+  },
   rotation: {
     authoredBy: ["rotation"],
     derive: (rotation, ctx) => [draft("rotation", rotation, pathOf(ctx, ["rotation"]), "appearance", appearance("rotation"), lockedBy(ctx, "instance.transform"))],
   },
   visible: { authoredBy: ["visible"], derive: (visible, ctx) => [draft("visible", visible, pathOf(ctx, ["visible"]), "appearance", appearance("visible"))] },
   locked: { authoredBy: ["locked"], derive: (locked, ctx) => [draft("locked", locked, pathOf(ctx, ["locked"]), "appearance", appearance("locked"))] },
+  exportSettings: {
+    authoredBy: ["exportSettings"],
+    derive: (settings, ctx) => [draft("exportSettings", settings, pathOf(ctx, ["exportSettings"]), "appearance", appearance("exportSettings"))],
+  },
   layout: { delegatedTo: "LAYOUT_OBLIGATION_DERIVATIONS" },
   children: { delegatedTo: "deriveParentageObligations" },
   exposed: { delegatedTo: "deriveInstanceEditObligations" },
@@ -580,7 +589,7 @@ function deriveBuiltInstanceObligations(node: SceneNode, instance: InstancePlan,
   const siteOf = overrideObligationSite(node);
   return [
     ...Object.entries(instance.properties).map(([name, value]) => draft("componentPropertyValue", { name, value }, "componentProperties." + bareName(name), "build", [])),
-    ...instance.overrides.flatMap((override) => deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.path) + ".")
+    ...instance.overrides.flatMap((override) => deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.key) + ".")
       .map((d) => ({ ...d, sublayer: override.path }))),
   ];
 }
@@ -610,7 +619,7 @@ function deriveInstanceEditObligations(
   }
   if (words.exposed !== undefined) out.push(draft("exposedInstance", words.exposed, "exposed", "retarget", [{ word: "exposed" }]));
   for (const override of instance.overrides) {
-    const drafts = deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.path) + ".");
+    const drafts = deriveEditPlanObligations(override.plan, gate, siteOf(override.plan), overrideWordPath(override.key) + ".");
     out.push(...drafts.map((d) => ({ ...d, sublayer: override.path })));
   }
   return out;
@@ -641,7 +650,9 @@ function deriveComponentEditObligations(node: SceneNode, words: ComponentEditWor
       out.push(draft("propertyDefinition", { declare: entry.name.trim(), figmaType: live[matches[0]].type, replaces: matches[0] }, path, "definitions", [{ word: `definition:${name}` }]));
       continue;
     }
-    if (entry.type !== undefined) out.push(draft("propertyDefinition", { declare: bareName(name), figmaType: DEFINITION_TYPES[entry.type] }, path, "definitions", [{ word: `definition:${name}` }]));
+    // A set's axis is never declared: its type restates the read, and its values are member names.
+    const axis = matchPropertyNames(name, live).some((full) => live[full].type === "VARIANT");
+    if (entry.type !== undefined && !axis) out.push(draft("propertyDefinition", { declare: bareName(name), figmaType: DEFINITION_TYPES[entry.type] }, path, "definitions", [{ word: `definition:${name}` }]));
   }
   out.push(...deriveBindingObligations(words.componentPropertyReferences));
   return out;
@@ -741,11 +752,10 @@ export function deriveParentageObligations(parent: BaseNode): ObligationDraft[] 
   return [draft("parentage", { parent: { node: parent as SceneNode } }, "id", "structural", [])];
 }
 
-/** A live node's words a tree states beside its edit delta: its key, its path data and its bindings. */
-export function deriveLiveEntryObligations(key: string | undefined, pathData: VectorPaths | undefined, refs: ComponentPropertyBinding | undefined): ObligationDraft[] {
+/** A live node's words a tree states beside its edit delta: its key and its bindings. */
+export function deriveLiveEntryObligations(key: string | undefined, refs: ComponentPropertyBinding | undefined): ObligationDraft[] {
   return [
     ...(key === undefined ? [] : [draft("pluginKey", key, "key", "after-binding", [{ prop: "key" }])]),
-    ...(pathData === undefined ? [] : [draft("vectorPaths", { paths: pathData }, "vectorPaths", "vector-path", [{ prop: "vector" }])]),
     ...deriveBindingObligations(refs),
   ];
 }

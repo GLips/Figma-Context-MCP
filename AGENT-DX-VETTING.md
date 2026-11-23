@@ -8,18 +8,18 @@ Built for fig-75 on 2026-09-30. It merges all 13 `AGENT-DX-*.md` files: six raw 
 
 | Section                                          |  🔴 |  🟡 |  ⚪ | Total |
 | ------------------------------------------------ | --: | --: | --: | ----: |
-| A. Open or partly open, ranked                   |   0 |  15 |   3 |    18 |
+| A. Open or partly open, ranked                   |   0 |  12 |   2 |    14 |
+| N. 10-16 to 10-22 notes, open or deferred        |   0 |   2 |   2 |     4 |
 | B. Likely fixed: confirm and close               |   — |   — |   — |    30 |
 | C. Already accepted by you as existing behaviour |   — |   — |   — |     4 |
 
-26 A entries, including all ten 🔴, have shipped or closed and moved to `AGENT-DX-VETTING-SOLVED.md`; the counts above are what remains.
+30 A entries, including all ten 🔴, have shipped or closed and moved to `AGENT-DX-VETTING-SOLVED.md`; the counts above are what remains.
 
-**Where the remaining 18 stand (2026-11-22).** Most were walked with you on 11-22 and now carry a verdict and tickets in p.fig-5; fig-40 waits on every one due before launch. Six have no verdict yet:
-
-- Proposed closes, which need only your confirmation: A-16, A-19, A-22 and A-33.
-- Proposed small fixes, not filed: A-29 (`edit` takes `d`) and A-34 (the out-of-root image error).
+**Where the remaining 14 stand (2026-11-23).** Each was walked with you on 11-22 and carries a verdict and tickets in p.fig-5; fig-40 waits on every one due before launch. A-16, A-19, A-22 and A-33 closed on 11-23. A-29 (`edit` takes `d`) and A-34 (the out-of-root image error) are built on `adx/small-fixes`, awaiting your review.
 
 A-21 is tracked outside this project (fig-141).
+
+**The 10-16 to 10-22 notes** add ten entries, N-1 to N-10 (section N). Six are solved or closed; N-2 (fig-191) and N-7 (fig-195) are open, and N-4 and N-8 are deferred.
 
 B and C are untiered. Each B entry names any residual, and where a residual exists it has its own entry in A. The A entries were ranked, not filtered, so nothing is dropped.
 
@@ -112,21 +112,6 @@ Nothing in the notes duplicates fig-31, but A-17 (compact outline) and fig-31 bo
 
 **Confidence:** medium-high · **Size:** S · **Sources:** PD §9a, mobile §11
 
-### A-16. Named reference sections don't carry the mental model: likely fixed by a different route ⚪ `[HUMAN REVIEWED]`
-
-**Recommendation (proposal, 10-02; no verdict yet):** close as fixed. `mental-model` is a named section listed first, a blank call is refused with the menu, and two later drives fetched it unprompted.
-
-**Tickets:** none
-
-**Status:** likely fixed by a different route. `43bd428`'s message names this as the chosen fix: "mental-model is a named section and blank calls are refused with the section list, so the identity/copy/session rules reach section callers instead of only the full dump." The tool description repeats the pointer. The note's own proposal, prepending a compressed model to every section, was not built. I've kept the entry in A, rather than B, only because that residual is a live alternative.
-
-**Problem:** The rules on identity, copying and what `session` is for reached only a no-argument caller, and a working agent names specific sections.
-
-**Fix (note):** Put a compressed mental model at the head of every section response.
-**Fix (mine):** Close this unless a later drive shows agents skipping `mental-model`. GTD2's agent fetched it unprompted.
-
-**Confidence:** medium-high that the chosen route suffices · **Size:** XS · **Sources:** CS §1, CS §23
-
 ### A-17. No bounded "outline" for orienting in an unfamiliar file 🟡
 
 **Verdict (Graham, 2026-11-22): approve as a depth limit on `get`, inside the S3 read rework.** `get(target, { depth })` cuts below the depth with `elided: { children, descendants }` counts, so orienting costs a bounded read. No separate `outline` verb. REST parity of the marker is being settled with Codex.
@@ -155,23 +140,6 @@ Nothing in the notes duplicates fig-31, but A-17 (compact outline) and fig-31 bo
 
 **Confidence:** high · **Size:** S · **Sources:** PD §4
 
-### A-19. Audits and scans silently skip what they can't read 🟡
-
-**Recommendation (proposal, 10-02; no verdict yet):** close the count as fixed: flcm's reads throw on an unreadable node rather than skip it, and the cited `catch {}` falls back to a marked instance body. Defer `flcm.audit` until a post-launch session asks again.
-
-**Tickets:** none
-
-**Status:** open. There is no "N unreadable" count anywhere. One silent `catch {}` drops unreadable component definitions (`read.ts:222`).
-
-**Problem:** An audit reported "zero FIT remaining" while 36 nodes had been skipped. A skipped node must never look like a clean one.
-
-**Fix (note):**
-
-- Any read, find or audit path reports an explicit unreadable count.
-- Optionally add `flcm.audit(node)`: children past their parent's bounds, text wider than its box, fill nodes collapsed below a threshold.
-
-**Confidence:** medium. Most slot unreadability is fixed, so this may be rare now · **Size:** S (count) / M (audit) · **Sources:** NOTES §26.2b, NOTES §23, mobile §11, mobile §2, T3, T18
-
 ### A-21. `flcm.variants` can't extend an existing set, and returns a bare handle 🟡
 
 **Status update (11-22):** the return-shape half is moot (`render`, `component` and `variants` all return the tree with `.id` at the root). Extending a set is tracked outside this project, so it doesn't gate launch.
@@ -190,20 +158,6 @@ Nothing in the notes duplicates fig-31, but A-17 (compact outline) and fig-31 bo
 **Fix (mine):** Settle the return shape at the same time.
 
 **Confidence:** high on need · **Size:** M–L · **Sources:** NOTES §4, NOTES §13, CS §17, T25, T29, OPEN-QUESTIONS "Extending existing variant sets"
-
-### A-22. A VECTOR can't be read back into authoring input 🟡 `[HUMAN REVIEWED]`
-
-**Recommendation (proposal, 10-02; no verdict yet):** close as fixed. `b1e0335` made in-call reads carry `d`/`vectorPaths` that paste back into `render`/`append`; on the wire they show as `elided: { d: N }`.
-
-**Tickets:** none
-
-**Status:** open. I saw no read→author path for VECTOR, and `flcm.md:78` says REST reads can't supply paths.
-
-**Problem:** Every icon was re-emitted from the agent's own context on every version. What is already in the file can't be reused through flcm.
-
-**Fix (note):** Make VECTOR readable as `d`/`svg` input on the plugin read path.
-
-**Confidence:** medium; fidelity may have changed this since · **Size:** M · **Sources:** PD §3.2, PD §18 #5
 
 ### A-24. Radial gradient's 100% stop sits outside the shape 🟡
 
@@ -263,19 +217,6 @@ All are settled scope per REMAINING §2.
 **Fix (note):** Use a shape error instead: "stops[0] must be a color string or { color, pos }, got an array". Or accept the tuple.
 
 **Confidence:** high · **Size:** XS · **Sources:** PD §6, PD §15 (the CSS-string form was the one guessed right)
-
-### A-33. LINE's read emits `strokeAlign`, but its write refuses it 🟡
-
-**Recommendation (proposal, 10-02; no verdict yet):** close as fixed by `e96b8cc` (LINE no longer emits `strokeAlign: "center"`). A read-words ⊆ write-words guard test per node type is optional.
-
-**Tickets:** none
-
-**Status:** open. `LINE_KEYS` lacks `strokeAlign` (`flcm.ts:84`). The omission looks deliberate: `9211b62` made `strokeAlign` an authoring word on "frame/rect/ellipse/path and edit" only. The read side was never narrowed to match, which is what GTD2 reproduced when re-authoring a read spec failed.
-
-**Fix (note):** Accept it on write, or stop emitting it for LINE. Either way, a read must re-author.
-**Fix (mine, given `9211b62`):** Stop emitting it for LINE, where inside/outside has no meaning, rather than widen the write.
-
-**Confidence:** high · **Size:** XS · **Sources:** GTD2 §4
 
 ### A-34. Pasted images always land outside the asset root 🟡
 
@@ -341,6 +282,75 @@ All are settled scope per REMAINING §2.
 **Confidence:** high on value · **Size:** L · **Sources:** PD §2
 
 ---
+
+## N. Entries from the 10-16 to 10-22 notes
+
+Triaged on 2026-11-22 from `AGENT-DX-NOTES-app-prototype.md` (`AP`) and `AGENT-DX-NOTES-site-components.md` (`SC`), and walked with Graham on 11-22/11-23. Solved ones are in `AGENT-DX-VETTING-SOLVED.md`. The **Status** text is the triage snapshot.
+
+### N-2. An exposed nested instance's properties can't be set from the enclosing instance's spec 🟡
+
+**Tickets:** fig-191 (in progress)
+
+**Status:** open. An override entry refuses `componentProperties` (`flcm.md:923`).
+
+**Problem:** A row built with a nested Verdict Status set `exposed: true`, so the nested instance's Tone shows on the row instance. But the spec that stamps the row can't set Tone, so every row went through raw `setProperties` (AP #59).
+
+**Fix (note):** Allow `componentProperties` in an override entry whose path resolves to an exposed nested instance. This works with id paths, so it can ship before N-1.
+
+**Confidence:** high · **Size:** S · **Sources:** AP §1.1, triage 27
+
+### N-7. A read of the prototype graph 🟡
+
+**Tickets:** fig-195 (built on `tk/fig-195-ab1284`, awaiting Graham's review)
+
+**Status:** open. `get` returns no `reactions`, and flcm refuses to write interactions (`flcm.md:54`, `:160`).
+
+**Problem:** An agent wired 61 prototype links with raw code and never saw one fire. Screenshots don't show links, and nothing reads them back except a raw walk of `node.reactions`.
+
+**Fix (note):** `flcm.flow(sectionOrPage)` returns:
+
+- the screens;
+- the links, each with its source, trigger, destination and transition;
+- the starting points;
+- dead ends (screens with no way out);
+- screens nothing links to.
+
+**Fix (mine):** Build this read first. It is useful before any authoring words exist (N-8), and it gives a later authoring vocabulary something to round-trip against.
+
+**Confidence:** medium-high: one session, but a clear gap · **Size:** M · **Sources:** AP §6 (1), AP §6 "What a flcm prototyping language would need" (1)
+
+### N-4. Helper code that persists between calls ⚪
+
+**Tickets:** none (deferred)
+
+**Status:** open. `session` holds plain data only (`flcm.md:50`), and a plugin reload drops it.
+
+**Problem:** About 15 helpers lived in `session` as source strings and were `eval`'d at the top of every call. Four errors came from scope and closure loss. After a plugin reload, the agent rebuilt 10 KB of helpers from its own transcript.
+
+**Fix (note):** A named prelude, stored by the server and pulled in by name (`use: ["fodmap-live"]`).
+**Fix (mine):** This is your taste call. `scriptPath` plus the CLI `execute` cover part of it once N-5 is settled. A server-side store adds state the server doesn't keep today.
+
+**Confidence:** medium · **Size:** M · **Sources:** AP §3
+
+### N-8. Words for authoring prototype interactions ⚪
+
+**Tickets:** none (deferred until after fig-195's read)
+
+**Status:** open. This is raw `figma.*` only today.
+
+**Problem:** The raw shape is wordy, and durations are in seconds. The direction words have to be guessed. `flowStartingPoints` is an array you overwrite, which can delete a designer's flows. Component states and sheets were modelled as duplicate screens because nothing suggested `CHANGE_TO` or overlays.
+
+**Fix (note):**
+
+- An `interactions` spec word with destinations given by `key`.
+- Named transitions: `push`, `sheet`, `fade` and `none`.
+- `set:` for variant changes (compiles to `CHANGE_TO`).
+- Overlays as an explicit choice.
+- A starting point that merges into the list rather than replacing it.
+
+**Fix (mine):** Defer until after N-7, and design it against N-7's read.
+
+**Confidence:** medium · **Size:** L · **Sources:** AP §6
 
 ## B. Likely fixed: confirm and close
 

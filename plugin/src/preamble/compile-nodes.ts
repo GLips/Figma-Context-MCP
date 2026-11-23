@@ -18,12 +18,13 @@ import {
 } from "@framelink/core";
 import {
   BuiltNode, WriteProps, WriteLayout, WritePaintStack, Sizing, Edges, ConstraintX, ConstraintY, Justify, Align,
-  WriteType, Bindable, CornerRadii, isTokenRef,
+  WriteType, Bindable, CornerRadii, isTokenRef, type PathVectorSource, type ScrollAxes,
 } from "./ir.js";
 import { assertLayoutRealizableForType, assertGridSizing } from "./layout-legality.js";
 import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js";
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
 import { compileVariableModes } from "./variable-modes.js";
+import { compileExportSettings } from "./export-settings.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { normalizeEffects } from "./effects-input.js";
@@ -355,6 +356,7 @@ export function base(wn: WriteProps, props: BaseProps & { annotations?: unknown 
   if (blend != null) wn.blendMode = locatedParse(() => parseFigmaBlendMode(blend), at + ".mixBlendMode");
   if (props.visible != null) { assertScalarType(props.visible, "boolean", at + ".visible"); wn.visible = props.visible; }
   if (props.locked != null) { assertScalarType(props.locked, "boolean", at + ".locked"); wn.locked = props.locked; }
+  if (props.exportSettings !== undefined) wn.exportSettings = compileExportSettings(props.exportSettings, at + ".exportSettings");
 }
 
 
@@ -373,6 +375,10 @@ export function compileNodeLocalProps(wn: WriteProps, props: AppearanceProps, op
   if (opts.radius && props.borderRadius != null) wn.borderRadius = compileBorderRadius(props.borderRadius, at + ".borderRadius");
   const clip = (props as FrameProps).clip;
   if (opts.clip && clip != null) { assertScalarType(clip, "boolean", at + ".clip"); wn.clip = clip; }
+  if (opts.clip) {
+    const scrolls = compileScrollAxes(props as FrameProps, at);
+    if (scrolls) wn.scrolls = scrolls;
+  }
   const modes = (props as FrameProps).variableModes;
   if (opts.variableModes && modes !== undefined) wn.variableModes = compileVariableModes(modes, at + ".variableModes");
   if (props.rotation != null) { assertScalarType(props.rotation, "number", at + ".rotation"); wn.rotation = props.rotation; }
@@ -457,6 +463,29 @@ export function compileEffectsSlot(wn: WriteProps, value: unknown, nodeType: str
   }
   refuseTokenInput(value, at, "effects bind an effect style ({ style }), not a variable");
   wn.effects = value === "none" ? [] : normalizeEffects(value, at, nodeType);
+}
+
+const OVERFLOW_VALUES: ReadonlySet<WordValue<"overflow">> = new Set(WORD_VALUES.overflow);
+
+// One axis's overflow word. "hidden" is refused because clipping is `clip`'s alone. CSS's "scroll" is a
+// silent input alias of "auto" (ADR 0015): Figma has one scrolling setting per axis, so nothing is lost,
+// and it stays out of the vocabulary so the docs and reads only ever say "auto".
+function scrollsOnAxis(value: unknown, at: string): boolean {
+  if (value === "hidden") {
+    throw new FlcmError("authoring", 'overflow "hidden" is `clip: true` in flcm; overflow only says whether the frame scrolls ("auto" or "visible").', { path: at });
+  }
+  if (value === "scroll") return true;
+  return assertEnum(at, value, OVERFLOW_VALUES) !== "visible";
+}
+
+// `overflow` sets both axes and `overflowX`/`overflowY` one each, the axis word winning as CSS's
+// longhand does after its shorthand. An axis none of them names is absent, so edit keeps it.
+function compileScrollAxes(props: Pick<FrameProps, "overflow" | "overflowX" | "overflowY">, at: string): ScrollAxes | undefined {
+  const both = props.overflow == null ? undefined : scrollsOnAxis(props.overflow, at + ".overflow");
+  const x = props.overflowX == null ? both : scrollsOnAxis(props.overflowX, at + ".overflowX");
+  const y = props.overflowY == null ? both : scrollsOnAxis(props.overflowY, at + ".overflowY");
+  if (x === undefined && y === undefined) return undefined;
+  return { ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }) };
 }
 
 // Which side of the edge a border sits on. Lowercase on both sides of the surface (the read shape emits
@@ -604,15 +633,8 @@ function compileSvg(props: Accepted<SvgProps>, at: string): BuiltNode {
 // normalized HERE, not at render: Figma's parser accepts only absolute M/L/C/Q/Z, and doing the
 // conversion at compile means malformed data fails before anything reaches the canvas.
 function compilePath(accepted: Accepted<PathProps>, at: string): BuiltNode {
-  const d = accepted.d;
-  if (accepted.vectorPaths === undefined && (typeof d !== "string" || !d.trim())) {
-    throw new FlcmError("authoring", "must be a non-empty string of SVG path data — got " + JSON.stringify(d) + ".", { path: at + ".d" });
-  }
   const { width, height, aspectRatio, ...props } = accepted;
-  const paths = props.vectorPaths !== undefined
-    ? normalizeVectorPaths(props.vectorPaths, at + ".vectorPaths")
-    : [{ windingRule: "NONZERO" as const, data: locatedParse(() => normalizePathData(d as string), at + ".d") }];
-  const wn: BuiltNode = { type: "VECTOR", vector: { kind: "path", paths, scale: compileScale(props.scale, at + ".scale") } };
+  const wn: BuiltNode = { type: "VECTOR", vector: compilePathSource(props, at) };
   if (width !== undefined || height !== undefined || aspectRatio !== undefined) wn.ignoredSize = { width, height, aspectRatio };
   compileNodeLocalProps(wn, props, { type: "VECTOR", at }); // fill/stroke/strokeWidth/effects/rotation + base; radius/clip off for a vector
   compileBindings(wn, props, "VECTOR", at);
@@ -621,9 +643,25 @@ function compilePath(accepted: Accepted<PathProps>, at: string): BuiltNode {
   return wn;
 }
 
+/**
+ * The geometry a vector's `d` or `vectorPaths` draws, at the `scale` it names: one compile for render
+ * and edit alike, so the same words draw the same path (bridge.ts lands it: buildPath on render, writeLivePathGeometry on edit).
+ */
+export function compilePathSource(words: { d?: unknown; vectorPaths?: unknown; scale?: unknown }, at: string): PathVectorSource {
+  const { d, vectorPaths } = words;
+  if (vectorPaths !== undefined && d !== undefined) throw new FlcmError("authoring", "vectorPaths and d both set the geometry. Give one of them.", { path: at + ".vectorPaths" });
+  if (vectorPaths === undefined && (typeof d !== "string" || !d.trim())) {
+    throw new FlcmError("authoring", "must be a non-empty string of SVG path data — got " + JSON.stringify(d) + ".", { path: at + ".d" });
+  }
+  const paths = vectorPaths !== undefined
+    ? normalizeVectorPaths(vectorPaths, at + ".vectorPaths")
+    : [{ windingRule: "NONZERO" as const, data: locatedParse(() => normalizePathData(d as string), at + ".d") }];
+  return { kind: "path", paths, scale: compileScale(words.scale, at + ".scale") };
+}
+
 // One positive number, so "scaled" can never mean "stretched" — that is the whole reason this word
 // exists rather than a second pair of size props. Zero and negatives would collapse or mirror the art.
-function compileScale(scale: number | undefined, at: string): number | undefined {
+function compileScale(scale: unknown, at: string): number | undefined {
   if (scale === undefined) return undefined;
   if (typeof scale !== "number" || !isFinite(scale) || scale <= 0) {
     throw new FlcmError("authoring", "must be a positive number multiplying the path's natural size (scale: 2 draws it twice as big) — got " + JSON.stringify(scale) + ".", { path: at });

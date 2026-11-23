@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Server } from "http";
+import type { AddressInfo } from "net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { enableLogging, Logger } from "./utils/logger.js";
 import { withRequestSecrets } from "./utils/request-secrets.js";
@@ -272,9 +273,13 @@ export async function startHttpServer(
   } finally {
     httpServerStarting = false;
   }
-  Logger.log(`HTTP server listening on port ${port}`);
-  Logger.log(`StreamableHTTP endpoint available at http://${host}:${port}/mcp`);
-  Logger.log(`StreamableHTTP endpoint available at http://${host}:${port}/sse (backward compat)`);
+  // The bound port, not the requested one: `--port 0` lets the OS choose.
+  const boundPort = (httpServer.address() as AddressInfo).port;
+  Logger.log(`HTTP server listening on port ${boundPort}`);
+  Logger.log(`StreamableHTTP endpoint available at http://${host}:${boundPort}/mcp`);
+  Logger.log(
+    `StreamableHTTP endpoint available at http://${host}:${boundPort}/sse (backward compat)`,
+  );
   return httpServer;
 }
 

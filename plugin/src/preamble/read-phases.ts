@@ -9,7 +9,7 @@
  *
  * A diagnostic, kept because it is cheap (two `Date.now()` per phase): a live profile can only see
  * the sandbox from agent code, so every read appends its split to `globalThis.__flcmReadPhases`,
- * which a probe reads and clears (scripts/probes/read-gate.ts).
+ * which a live probe reads and clears.
  */
 
 /** A plugin read's phases, in order. `register` is the read verbs' own step after the core. */

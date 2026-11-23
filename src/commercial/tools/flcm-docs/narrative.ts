@@ -160,7 +160,7 @@ ${sample("constraints")}
 
 \`minWidth\`, \`maxWidth\`, \`minHeight\` and \`maxHeight\` take positive pixels and govern auto-layout containers and their direct children; \`"none"\` clears one. A resize a bound clamps still succeeds, with a warnings record giving the authored and realized size. Contradictory bounds are refused.
 
-Overflow never fails a write. A container that doesn't clip gets a line naming the child that overflows it most, since the excess paints outside it. Under a clipping parent, a child it hides entirely gets its own line; children it only crops, usually deliberate bleeds, fold into one summary line listing their ids, and the container's own \`warnings\` give the detail.
+Overflow never fails a write. A container that doesn't clip gets a line naming the child that overflows it most, since the excess paints outside it. Under a clipping parent, a child it hides entirely gets its own line; children it only crops, usually deliberate bleeds, fold into one summary line listing their ids, and the container's own \`warnings\` give the detail. Overflow inside an instance belongs to its main component, so it is not reported; a slot's content is yours, so it is.
 
 A text whose box hides some of its text is cut off (by \`lineClamp\`, or by a fixed height that truncates); one with a fixed height that doesn't truncate spills out of its box. Both are warnings. Wraps are not: \`measure\` on a text gives \`lines\` and, when it wraps, \`oneLineWidth\`.
 
@@ -189,7 +189,7 @@ A path has no canvas, so it has no \`width\`/\`height\`: its box is the geometry
 
 \`svg\` imports markup through Figma's own SVG import: one vector per shape, inside a frame. Size words apply to that frame, and its art scales with it. \`fill\` and \`stroke\` beside \`svg\` repaint every vector inside, overriding the colors written into the markup — so one icon's markup serves every theme ("none" clears them). Stroke weight is left alone; it is part of the drawing's proportions.
 
-An id-bearing VECTOR accepts d or vectorPaths as a geometry edit and preserves its live identity, and \`edit(id, { width, height })\` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use \`flcm.clone\` to preserve a box that was resized live.`;
+A live path takes new geometry and keeps its identity: \`edit(id, { d })\`, an \`editMany\` entry, or an id-bearing VECTOR placed with d or vectorPaths. The new path keeps the vector's current box; add \`scale\` beside it to size it as render would, its natural box times scale. \`edit(id, { width, height })\` on a vector resizes its geometry — at that point the current box is something you can see. svg imports can change node types and child identities, so live svg replacement is refused by name. Move imported artwork with { id }, or omit its id to import a new copy; a copy comes back at the path's natural size, so use \`flcm.clone\` to preserve a box that was resized live.`;
 
 export const PAINT_INTRO = `A paint value (for \`fill\`, \`stroke\`, or a run's \`color\`) is one of:
 
@@ -231,7 +231,7 @@ ${sample("defineTokens")}
 - A collection's \`modes\` are the modes it must have; missing ones are added after the rest, and a new collection's first mode is the first listed. Creating a variable takes its \`type\` and a value for every mode; \`values\` is a \`{ mode: value }\` map, or one value for every mode. A color is a CSS color, a FLOAT a number, a STRING or BOOLEAN its literal, and any of them can be an alias \`{ variable }\`, which may name a variable the same call defines. \`scopes\` and \`codeSyntax\` replace the whole set.
 - A style's \`value\` is what the node word takes: \`fill\` for PAINT, \`effects\` for EFFECT, and the \`textStyle\` words a style holds for TEXT, its font resolved and snapped as on a node, with the same warnings. Creating one takes its \`type\` and \`value\`.
 - Change what exists with \`rename\` on any entry, \`renameModes: { old: new }\` and \`removeModes\` on a collection, and \`remove: [reference, …]\`, which also takes \`{ collection: name }\`. A name already renamed or removed counts as done. Figma can't change a variable's type or collection, reorder modes, or remove a collection's default mode, so each is refused.
-- Every refusal comes before the first write: an unknown field or alias, a bad color, a missing mode, a type mismatch, an alias cycle, or a scope the type can't take. If Figma refuses a write partway (a plan's mode limit), the call undoes its own earlier writes. Removals come last and can't be undone: once one has landed, a later failure keeps the call's other writes and names the removals made, and running the call again finishes it.
+- Every refusal comes before the first write: an unknown field or alias, a bad color, a missing mode, a type mismatch, an alias cycle, or a scope the type can't take. If Figma refuses a write partway (a plan's mode limit), nothing from the call is kept. A call is one undo step in Figma, removals included. A mode a call adds holds Figma's default for every variable it doesn't define (white, 0, "String value", false), so give each variable it defines a value there, and the reply's warning names the rest.
 - The reply is \`{ collections, variables, styles, removed }\`: each token the call named as \`designTokens()\` now lists it, and what it removed.
 
 **In the reply**, returned entries print as token lines rather than JSON, wherever they sit in the result: \`[COLLECTION] "Theme" modes=["Light","Dark"]\`, then one line per variable, \`[COLOR] "color/bg" #FFFFFF #000000\`, its values in the header's mode order. A style prints as \`[TEXT] "Heading/L" value={…}\`. \`"color/bg"\` stands for \`reference: { variable: "color/bg" }\`, and \`"Dark" collection=Theme #VariableID:1:2\` for \`{ variable: { name, collection, id } }\`. Fields without a slot follow as \`key=value\`, and library entries sit under \`[LIBRARY] "name"\` (or \`[REMOTE]\`). A copy you build (\`map\`, spread), or an entry kept in \`session\` and returned by a later call, prints as JSON.
@@ -246,7 +246,7 @@ ${sample("imageFills")}
 
 - **The server loads the bytes** — your code never touches the network or the filesystem. Any public http(s) url works.
 - **Local paths are confined to the server's asset root** (\`--asset-root\`, default: the directory the server started in). A path outside it is refused, naming the root.
-- **For a file outside the root**, run \`npx ${CLI_NAME} upload <file>\` from a shell. It reads the file on your side and prints a handle (\`flcm-upload:…\`) to pass as \`src\`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts ${UPLOAD_TTL_MS / 60_000} minutes and works only on the MCP server that issued it, not in a CLI \`execute\` run, which reads files under its own \`--asset-root\` instead.
+- **For a file outside the root**, copy it into the root (for example into a scratch folder under it) and pass its new path; the root is the user's setting, so leave it as it is. Or run \`npx ${CLI_NAME} upload <file>\` from a shell. It reads the file on your side and prints a handle (\`flcm-upload:…\`) to pass as \`src\`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts ${UPLOAD_TTL_MS / 60_000} minutes and works only on the MCP server that issued it, not in a CLI \`execute\` run, which reads files under its own \`--asset-root\` instead.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.`;
 
 export const EFFECTS_INTRO = `\`effects\` is one bag, the same one \`get\` prints: CSS strings for what CSS can say (\`boxShadow\`, \`textShadow\`, \`filter\`, \`backdropFilter\`), and an object for each Figma effect CSS has no word for (\`glass\`, \`noise\`, \`texture\`, \`progressiveBlur\`, \`progressiveBackgroundBlur\`). Both kinds mix in one bag, and a read pastes straight back.
@@ -406,7 +406,7 @@ export const EDIT_MANY = `### Many at once — \`flcm.editMany\`
 
 ${sample("editMany")}
 
-An instance's sublayer counts: its id is \`I<instanceId>;<path>\`, as \`find({ within: inst })\` returns it, and its entry is an override. One batch can set each instance's own text:
+An instance's sublayer counts: its id is \`I<instanceId>;<path>\`, as \`find({ within: inst })\` returns it, and its entry is an override. To change sublayers through the instance itself, key \`overrides\` by layer name instead (below). One batch can set each instance's own text:
 
 ${sample("editManySublayers")}
 
@@ -457,7 +457,19 @@ ${sample("variants")}
 
 - Every entry names the same axes, order-free; the first entry's key order is the set's. Names and values are non-empty with no \`=\` or \`,\` (Figma's variant-name grammar); no two entries may name the same combination.
 - Each component is renamed to that grammar (\`Size=Large, State=Default\`) as it joins. \`name\` is required, or Figma names the set after the first member's axes. The set lands where the first component sat: its parent, its index.
-- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at \`flcm.component\`, a library component fails loud, and a component already in a set fails loud naming it (there is no add-to-a-set form).`;
+- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at \`flcm.component\`, a library component fails loud, and a component already in a set fails loud naming it (grow its set with \`flcm.variants.add\`).
+- Figma merges members' same-named properties into one set property with a single default, so members whose text properties of one name hold different copy fail loud, naming each value. Make the copy agree, or delete that property from each member (\`propertyDefinitions: { Title: null }\`) and give each variant its text through instance overrides.
+
+### Growing a set — \`flcm.variants.add\`
+
+\`await flcm.variants.add(set, entries)\` adds variants to a live set by copying its own: each entry is \`{ from, variant }\`, a variant of the set and the axes its copy changes. It returns the new variants' handles in entry order.
+
+${sample("variantsAdd")}
+
+- **Every binding comes along.** A copy's text, boolean, instance-swap and slot layers stay bound to the set's properties. Don't \`clone()\` a variant and \`appendChild\` it yourself: Figma drops those bindings, and nothing says so. A \`flcm.get\` of a set warns about any layer a variant leaves unbound where its siblings bind it, naming each layer to bind.
+- **An entry naming an axis the set lacks adds it.** Every existing variant takes the value \`"Default"\`, and the reply names the \`variantOptions\` edit that renames it. A copy matching any variant (or another entry) is refused naming it, and nothing is written until every name checks out.
+- **Existing instances keep showing their variant.** The default variant (the set's first) stays first.
+- In a set without auto-layout, the copies fill rows below the current variants and the set grows to hold them; with auto-layout, the set arranges them. To bring in a standalone component, \`flcm.clone(component, { name }, set)\`.`;
 
 export const COMPONENTS_EDIT_MAIN = `**A main component is edited with \`flcm.edit\` and the structural verbs, as a frame is**, and every instance follows: its root takes a frame's whole vocabulary (so does a COMPONENT_SET, whose layout arranges its variants), and its sublayers are ordinary nodes to edit by id, \`append\` to, or \`remove\`. Two words exist only here, \`description\` and \`propertyDefinitions\`, the latter keyed by each property's current name (bare, or with its \`#suffix\`):
 
@@ -469,7 +481,7 @@ ${sample("propertyDefinitionEdits")}
 - **A new \`slot\` can't be declared here**: insert a bound frame instead (below).
 - **Renaming** re-suffixes the property and re-points every bound layer. **Deleting** frees the layers it drove.
 - **A type can't change** (Figma has no such call): delete and re-declare.
-- **A variant axis is not a definition.** A set's axes ARE its members' names, so rename the member components; a \`propertyDefinitions\` edit aimed at a variant is refused pointing at the set.
+- **A variant axis is not a definition.** A set's axes ARE its members' names. Rename an axis's values on the set with \`variantOptions\` (\`{ Tone: { variantOptions: ["Light", "Dark"] } }\`): values match by name, so a reordered list renames nothing, and only the values the list drops are renamed, in order, to the ones it adds. Two values can't swap names in one call. A \`propertyDefinitions\` edit aimed at a variant is refused pointing at the set.
 
 ### Binding a layer — \`componentPropertyReferences\` under edit
 
@@ -493,7 +505,7 @@ Every name must already be declared, except a \`slot\` naming a property that do
 
 export const INSTANCES_INTRO = `Create an instance with \`{ type: "INSTANCE", componentId: componentTarget }\`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
 
-componentProperties maps property names to values. overrides maps component-relative sublayer paths to edit deltas. An omitted prop follows its component. Root appearance and layout props are overrides too.
+componentProperties maps property names to values. overrides maps sublayers to edit deltas, keyed first by **layer name path**: \`overrides: { Name: { text: "Cauliflower" }, "Copy/Title": { text: "…" } }\`. Each name matches a layer exactly, case and all, anywhere under the one before it, and the first searches the whole instance; hidden layers and the layers of nested instances count, so \`{ "Store link": { visible: true } }\` and \`"Status/Label"\` work. A name path finds its layer in whichever variant the instance shows, though each variant's ids differ. A key matching two layers is refused, listing each by a key that reaches it alone; a name holding \`/\` (\`Icon/Check\`) needs no escaping. A key shaped like an id is an **id path**, as \`get\` prints it (\`"11:9"\`, \`"11:9;11:14"\` inside a nested instance), and belongs to one variant. Two keys reaching one layer merge where they agree. An omitted prop follows its component. Root appearance and layout props are overrides too.
 
 A slot is declared on the component (the components section); an instance fills it with plain specs under \`slots\`, keyed by the slot's name: \`slots: { Content: [{ type: "TEXT", text: "Hi" }] }\`. A slot's name is the same in every variant while its path is not, so one name fills that slot whichever variant the instance shows, and a read reports filled slots the same way. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise. A slot inside a NESTED instance belongs to that instance's component, so its content stays at its path: \`overrides["11:9;11:14"].children\`.`;
 
@@ -505,11 +517,11 @@ ${sample("instanceEdits")}
 
 - **A frame's words** are root-level overrides, including the layout gates, which read the live mode.
 - **\`componentProperties\`** resolve against the component the instance is on now. An unnamed axis keeps its value: \`{ State: "Hover" }\` on \`Size=Large\` selects \`Size=Large, State=Hover\`. The instance keeps its id; its sublayer ids become the new variant's.
-- **\`overrides\`** edit the live sublayers \`I<instanceId>;<path>\` (\`find({ within: inst })\` locates them; \`flcm.edit\` on one is the same write), so a text delta resolves against the font that sublayer really has.
+- **\`overrides\`** edit the live sublayers, a name path finding them in the live instance (so a swapped nested instance's own layers count), and a text delta resolves against the font that sublayer really has. \`flcm.edit\` on a sublayer's id \`I<instanceId>;<path>\` is the same write.
 - **\`slots\`** name slots of the component the instance shows once the delta lands, so a variant change and its slot content can share one delta.
 - **\`componentId\`** swaps to a COMPONENT, or a COMPONENT_SET (its default variant unless \`componentProperties\` in the same delta pick one). Figma carries across the overrides it can match; the rest fall back to the new component's values.
 
-**One delta, one order:** swap → properties → root words → overrides; override paths resolve against the incoming component.`;
+**One delta, one order:** swap → properties → root words → overrides; override keys resolve against the incoming component.`;
 
 // Prose half of the reference's "What an instance takes" section; reference.ts prints the rule
 // table under it from instance-write-policy.ts, so the refusals and their fixes are never restated here.
@@ -528,7 +540,7 @@ On an instance, each of these resolves against the live component before the fir
 - an unknown property name, a wrong-typed value, or a variant combination the set lacks (selections are checked whole; the refusal lists those it has);
 - a slot property in \`componentProperties\` (its content goes under \`slots\`);
 - a slot name the component lacks (listing its slot names), or one slot's content stated both under \`slots\` and at its path in \`overrides\`;
-- an override path the resolved variant lacks (paths are per variant — a read of a sibling's doesn't apply), \`children\` at a non-slot path (listing the paths that are slots), a \`null\` where flcm has no removal word, or \`componentProperties\`/\`overrides\`/\`componentId\` inside an override entry.`;
+- a name path matching no layer or several (listing the keys to use), or an id path the resolved variant lacks: ids are per variant, so one read off a sibling variant is refused with the name path that reaches its layer here; \`children\` at a non-slot path (listing the paths that are slots), a \`null\` where flcm has no removal word, or \`componentProperties\`/\`overrides\`/\`componentId\` inside an override entry.`;
 
 // How to read comments differs by channel, so the caller supplies it.
 export const annotationsReference = (

@@ -188,9 +188,11 @@ class Node {
     // guards key off its presence, so the mock must declare it like the live API does.
     this.blendMode = "NORMAL";
     this.visible = true;
+    // Every SceneNode and PAGE carries export presets (ExportMixin); plain data, as written.
+    this.exportSettings = [];
     this.effects = [];
     this.rotation = 0;
-    if (["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE", "SLOT"].includes(type)) this.clipsContent = false;
+    if (["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE", "SLOT"].includes(type)) { this.clipsContent = false; this.overflowDirection = "NONE"; }
     // position: x/y honored directly; layoutPositioning='ABSOLUTE' lifts a child out of an auto-layout
     // parent's flow (so x/y apply, it can overlap, and it's excluded from the parent's hug measurement).
     this.x = 0;
@@ -475,6 +477,11 @@ class Node {
     }
     figma.currentPage.appendChild(copy);
     return copy;
+  }
+  // Live: the box changes and no child follows its constraints.
+  resizeWithoutConstraints(w, h) {
+    this._fixedW = this._bounded(w, "Width");
+    this._fixedH = this._bounded(h, "Height");
   }
   resize(w, h) {
     if (this.children) this._settleConstraintReflow();
@@ -1060,7 +1067,17 @@ class Node {
       throw new Error("Cannot call componentPropertyDefinitions on a variant — use the parent COMPONENT_SET");
     }
     if (this.type !== "COMPONENT" && this.type !== "COMPONENT_SET") return undefined;
-    return JSON.parse(JSON.stringify(this._defs || {}));
+    const defs = JSON.parse(JSON.stringify(this._defs || {}));
+    if (this.type !== "COMPONENT_SET") return defs;
+    // Live derives a set's axes from its variants' names, in the order they first appear.
+    for (const [name, def] of Object.entries(defs)) if (def.type === "VARIANT") delete defs[name];
+    for (const member of this.children) {
+      for (const [axis, value] of Object.entries(member.variantProperties || {})) {
+        const def = defs[axis] || (defs[axis] = { type: "VARIANT", defaultValue: value, variantOptions: [] });
+        if (!def.variantOptions.includes(value)) def.variantOptions.push(value);
+      }
+    }
+    return defs;
   }
   set componentPropertyDefinitions(v) { this._defs = v; }
   // Returns the suffixed name, like live ("Label#<id>"); a VARIANT axis keeps its bare name.
@@ -1392,7 +1409,7 @@ const MIRRORED_FIELDS = ["name", "layoutMode", "itemSpacing", "paddingTop", "pad
   "paddingLeft", "primaryAxisAlignItems", "counterAxisAlignItems", "primaryAxisSizingMode",
   "counterAxisSizingMode", "_layoutGrow", "_layoutAlign", "layoutPositioning", "_strokeWeights", "strokeAlign",
   "_corners", "opacity", "visible", "rotation", "_characters", "fontSize", "textAutoResize",
-  "fills", "strokes", "effects", "clipsContent", "_fixedW", "_fixedH"];
+  "fills", "strokes", "effects", "clipsContent", "overflowDirection", "_fixedW", "_fixedH"];
 
 const MIRRORED_SUBLAYER_FIELDS = ["_x", "_y"];
 
@@ -1562,8 +1579,8 @@ export function seedVariables({ collection: name = "Tokens", modes = ["Default"]
   return byName;
 }
 
-// A new variable's value in each mode, until a live probe says what Figma gives it.
-const NEW_VARIABLE_VALUE = { COLOR: { r: 0, g: 0, b: 0, a: 1 }, FLOAT: 0, STRING: "", BOOLEAN: false };
+// What Figma gives a new variable in each mode, and every variable in a mode added later (live, 2026-11-23).
+const NEW_VARIABLE_VALUE = { COLOR: { r: 1, g: 1, b: 1, a: 1 }, FLOAT: 0, STRING: "String value", BOOLEAN: false };
 
 // The collection and variable objects seeds and the plugin's own create calls share, with the
 // methods defineDesignTokens writes through. `modeLimit` mimics a plan's mode cap, as live words it.
@@ -1580,7 +1597,7 @@ function makeCollection(name, modeNames, remote = false) {
       collection.modes.push(added);
       for (const variableId of collection.variableIds) {
         const variable = tokenStore.variables.get(variableId);
-        variable.valuesByMode[added.modeId] = variable.valuesByMode[collection.defaultModeId];
+        variable.valuesByMode[added.modeId] = NEW_VARIABLE_VALUE[variable.resolvedType];
       }
       return added.modeId;
     },

@@ -78,6 +78,12 @@ const plainFrame = fileResponse("Plain Frame", [
     layoutSizingVertical: "FIXED",
     cornerRadius: 8,
     opacity: 0.9,
+    // REST states every preset whole: 1× and an empty suffix are defaults the read leaves out.
+    exportSettings: [
+      { format: "PNG", suffix: "", constraint: { type: "SCALE", value: 1 } },
+      { format: "PNG", suffix: "@2x", constraint: { type: "SCALE", value: 2 } },
+      { format: "SVG", suffix: "", constraint: { type: "SCALE", value: 1 } },
+    ],
     fills: [
       { type: "SOLID", color: { r: 1, g: 1, b: 1, a: 1 }, visible: true },
       { type: "SOLID", color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 0.1, visible: true },

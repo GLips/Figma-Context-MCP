@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 
 import { render } from "./structure.js";
+import { edit } from "./edit.js";
+import { editMany } from "./edit-many.js";
 
 createFigmaMock();
 
@@ -61,6 +63,33 @@ test("scale must be a positive number — the word exists so art can't stretch",
   for (const scale of [0, -2, "2" as never, Infinity]) {
     await assert.rejects(render({ type: "VECTOR", d: "M0 0 L10 10", scale }), /spec\.scale: must be a positive number/);
   }
+});
+
+test("edit and editMany redraw a live path with d or vectorPaths, keeping its box", async () => {
+  const out = await render({ type: "VECTOR", d: "M0 0 L10 20", stroke: "#111" });
+  await edit(out.id, { width: 30, height: 30 });
+  await edit(out.id, { d: "M15 18 L9 12 L15 6" });
+  const node = await figma.getNodeByIdAsync(out.id);
+  assert.deepEqual(node.vectorPaths, [{ windingRule: "NONZERO", data: "M15 18 L9 12 L15 6" }]);
+  assert.deepEqual([node.width, node.height], [30, 30]);
+
+  const paths = [{ data: "M0 0 L8 0 L0 8 Z", windingRule: "EVENODD" as const }];
+  await editMany([{ id: out.id, vectorPaths: paths, fill: "#6366F1" }]);
+  assert.deepEqual(node.vectorPaths, paths);
+  assert.deepEqual([node.width, node.height], [30, 30]);
+  assert.equal(node.fills[0].type, "SOLID");
+});
+
+test("scale beside new path data sizes a live path exactly as render sizes a new one", async () => {
+  const drawn = await render({ type: "VECTOR", d: "M15 18 L9 12 L15 6", stroke: "#111", scale: 3 });
+  const live = await render({ type: "VECTOR", d: "M0 0 L40 40", stroke: "#111" });
+  await edit(live.id, { d: "M15 18 L9 12 L15 6", scale: 3 });
+  const [a, b] = await Promise.all([figma.getNodeByIdAsync(drawn.id), figma.getNodeByIdAsync(live.id)]);
+  assert.deepEqual([b.width, b.height], [a.width, a.height]);
+  assert.deepEqual(b.vectorPaths, a.vectorPaths);
+
+  await assert.rejects(edit(live.id, { scale: 2 }), /flcm\.edit\.scale: scale sizes the path that d or vectorPaths draws, and this edit draws none/);
+  await assert.rejects(edit(live.id, { d: "M0 0 L1 1", scale: 2, width: 10 }), /scale and width\/height both size the path/);
 });
 
 test("VECTOR builds a VECTOR carrying markup; render yields a FRAME with clipsContent cleared", async () => {

@@ -48,7 +48,6 @@ export interface SimplifiedLayout {
   // when children overlap. Value is the child's original index in `parent.children`
   // (higher = drawn on top).
   zIndex?: number;
-  overflowScroll?: ("x" | "y")[];
 }
 
 /**

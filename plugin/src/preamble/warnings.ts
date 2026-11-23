@@ -13,7 +13,7 @@ export type { WarningRecord } from "@framelink/core";
 // through.
 
 /** What a condition is about; together with the node it describes, its key. */
-export type ConditionRule = "overflow" | "root-overlap" | "text-cut-off" | "text-spill";
+export type ConditionRule = "overflow" | "root-overlap" | "text-cut-off" | "text-spill" | "variant-binding-gap";
 
 /** A child a clipping container crops partly: folded into one summary line per run. */
 export interface ClippedCrop { id: string; amount: number }

@@ -59,8 +59,8 @@ const EXAMPLE_META: Record<ExampleId, Omit<Example, "code">> = {
     title: "Use a component from the file",
     intro:
       "Find the component by name and read it first: `get`'s `components` sidecar lists its property " +
-      "names, variant options and sublayer paths. Pick a variant by its axes in `componentProperties`, and " +
-      "change a sublayer by its path in `overrides`.",
+      "names and variant options. Pick a variant by its axes in `componentProperties`, and change a sublayer " +
+      "by its layer name in `overrides`, which reaches it in every variant.",
   },
 };
 

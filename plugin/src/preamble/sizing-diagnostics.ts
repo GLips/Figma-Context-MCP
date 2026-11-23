@@ -97,6 +97,12 @@ function clampingBound(node: SizingNode, axis: "width" | "height", requested: nu
 }
 
 /**
+ * What authorized a resize: an authorized layout, or the authorized edit plan of a path redraw, which
+ * may name no layout word at all. Either carries the instance context a miss is judged by.
+ */
+export type SizingAuthority = Pick<AuthorizedLayout, "context">;
+
+/**
  * THE resize: every planned resize in the preamble lands through here (px own sizing, percent,
  * cover, aspect ratio, a path's scale, a vector's kept box), and is read back on the `checks` axes
  * (both by default). A clamp excuses only the value its min/max allows. On a layer an instance
@@ -104,7 +110,7 @@ function clampingBound(node: SizingNode, axis: "width" | "height", requested: nu
  * miss is a gap in it. Anywhere else, the instance root and slot content included, it is a warning.
  */
 export function resizeToPlannedSize(
-  node: SizingNode, layout: AuthorizedLayout, size: { width: number; height: number }, checks: { width?: boolean; height?: boolean } = { width: true, height: true },
+  node: SizingNode, layout: SizingAuthority, size: { width: number; height: number }, checks: { width?: boolean; height?: boolean } = { width: true, height: true },
 ): void {
   trackSizing(node);
   node.resize(size.width, size.height);
@@ -137,6 +143,15 @@ export function resizeToPlannedSize(
 export function restoreSizeAfterFlip(node: SizingNode, size: { width: number; height: number }): void {
   if (Math.abs(size.width - node.width) > 0.01 || Math.abs(size.height - node.height) > 0.01) node.resize(size.width, size.height);
 }
+/**
+ * Grow a free-form container's box to hold children placed past its edge (a component set's new
+ * variants). Without constraints, so no child pinned right or bottom moves or stretches. Untracked:
+ * no word asked for this size, so there is nothing to read back against.
+ */
+export function growToHoldChildren(node: SizingNode & { resizeWithoutConstraints(width: number, height: number): void }, size: { width: number; height: number }): void {
+  if (size.width > node.width || size.height > node.height) node.resizeWithoutConstraints(Math.max(node.width, size.width), Math.max(node.height, size.height));
+}
+
 /**
  * Accept every clamp the call's last resize of a node ended in. Measured once all writes have
  * landed, before the finalizer observes: a built node is sized before it is attached, and Figma

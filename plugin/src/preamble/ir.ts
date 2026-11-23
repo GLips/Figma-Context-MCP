@@ -85,6 +85,21 @@ export interface VariableModeRef {
   word: string;
 }
 export type TokenRef = VariableRef | StyleRef | VariableModeRef;
+
+/** Which axes a frame scrolls on; an absent axis is one the write leaves as it stands. */
+export interface ScrollAxes { x?: boolean; y?: boolean }
+type FigmaOverflowDirection = "NONE" | "HORIZONTAL" | "VERTICAL" | "BOTH";
+
+export function scrollAxesOf(direction: FigmaOverflowDirection | undefined): Required<ScrollAxes> {
+  return { x: direction === "HORIZONTAL" || direction === "BOTH", y: direction === "VERTICAL" || direction === "BOTH" };
+}
+
+/** The direction `scrolls` lands as over a node now scrolling `live`. */
+export function overflowDirectionFor(scrolls: ScrollAxes, live: FigmaOverflowDirection | undefined): FigmaOverflowDirection {
+  const held = scrollAxesOf(live);
+  const x = scrolls.x ?? held.x, y = scrolls.y ?? held.y;
+  return x && y ? "BOTH" : x ? "HORIZONTAL" : y ? "VERTICAL" : "NONE";
+}
 // A leaf a variable can stand in for: the literal, or the variable bound in its place.
 export type Bindable<T = number> = T | VariableRef;
 
@@ -375,9 +390,19 @@ export interface WriteLayout {
 //              Sizing words apply to the canvas; fills/strokes repaint the vectors INSIDE it.
 // Both arms are normalized at compile time (path data is already Figma's absolute M/L/C/Q/Z subset
 // by the time it reaches the bridge), so the render side never re-parses author input.
-export type WriteVectorSource =
-  | { kind: "path"; paths: Readonly<NonNullable<SimplifiedNode["vectorPaths"]>>; scale?: number }
-  | { kind: "svg"; markup: string };
+export type WriteVectorSource = PathVectorSource | { kind: "svg"; markup: string };
+/** The path arm, which an edit of a live path also carries: with no `scale` there, the vector keeps its box. */
+export type PathVectorSource = { kind: "path"; paths: Readonly<NonNullable<SimplifiedNode["vectorPaths"]>>; scale?: number };
+
+/**
+ * One export preset in Figma's own shape. Only a raster carries a constraint; the platform options
+ * (contentsOnly, useAbsoluteBounds, colorProfile, svg*) are never written, so Figma's defaults hold.
+ */
+export interface WriteExportSetting {
+  format: "JPG" | "PNG" | "SVG" | "PDF";
+  constraint?: { type: "SCALE" | "WIDTH" | "HEIGHT"; value: number };
+  suffix: string;
+}
 
 // A WriteNode's props without the `type` discriminant — the shape edit's partial delta compiles to
 // (a delta nudges an existing node, so it never carries a createable type), and what the prop
@@ -417,12 +442,15 @@ export interface WriteProps {
   blendMode?: WriteBlendMode; // author `blend` (CSS mix-blend-mode → Figma BlendMode); applied in buildNode (shared: every node has one)
   borderRadius?: CornerRadii<Bindable>;
   clip?: boolean;     // clipsContent
+  // overflowDirection, per axis: an axis left out keeps the live node's, so the bridge merges.
+  scrolls?: ScrollAxes;
   rotation?: number;  // degrees (write-add; read does not surface it)
   // On every SceneNode, like blendMode — part of the shared vocabulary edit allows even on node
   // types flcm can't create (GROUP/INSTANCE/…). The read side never surfaces either: find/get
   // cover the RENDERED document, so a hidden node is invisible to reads by design.
   visible?: boolean;
   locked?: boolean;
+  exportSettings?: WriteExportSetting[];
   layout?: WriteLayout;
   children?: WriteChild[];
   // INSTANCE only — the three component words, carried RAW rather than compiled. A component
@@ -471,7 +499,8 @@ export type ComponentPropertyDefinitions = Record<string, ComponentPropertyDefin
 // shapes in one: a name the component doesn't have yet ADDS (create's own rules — bound by another
 // entry of the same editMany), a name it has RENAMES (`name`), and `null` DELETES. `name` is the one
 // word here with no read spelling: a read reports a property's name as the key, so renaming needs a
-// word of its own. `type` and `variantOptions` may restate what a read reports, as a no-op.
+// word of its own. `type` may restate what a read reports, as a no-op. On a set's axis,
+// `variantOptions` renames values, matched by name (component-edit.ts planVariantValueRenames).
 export interface ComponentPropertyDefinitionEdit {
   type?: "boolean" | "text" | "instance_swap" | "slot" | "variant";
   variantOptions?: string[];
@@ -506,6 +535,8 @@ export interface ComponentEditWords {
 // in the set's axes. One entry shape — the axes are what a set is made of, so there is no
 // bare-component form to guess a name from.
 export interface VariantEntryInput { component: Target; variant: Record<string, string> }
+// `variant` names only the axes the copy changes; the rest are its `from`'s.
+export interface VariantAddEntryInput { from: Target; variant: Record<string, string> }
 
 // A component property value as authored: the read shape's own scalar (`Record<name, boolean |
 // string>`), plus a Target for an instance-swap property — the read reports a swap value as the

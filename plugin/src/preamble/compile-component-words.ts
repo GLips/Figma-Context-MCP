@@ -13,6 +13,7 @@ import {
 } from "./ir.js";
 import { rejectUnknownKeys, rejectNonDeltaWords, own, words } from "./validate.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
+import { isNodeIdShaped } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
 
 // The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
@@ -125,7 +126,7 @@ export function compilePropertyDefinitionEditBag(raw: unknown, subject: string):
 export function compileOverrideBag(raw: unknown, subject: string): Record<string, OverrideDeltaInput> {
   const where = subject + ".overrides";
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new FlcmError("authoring", 'must be an object of deltas by sublayer path, e.g. { "11:9": { text: "Save" } } — got ' + JSON.stringify(raw) + ".", { path: where });
+    throw new FlcmError("authoring", 'must be an object of deltas by layer name path or id path, e.g. { Title: { text: "Save" } } — got ' + JSON.stringify(raw) + ".", { path: where });
   }
   const out: Record<string, OverrideDeltaInput> = {};
   for (const path of Object.keys(raw)) {
@@ -138,7 +139,7 @@ export function compileOverrideBag(raw: unknown, subject: string): Record<string
           throw new FlcmError(
             "authoring",
             "`" + word + "` reaches a NESTED instance's own component, which an override path can't address — the path names a sublayer, and the tree behind it is what this call is still deciding. " +
-              'Edit that instance directly once this call lands: flcm.edit("I<instanceId>;' + path + '", { ' + word + ": … }).",
+              "Edit that instance directly once this call lands: " + nestedInstanceEditHint(path, word) + ".",
             { path: at },
           );
         }
@@ -159,6 +160,39 @@ export function compileOverrideBag(raw: unknown, subject: string): Record<string
     out[path] = delta as OverrideDeltaInput;
   }
   return out;
+}
+
+/**
+ * Two statements of one sublayer's override as one delta: a word both give with the same value
+ * merges, and a word they give different values is two answers to one question, refused through
+ * `refuse`, which names the two statements. The one rule wherever two keys reach the same layer.
+ */
+export function mergeAgreeingOverrideWords(
+  first: Readonly<Record<string, unknown>>, second: Readonly<Record<string, unknown>>, refuse: (word: string) => FlcmError,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...first };
+  for (const [word, value] of Object.entries(second)) {
+    if (Object.prototype.hasOwnProperty.call(merged, word) && !sameAuthoredData(merged[word], value)) throw refuse(word);
+    merged[word] = value;
+  }
+  return merged;
+}
+
+/** Structural equality over the plain data copySpec guarantees; key order is not a difference. */
+function sameAuthoredData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const [ka, kb] = [Object.keys(a), Object.keys(b)];
+  return ka.length === kb.length && ka.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameAuthoredData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
+// How to reach a nested instance an override key names: by its sublayer id when the key is an id
+// path, and by finding it inside the instance when it is a name path, which no id spells.
+function nestedInstanceEditHint(key: string, word: string): string {
+  if (isNodeIdShaped(key)) return 'flcm.edit("I<instanceId>;' + key + '", { ' + word + ": … })";
+  const name = key.slice(key.lastIndexOf("/") + 1);
+  return "find the layer " + JSON.stringify(key) + " inside the instance (flcm.find({ name: " + JSON.stringify(name) + ", within: instance })) and flcm.edit it with { " + word + ": … }";
 }
 
 function assertSlotContentShape(raw: unknown, at: string): void {

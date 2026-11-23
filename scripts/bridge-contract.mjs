@@ -36,13 +36,19 @@ import { LinkCredentialStore, linkProof } from "../src/commercial/plugin-bridge/
 import { mintSessionHandle } from "../src/commercial/plugin-bridge/session-handle.ts";
 import { mintExecutionId } from "../src/commercial/execution-id.ts";
 import { PROTOCOL_VERSION, WS_PORT_BLOCK } from "../plugin/src/protocol.ts";
+import {
+  reserveFreeLoopbackPort,
+  reserveFreeLoopbackPorts,
+} from "../src/tests/fixtures/free-ports.ts";
 import { buildSandboxPreamble } from "../plugin/src/preamble/index.mjs";
 import {
   loopbackFile,
   startLoopbackPlugin,
 } from "../src/commercial/tests/fixtures/loopback-plugin.ts";
 
-const PORT = 19876;
+// Every port is one the OS just handed out, never a literal, so contract runs in several worktrees
+// at once never collide.
+const PORT = await reserveFreeLoopbackPort();
 const URL = `ws://127.0.0.1:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A running run's heartbeat, as the plugin sends it while its thread is free.
@@ -402,14 +408,18 @@ await wait(150);
 // Grants key on the installation credential as well as the project path: a server paired under
 // another state dir announces the same project, and the same plugin (same storage, same file) must
 // still ask. The path alone is forgeable; the pairing is not.
-const PORT_SQUAT = 19878;
+const PORT_SQUAT = await reserveFreeLoopbackPort();
 const squatBridge = bridgeOn(PORT_SQUAT);
 await wait(150);
 const squatted = await realPlugin(PORT_SQUAT, { storage: pluginStorage, file: contractFile });
 await pairByPanel(squatBridge, squatted);
 const squatBinding = await target(squatBridge, contractDocument, 300);
 assert.deepEqual(
-  { kind: squatBinding.kind, block: squatBinding.block?.kind, file: squatBinding.block?.wait?.fileName },
+  {
+    kind: squatBinding.kind,
+    block: squatBinding.block?.kind,
+    file: squatBinding.block?.wait?.fileName,
+  },
   { kind: "blocked", block: "grant-pending", file: contractFile.name },
   "a same-project server on another installation holds no grant",
 );
@@ -419,7 +429,7 @@ squatBridge.stop();
 await wait(150);
 
 // --- One state dir, one pairing: every server on it authenticates the plugin unprompted ---
-const PAIRED_DIR_PORTS = [19893, 19894];
+const PAIRED_DIR_PORTS = await reserveFreeLoopbackPorts(2);
 const sharedPairingDir = freshStateDir();
 const firstOnDir = bridgeOn(PAIRED_DIR_PORTS[0], { stateDir: sharedPairingDir });
 const secondOnDir = bridgeOn(PAIRED_DIR_PORTS[1], { stateDir: sharedPairingDir });
@@ -440,9 +450,10 @@ await wait(150);
 const sharedDir = freshStateDir();
 const restartFile = loopbackFile("Restart file");
 const restartStorage = new Map();
-const bridgeR1 = bridgeOn(19879, { stateDir: sharedDir });
+const [RESTART_PORT, SIBLING_PORT] = await reserveFreeLoopbackPorts(2);
+const bridgeR1 = bridgeOn(RESTART_PORT, { stateDir: sharedDir });
 await wait(150);
-const r1 = await realPlugin(19879, { storage: restartStorage, file: restartFile });
+const r1 = await realPlugin(RESTART_PORT, { storage: restartStorage, file: restartFile });
 await pairByPanel(bridgeR1, r1);
 const restartDocument = r1.documentId();
 const r1Binding = target(bridgeR1, restartDocument);
@@ -452,10 +463,13 @@ r1.close();
 bridgeR1.stop();
 await wait(150);
 
-const bridgeR2 = bridgeOn(19879, { stateDir: sharedDir });
-const bridgeSibling = bridgeOn(19883, { stateDir: sharedDir });
+const bridgeR2 = bridgeOn(RESTART_PORT, { stateDir: sharedDir });
+const bridgeSibling = bridgeOn(SIBLING_PORT, { stateDir: sharedDir });
 await wait(150);
-const r2 = await realPlugin([19879, 19883], { storage: restartStorage, file: restartFile });
+const r2 = await realPlugin([RESTART_PORT, SIBLING_PORT], {
+  storage: restartStorage,
+  file: restartFile,
+});
 await linkOf(bridgeR2);
 await linkOf(bridgeSibling);
 assert.equal(r2.showsPairingCode(), false, "the restarted server needs no pairing");
@@ -482,7 +496,7 @@ bridgeSibling.stop();
 await wait(150);
 
 // A bridge stopped mid-bind disowns the bind the OS already accepted: `listening` fires regardless.
-const FREE_PORT = 19886;
+const FREE_PORT = await reserveFreeLoopbackPort();
 const bridgeD4 = bridgeOn(FREE_PORT, { stateDir: sharedDir });
 bridgeD4.stop();
 await wait(300);
@@ -510,7 +524,7 @@ await wait(150);
 // --- Link setup refuses another protocol: HELLO alone, nothing after, and a call is told why ---
 // A call waits out a link still in HELLO rather than guess; whatever the answer, a stale plugin is
 // never challenged, offered a code, or sent code.
-const RACE_PORT = 19888;
+const RACE_PORT = await reserveFreeLoopbackPort();
 const raceUrl = `ws://127.0.0.1:${RACE_PORT}`;
 const raceBridge = bridgeOn(RACE_PORT, { nonRunRequestTimeoutMs: 500 });
 await wait(150);
@@ -575,7 +589,8 @@ raceBridge.stop();
 await wait(150);
 
 // --- Port-block discovery: two servers sharing a block bind distinct ports ---
-const BLOCK = [19890, 19891];
+// The relay probes the block in order, so any two free ports stand in for adjacent ones.
+const BLOCK = await reserveFreeLoopbackPorts(2);
 const bridgeA = bridgeOn(BLOCK);
 await wait(150);
 const bridgeB = bridgeOn(BLOCK);
@@ -611,7 +626,7 @@ console.log(
 // --- A requested cancel: never abandoned; the cancel is ANSWERED ---
 // A run its caller cancels is CANCELLED with a run-scoped, id-less CANCEL, and the caller's
 // rejection is worded from the plugin's answer — "never executed; retry" and "inspect the canvas" differ.
-const PORT_T = 19895;
+const PORT_T = await reserveFreeLoopbackPort();
 const bridgeT = bridgeOn(PORT_T);
 await wait(150);
 const framesT = [];
@@ -651,7 +666,7 @@ await wait(150);
 // The plugin's CHANNEL_REQUEST (its own id namespace, tagged with the run) is answered by a typed
 // CHANNEL_RESPONSE, and the run awaiting it completes in ONE run; a request for a run the server no
 // longer tracks is refused. Driven by a raw socket speaking the plugin's half on a timetable.
-const PORT_I = 19896;
+const PORT_I = await reserveFreeLoopbackPort();
 const servedBatches = [];
 const bridgeI = bridgeOn(PORT_I, {
   capabilities: new Map([
@@ -757,7 +772,7 @@ bridgeI.stop();
 await wait(150);
 
 // --- Reverse-channel guards: only a code run can be drawn on ---
-const PORT_C = 19897;
+const PORT_C = await reserveFreeLoopbackPort();
 const bridgeC = bridgeOn(PORT_C, {
   capabilities: new Map([
     [
