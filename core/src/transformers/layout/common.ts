@@ -1,4 +1,10 @@
-import { printCssGap, printCssPx } from "../../css-values/index.js";
+import {
+  cssBoxSidesFromSnapshot,
+  cssGapFromSnapshot,
+  printCssBoxShorthand,
+  printCssGap,
+  printCssPx,
+} from "../../css-values/index.js";
 import { exhaustiveCheck, isFrameFamily, isInAutoLayoutFlow, pixelRound } from "../../utils.js";
 import type { NodeSnapshot } from "../../snapshot.js";
 import type { VariableReference } from "../../tokens.js";
@@ -218,6 +224,20 @@ export function shouldEmitFixedDimension(
   return !sizing || sizing === "FIXED";
 }
 
+/**
+ * Four px sides as a box shorthand (padding, a per-side stroke width), omitted when every side
+ * prints as 0: the CSS default, which a read leaves out.
+ */
+export function nonZeroBoxShorthand(sides: {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}): string | undefined {
+  if (Object.values(sides).every((side) => pixelRound(side) === 0)) return undefined;
+  return printCssBoxShorthand(cssBoxSidesFromSnapshot(sides));
+}
+
 // Zero is only meaningful as one half of a two-value shorthand (e.g. "0px 16px").
 // As a single value it's the CSS default — omit to match the project's convention.
 export function gapShorthand(rawRow?: number, rawCol?: number): string | undefined {
@@ -226,7 +246,7 @@ export function gapShorthand(rawRow?: number, rawCol?: number): string | undefin
   if (row === undefined && col === undefined) return undefined;
   if (row !== undefined && col !== undefined) {
     if (row === 0 && col === 0) return undefined;
-    return printCssGap({ row, column: col });
+    return printCssGap(cssGapFromSnapshot(row, col));
   }
   const single = (row ?? col)!;
   return single ? printCssPx(single) : undefined;

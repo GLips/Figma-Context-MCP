@@ -1,7 +1,12 @@
 import { isFrameFamily, isRectangleCornerRadii, pixelRound } from "./utils.js";
 import { buildSimplifiedLayout, gridFacts, type GridFacts } from "./transformers/layout.js";
 import { buildStrokeGeometry, paintSlot } from "./transformers/style.js";
-import { cssBlendModeFromFigma, printCssBorderRadius, printCssPx } from "./css-values/index.js";
+import {
+  cssBlendModeFromFigma,
+  cssCornerRadiiFromSnapshot,
+  printCssBorderRadius,
+  printCssPx,
+} from "./css-values/index.js";
 import { buildSimplifiedEffects } from "./transformers/effects.js";
 import { bindNumber, bindParts } from "./transformers/bound-values.js";
 import { styleReference } from "./tokens.js";
@@ -364,7 +369,9 @@ function extractVisuals(node: NodeSnapshot, result: SimplifiedNode): void {
     node.rectangleCornerRadii.some(Boolean)
   ) {
     const [topLeft, topRight, bottomRight, bottomLeft] = corners;
-    result.borderRadius = printCssBorderRadius({ topLeft, topRight, bottomRight, bottomLeft });
+    result.borderRadius = printCssBorderRadius(
+      cssCornerRadiiFromSnapshot({ topLeft, topRight, bottomRight, bottomLeft }),
+    );
   } else if (typeof node.cornerRadius === "number" && pixelRound(node.cornerRadius) !== 0) {
     result.borderRadius = printCssPx(node.cornerRadius);
   }

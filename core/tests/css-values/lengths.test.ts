@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cssBoxSidesFromSnapshot,
   cssLineHeightFromSnapshot,
   CssValueError,
   parseCssBorderRadius,
@@ -54,7 +55,9 @@ describe("the length codec", () => {
       bottom: 8,
       left: 48,
     });
-    expect(printCssBoxShorthand({ top: 4, right: 4, bottom: 4, left: 4.001 })).toBe("4px");
+    expect(
+      printCssBoxShorthand(cssBoxSidesFromSnapshot({ top: 4, right: 4, bottom: 4, left: 4.001 })),
+    ).toBe("4px");
     expect(refusal(() => parseCssBoxShorthand("1px 2px 3px 4px 5px")).offset).toBe(16);
     expect(refusal(() => parseCssBoxShorthand("12 48px")).expected).toMatch(/needs px/);
   });

@@ -11,6 +11,7 @@ import {
   gapShorthand,
   getChildStretch,
   layoutModeToSchema,
+  nonZeroBoxShorthand,
   resolveChildAxis,
   shouldEmitFixedDimension,
 } from "./layout/common.js";
@@ -20,7 +21,6 @@ import { bindNumber, bindParts } from "./bound-values.js";
 import { variableReference } from "../tokens.js";
 import {
   cssGridTrackFromSnapshot,
-  printCssBoxShorthand,
   printCssGridTemplate,
   resolveNodeCssBox,
 } from "../css-values/index.js";
@@ -87,9 +87,7 @@ function buildSimplifiedFrameValues(n: NodeSnapshot): SimplifiedLayout {
     ["left", sides.left, bound?.paddingLeft],
   ]);
   if (boundPadding) frameValues.padding = boundPadding;
-  else if (Object.values(sides).some((side) => pixelRound(side) !== 0)) {
-    frameValues.padding = printCssBoxShorthand(sides);
-  }
+  else setIfDefined(frameValues, "padding", nonZeroBoxShorthand(sides));
 
   if (mode === "grid") {
     const cols = n.gridColumnTracks;

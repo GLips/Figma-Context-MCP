@@ -120,8 +120,8 @@ export function printCssPx(px: number): string {
 
 // ---- 1–4 value shorthands: padding, a per-side border width, border-radius ----
 
-/** Four px sides, top first and clockwise, as CSS's box shorthands order them. */
-export interface CssSides<T = number> {
+/** Four sides, top first and clockwise, as CSS's box shorthands order them. */
+interface CssSides<T> {
   readonly top: T;
   readonly right: T;
   readonly bottom: T;
@@ -129,8 +129,8 @@ export interface CssSides<T = number> {
 }
 export type CssBoxSides = CssBranded<"CssBoxSides", CssSides<CssPxLength>>;
 
-/** Four corner radii in px, clockwise from the top-left: border-radius's order, and Figma's. */
-export interface CssCorners<T = number> {
+/** Four corners, clockwise from the top-left: border-radius's order, and Figma's. */
+interface CssCorners<T> {
   readonly topLeft: T;
   readonly topRight: T;
   readonly bottomRight: T;
@@ -192,11 +192,33 @@ export function parseCssBorderRadius(value: unknown): CssCornerRadii {
   });
 }
 
+/** A producer's four px sides, as the box shorthand printer takes them. */
+export function cssBoxSidesFromSnapshot(sides: CssSides<number>): CssBoxSides {
+  const { top, right, bottom, left } = sides;
+  return brandCssValue("CssBoxSides", {
+    top: brandCssPxLength(top),
+    right: brandCssPxLength(right),
+    bottom: brandCssPxLength(bottom),
+    left: brandCssPxLength(left),
+  });
+}
+
+/** A producer's four px corner radii, as the border-radius printer takes them. */
+export function cssCornerRadiiFromSnapshot(corners: CssCorners<number>): CssCornerRadii {
+  const { topLeft, topRight, bottomRight, bottomLeft } = corners;
+  return brandCssValue("CssCornerRadii", {
+    topLeft: brandCssPxLength(topLeft),
+    topRight: brandCssPxLength(topRight),
+    bottomRight: brandCssPxLength(bottomRight),
+    bottomLeft: brandCssPxLength(bottomLeft),
+  });
+}
+
 /**
  * Four sides as the shortest CSS shorthand that means them: one value when all agree, then two,
  * then three. Each side rounds first, so sides that differ only below print precision collapse.
  */
-export function printCssBoxShorthand(sides: CssSides): string {
+export function printCssBoxShorthand(sides: CssBoxSides): string {
   const [top, right, bottom, left] = [sides.top, sides.right, sides.bottom, sides.left].map(
     printCssPx,
   );
@@ -207,13 +229,15 @@ export function printCssBoxShorthand(sides: CssSides): string {
 }
 
 /** Four corners as border-radius's shortest shorthand, by the box shorthand's rule. */
-export function printCssBorderRadius(corners: CssCorners): string {
-  return printCssBoxShorthand({
-    top: corners.topLeft,
-    right: corners.topRight,
-    bottom: corners.bottomRight,
-    left: corners.bottomLeft,
-  });
+export function printCssBorderRadius(corners: CssCornerRadii): string {
+  return printCssBoxShorthand(
+    brandCssValue("CssBoxSides", {
+      top: corners.topLeft,
+      right: corners.topRight,
+      bottom: corners.bottomRight,
+      left: corners.bottomLeft,
+    }),
+  );
 }
 
 // ---- gap ----
@@ -241,8 +265,13 @@ export function parseCssGap(value: unknown): CssGap {
   return brandCssValue("CssGap", { row, column });
 }
 
+/** A producer's row and column gaps in px, as the gap printer takes them. */
+export function cssGapFromSnapshot(row: number, column: number): CssGap {
+  return brandCssValue("CssGap", { row: brandCssPxLength(row), column: brandCssPxLength(column) });
+}
+
 /** A gap, printed: one value when both axes agree at print precision. */
-export function printCssGap(gap: { readonly row: number; readonly column: number }): string {
+export function printCssGap(gap: CssGap): string {
   const row = printCssPx(gap.row);
   const column = printCssPx(gap.column);
   return row === column ? row : `${row} ${column}`;

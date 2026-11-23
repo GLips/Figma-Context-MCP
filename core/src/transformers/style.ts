@@ -6,7 +6,8 @@ import type {
 } from "../snapshot.js";
 import type { SimplifiedNode } from "../types.js";
 import { isVisible, pixelRound } from "../utils.js";
-import { printCssBoxShorthand, printCssPx } from "../css-values/index.js";
+import { printCssPx } from "../css-values/index.js";
+import { nonZeroBoxShorthand } from "./layout/common.js";
 import { styleReference, variableReference, type VariableReference } from "../tokens.js";
 import { bindParts, type BoundSides } from "./bound-values.js";
 
@@ -133,9 +134,7 @@ export function buildStrokeGeometry(n: NodeSnapshot): StrokeGeometry {
 
   if (n.individualStrokeWeights) {
     const sides = n.individualStrokeWeights;
-    strokes.strokeWidth = Object.values(sides).some((side) => pixelRound(side) !== 0)
-      ? printCssBoxShorthand(sides)
-      : undefined;
+    strokes.strokeWidth = nonZeroBoxShorthand(sides);
   }
 
   const weight = n.strokeWeight ?? 0;

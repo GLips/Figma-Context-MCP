@@ -1,7 +1,7 @@
 import { hasGridLayout, isFrameFamily, isLayout } from "../../utils.js";
 import { anyRectsOverlap } from "../../rect.js";
 import type { NodeSnapshot } from "../../snapshot.js";
-import { printCssGridPlacement } from "../../css-values/index.js";
+import { cssGridPlacementFromSnapshot, printCssGridPlacement } from "../../css-values/index.js";
 import type { SimplifiedLayout } from "./common.js";
 
 /**
@@ -167,11 +167,11 @@ export function buildGridChildPositioning(
   const rowSpan = n.gridRowSpan ?? 1;
 
   if (!grid.packed) {
-    out.gridColumn = printCssGridPlacement({ anchor: n.gridColumnAnchorIndex ?? 0, span: colSpan });
-    out.gridRow = printCssGridPlacement({ anchor: n.gridRowAnchorIndex ?? 0, span: rowSpan });
+    out.gridColumn = printGridPlacement({ anchor: n.gridColumnAnchorIndex ?? 0, span: colSpan });
+    out.gridRow = printGridPlacement({ anchor: n.gridRowAnchorIndex ?? 0, span: rowSpan });
   } else {
-    if (colSpan > 1) out.gridColumn = printCssGridPlacement({ span: colSpan });
-    if (rowSpan > 1) out.gridRow = printCssGridPlacement({ span: rowSpan });
+    if (colSpan > 1) out.gridColumn = printGridPlacement({ span: colSpan });
+    if (rowSpan > 1) out.gridRow = printGridPlacement({ span: rowSpan });
   }
 
   const hAlign = n.gridChildHorizontalAlign;
@@ -198,4 +198,8 @@ export function buildGridChildPositioning(
   }
 
   return out;
+}
+
+function printGridPlacement(placement: { anchor?: number; span: number }): string {
+  return printCssGridPlacement(cssGridPlacementFromSnapshot(placement));
 }

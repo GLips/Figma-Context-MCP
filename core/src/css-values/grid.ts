@@ -182,11 +182,16 @@ export function parseCssGridPlacement(text: unknown): CssGridPlacement {
   throw new CssValueError(text, values[0]?.offset ?? 0, GRID_PLACEMENT_FORMS);
 }
 
-/** A placement, printed: an anchored line with its span when wider than 1, or a bare span. */
-export function printCssGridPlacement(placement: {
+/** A producer's placement: an anchor track (0-based), absent for auto, and a span. */
+export function cssGridPlacementFromSnapshot(placement: {
   readonly anchor?: number;
   readonly span: number;
-}): string {
+}): CssGridPlacement {
+  return brandCssValue("CssGridPlacement", placement);
+}
+
+/** A placement, printed: an anchored line with its span when wider than 1, or a bare span. */
+export function printCssGridPlacement(placement: CssGridPlacement): string {
   const { anchor, span } = placement;
   if (anchor === undefined) return `span ${span}`;
   return span === 1 ? `${anchor + 1}` : `${anchor + 1} / span ${span}`;

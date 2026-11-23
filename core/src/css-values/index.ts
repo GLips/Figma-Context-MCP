@@ -1,8 +1,13 @@
 // The CSS-value codecs' public face. The brand constructors and the lexer stay behind it: only a
-// codec in this directory reads CSS text or mints a branded value.
+// codec in this directory reads CSS text or mints a branded value. Every printer takes a branded
+// value: a producer mints one through its codec's `css*FromSnapshot`, never by hand. The one
+// exception is `printCssPx`, whose value is a bare number with no shape to get wrong.
 export { CssValueError } from "./errors.js";
 export type { CssPxLength } from "./brand.js";
 export {
+  cssBoxSidesFromSnapshot,
+  cssCornerRadiiFromSnapshot,
+  cssGapFromSnapshot,
   cssLetterSpacingFromSnapshot,
   cssLineHeightFromSnapshot,
   parseCssBorderRadius,
@@ -23,17 +28,16 @@ export {
 export type {
   CssBoxSides,
   CssCornerRadii,
-  CssCorners,
   CssGap,
   CssLength,
   CssLengthKind,
   CssLetterSpacing,
   CssLineHeight,
-  CssSides,
 } from "./lengths.js";
 export { parseCssFontWeight, readCssFontWeightName } from "./font-weight.js";
 export type { CssFontWeight } from "./font-weight.js";
 export {
+  cssGridPlacementFromSnapshot,
   cssGridTrackFromSnapshot,
   parseCssGridPlacement,
   parseCssGridTemplate,
