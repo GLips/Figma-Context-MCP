@@ -411,8 +411,8 @@ class Node {
   }
   _appendChild(child) {
     assertChildListOpen(this, true, "appendChild");
-    this._remintMovedPlaceholder(child);
     if (child.parent) assertChildListOpen(child, false, "appendChild");
+    this._remintMovedPlaceholder(child);
     const tied = tiedLeaving(child, this);
     this._settleConstraintReflow();
     child.parent?._settleConstraintReflow?.();
@@ -426,8 +426,8 @@ class Node {
   }
   _insertChild(index, child) {
     assertChildListOpen(this, true, "insertChild");
-    this._remintMovedPlaceholder(child);
     if (child.parent) assertChildListOpen(child, false, "insertChild");
+    this._remintMovedPlaceholder(child);
     const tied = tiedLeaving(child, this);
     this._settleConstraintReflow();
     child.parent?._settleConstraintReflow?.();

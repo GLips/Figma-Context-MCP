@@ -883,11 +883,9 @@ function applyOverridePlans(instance: any, overrides: OverridePlan[], component:
   for (const operation of scheduleEditOperations(operations, tag)) land(operation);
 }
 
-// Replace a live SLOT's content: every current child goes — the definition's placeholder sublayers
-// on a fresh instance, or whatever an earlier fill put there — then the content nodes, in order, through
-// the attach-then-size entry every insert rides. Removing a placeholder sublayer is an ASSUMPTION
-// on the live checklist: if Figma refuses, the refusal surfaces from this span and the whole call
-// rolls back — loud, never a half-filled slot.
+// Fill a live SLOT: the content nodes, in order, appended after what it holds through the
+// attach-then-size entry every insert rides. Nothing is removed: unmentioned content (a fresh
+// instance's placeholder included) stays ahead of it, and a listed node already in place stays put.
 function placeSlotContent(fail: EditPlanFailure, slot: any, slotContent: readonly WriteNode[], ctx: RenderCtx, path: string): void {
   try {
     const facts = liveParentAttachFacts(slot, path);

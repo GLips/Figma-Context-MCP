@@ -377,7 +377,7 @@ async function cardWithNestedBadge() {
 }
 
 test("an instance nesting instances pastes back from its own read as a no-op: as defined, a value changed, swapped, a slot filled", async () => {
-  const { holder, tag, card, nested, state, wire } = await cardWithNestedBadge();
+  const { holder, tag, card, nested, live, state, wire } = await cardWithNestedBadge();
   const cases: Record<string, () => Promise<{ id: string }>> = {
     "as defined": () => flcm.append(holder, { type: "INSTANCE", componentId: card.id }),
     "a nested value changed": () => flcm.append(holder, { type: "INSTANCE", componentId: card.id, overrides: { [nested]: { componentProperties: { Label: "Hi" } } } }),
@@ -393,9 +393,17 @@ test("an instance nesting instances pastes back from its own read as a no-op: as
     for (const paste of [async (read: unknown) => read, wire]) {
       const inst = await make();
       const before = await state();
+      // Neither nested write may run: each would pin as an override what the instance inherits.
+      const badge = (await live(inst.id)).children[0];
+      const writes: string[] = [];
+      for (const verb of ["setProperties", "swapComponent"]) {
+        const write = badge[verb].bind(badge);
+        badge[verb] = (...args: unknown[]) => { writes.push(verb); return write(...args); };
+      }
       // The instance is the holder's last child, so appending it there again places it where it is.
       await flcm.append(holder, await paste((await flcm.get(inst)).node) as any);
       assert.equal(await state(), before, name);
+      assert.deepEqual(writes, [], name);
     }
   }
 });
@@ -424,6 +432,23 @@ test("an instance's read with its id removed creates one with the same nested va
   // The source keeps its placeholder (its own content, a plain layer, moved), and the copy shows
   // exactly one placeholder, its own.
   assert.deepEqual((await live(source.id)).children[1].children.map((child: any) => child.id), [placeholder.id]);
+  // An edit on the placeholder's echo lands on the copy's own.
+  await flcm.edit(source, { slots: { Content: [placeholder, { type: "TEXT", text: "Extra" }] } });
+  const { id: _source, ...edited } = (await flcm.get(source)).node as any;
+  edited.slots.Content[0].text = "Edited";
+  const copy = await flcm.append(holder, edited);
+  assert.deepEqual((await live(copy.id)).children[1].children.map((child: any) => child.characters), ["Edited", "Extra"]);
+  assert.equal((await live(source.id)).children[1].children[0].characters, "Placeholder");
+});
+
+test("a batch entry inside a nested instance another entry swaps is refused, pointing at that entry's overrides", async () => {
+  const { holder, tag, card, nested } = await cardWithNestedBadge();
+  const inst = await flcm.append(holder, { type: "INSTANCE", componentId: card.id });
+  const text = (await flcm.get(inst)).node.children![0].children![0].id!;
+  await assert.rejects(
+    flcm.editMany([{ id: inst.id, overrides: { [nested]: { componentId: tag.id } } }, { id: text, text: "Lost" }]),
+    /which entry \[0\] re-points at overrides\[".*"\] — that swap rebuilds its sublayers/,
+  );
 });
 
 test("a nested instance's value set through the outer instance, in read words either way", async () => {
