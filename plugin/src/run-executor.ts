@@ -24,7 +24,8 @@ import type { NotGrantedReason, ServerFrame } from "./protocol.js";
 import type { FlcmHost, RunCancelCause } from "./preamble/host.js";
 // Likewise type-only: the factory result types both agent bindings without bundling their implementation.
 import type * as SandboxRuntime from "./preamble/sandbox.js";
-// The one value import from preamble/: flcm-error imports only types, so it bundles alone.
+// The one value import from preamble/. flcm-error reaches core only for CssValueError, which these
+// three names never touch, so the bundle tree-shakes core away.
 import { FlcmError, formatFailureForAgent, wrapAgentCode } from "./preamble/flcm-error.js";
 
 // What a run cancelled before it started tells its (late) reply, by cause.

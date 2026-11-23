@@ -43,8 +43,14 @@ export function obligationsOnNode(node: SceneNode, among: readonly Obligation[] 
  */
 export interface WrittenTogether { readonly when: readonly PatchFieldKey[]; readonly write: readonly PatchFieldKey[] }
 
-/** Decide which of `fields` a write on `node` lands now. */
-export function realizeAtWritePoint(node: SceneNode, fields: Iterable<PatchFieldKey>, together: readonly WrittenTogether[] = []): WritePointDecision {
+/**
+ * Decide which of `fields` a write on `node` lands now. An obligation `observes` turns away is
+ * another write point's to decide: its fields count as carried, so they are not written as
+ * defaults, but it is neither observed nor written here.
+ */
+export function realizeAtWritePoint(
+  node: SceneNode, fields: Iterable<PatchFieldKey>, together: readonly WrittenTogether[] = [], observes: (obligation: Obligation) => boolean = () => true,
+): WritePointDecision {
   const asked = new Set(fields);
   const carried = new Set<PatchFieldKey>();
   const writes = new Set<PatchFieldKey>();
@@ -53,6 +59,7 @@ export function realizeAtWritePoint(node: SceneNode, fields: Iterable<PatchField
     const keys = obligation.carries.map(patchFieldKey).filter((key) => asked.has(key));
     if (!keys.length) continue;
     for (const key of keys) carried.add(key);
+    if (!observes(obligation)) continue;
     if (observeObligation(obligation).realized) {
       obligation.heldAtWritePoint = true;
       continue;
