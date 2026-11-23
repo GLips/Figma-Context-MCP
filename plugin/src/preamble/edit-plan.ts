@@ -686,9 +686,10 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
   },
   container(plan, resources) {
     const container = layoutKeys(CONTAINER_LAYOUT);
-    // A new mode re-reads every container word, so they land with it.
+    // A new mode re-reads every container word, so they land with it; so does a new wrap, which
+    // gives a row a row gap it didn't have (a restated gap the unwrapped row held still writes it).
     // The axes ride along unwritten: a grid's fractional tracks are legal only beside a bounded width.
-    landLayout(plan, container, (layout) => applyLiveContainer(layout, resources), { together: [{ when: ["layout:mode"], write: container }], context: AXIS_FIELDS });
+    landLayout(plan, container, (layout) => applyLiveContainer(layout, resources), { together: [{ when: ["layout:mode", "layout:wrap"], write: container }], context: AXIS_FIELDS });
   },
   placement(plan, resources) {
     landLayout(plan, [...layoutKeys(PLACEMENT_LAYOUT), ...AXIS_FIELDS], (layout) => applyLivePlacement(layout, resources), { context: ["layout:position"], always: ["layout:zIndex"] });
