@@ -49,7 +49,13 @@ function argumentsOf(value: CssComponentValue & { kind: "function" }): CssCompon
   return args;
 }
 
-function readTracks(text: string, values: readonly CssComponentValue[]): CssGridTrack[] {
+// CSS refuses a repeat() inside a repeat(); refusing it here also keeps one count the only
+// multiplier, so MAX_GRID_REPEAT bounds the expansion.
+function readTracks(
+  text: string,
+  values: readonly CssComponentValue[],
+  inRepeat = false,
+): CssGridTrack[] {
   const tracks: CssGridTrack[] = [];
   for (const value of values) {
     if (value.kind === "ident" && value.keyword === "auto") {
@@ -60,6 +66,12 @@ function readTracks(text: string, values: readonly CssComponentValue[]): CssGrid
       tracks.push(makeCssGridTrack({ kind: "fixed", px: value.value }));
     } else if (value.kind === "dimension" && value.unit === "fr") {
       tracks.push(makeCssGridTrack({ kind: "flex", fr: readFr(text, value, value) }));
+    } else if (value.kind === "function" && inRepeat && value.name === "repeat") {
+      throw new CssValueError(
+        text,
+        value.offset,
+        "tracks inside repeat() without another repeat()",
+      );
     } else if (value.kind === "function") {
       tracks.push(...readTrackFunction(text, value));
     } else {
@@ -98,7 +110,7 @@ function readTrackFunction(
         );
       }
       if (!repeated.length) throw refuseTrack(text, value);
-      const tracks = readTracks(text, repeated);
+      const tracks = readTracks(text, repeated, true);
       return Array.from({ length: count.value }, () => tracks).flat();
     }
   }

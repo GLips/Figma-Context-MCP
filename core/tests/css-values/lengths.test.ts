@@ -145,7 +145,8 @@ describe("the grid codec", () => {
     expect(printCssGridTemplate(tracks)).toBe("1fr 1fr 0px fit-content(100%) 80px");
     for (const text of ["80px 80px 80px", "1fr 2.5fr", "fit-content(100%) 1fr"])
       expect(printCssGridTemplate(parseCssGridTemplate(text)), text).toBe(text);
-    for (const bad of ["0fr", "-10px", "minmax(10px, 1fr)", "repeat(0, 1fr)", "1em", ""])
+    const nested = "repeat(10000, repeat(10000, 1px))";
+    for (const bad of ["0fr", "-10px", "minmax(10px, 1fr)", "repeat(0, 1fr)", nested, "1em", ""])
       expect(() => parseCssGridTemplate(bad), bad).toThrow(CssValueError);
   });
 
