@@ -11,13 +11,17 @@
 // Re-run whenever applyContainer, a clearChildren, or the mock's layoutMode setter changes.
 //
 // Runbook: open the Framelink plugin in a scratch file, then `pnpm probe:layout-flip` and click
-// Allow (live-probe.ts names the env that picks the file).
+// Allow (live-probe.ts names the env that picks the file; PROBE_PAGE a page id to draw on).
 // It prints both halves as JSON; the harness deletes its frames. Safe to re-run.
 
 import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 
+// PROBE_PAGE puts every probe frame on that page (by id) instead of the current one.
+const PROBE_PAGE = JSON.stringify(process.env.PROBE_PAGE ?? null);
+
 const native = ({ nodeName }: LiveProbe) => `
-const page = figma.currentPage;
+const page = ${PROBE_PAGE} ? await figma.getNodeByIdAsync(${PROBE_PAGE}) : figma.currentPage;
+if (page.loadAsync) await page.loadAsync();
 const made = [];
 function mk(mode, w, h) { const f = figma.createFrame(); f.name = ${JSON.stringify(nodeName("native"))}; page.appendChild(f); made.push(f); f.x = -5000; f.y = made.length * 400; f.resize(w, h); if (mode) f.layoutMode = mode; return f; }
 function rect(f, w, h) { const r = figma.createRectangle(); r.resize(w, h); f.appendChild(r); return r; }
@@ -43,12 +47,13 @@ return out;`;
 
 const flcm = ({ nodeName }: LiveProbe) => `
 const roots = [];
+const place = spec => ${PROBE_PAGE} ? flcm.append(${PROBE_PAGE}, spec) : flcm.render(spec);
 const out = {};
 const grid = { mode: "grid", gridTemplateColumns: "1fr" };
 async function node(id) { return figma.getNodeByIdAsync(id); }
 const S = n => ({ w: n.width, h: n.height, sH: n.layoutSizingHorizontal, sV: n.layoutSizingVertical, grow: n.layoutGrow, align: n.layoutAlign, x: n.x, y: n.y });
 async function fillRow(name, flips) {
-  const row = await flcm.render({ type: "FRAME", name: ${JSON.stringify(nodeName(""))} + name, left: -5000, top: roots.length * 300, width: 300, height: 100, layout: { mode: "row", padding: 10 },
+  const row = await place({ type: "FRAME", name: ${JSON.stringify(nodeName(""))} + name, left: -5000, top: roots.length * 300, width: 300, height: 100, layout: { mode: "row", padding: 10 },
     children: [{ type: "RECTANGLE", key: "kid", width: "fill", height: 40 }, { type: "RECTANGLE", width: 40, height: "fill" }] });
   roots.push(row.id);
   const steps = [];
@@ -60,7 +65,7 @@ async function fillRow(name, flips) {
   out[name] = steps;
 }
 async function ownRow(name, spec, flips) {
-  const built = await flcm.render({ type: "FRAME", name: ${JSON.stringify(nodeName(""))} + name, left: -5000, top: roots.length * 300, children: [{ type: "RECTANGLE", width: 40, height: 40 }], ...spec });
+  const built = await place({ type: "FRAME", name: ${JSON.stringify(nodeName(""))} + name, left: -5000, top: roots.length * 300, children: [{ type: "RECTANGLE", width: 40, height: 40 }], ...spec });
   roots.push(built.id);
   const steps = [];
   for (const mode of flips) {
