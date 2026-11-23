@@ -175,23 +175,25 @@ async function judgeTextFit(text: TextNode): Promise<void> {
 const GAP_LAYERS_NAMED = 5;
 
 /**
- * A read of a set, or of one variant, judges whether its variants agree on their bindings: one line
- * per layer some bind and others leave unbound, naming the unbound layers (only the read variant's own).
+ * A read of a set judges whether its variants agree on their bindings: one line per layer some bind
+ * and others leave unbound, naming the unbound layers. Only the set itself: a variant's read would
+ * walk every sibling too. Never fails the read; a set Figma won't let it walk says so as an event.
  */
 export function judgeVariantBindingGaps(node: SceneNode): void {
-  const set = node.type === "COMPONENT_SET" ? node : node.type === "COMPONENT" && node.parent?.type === "COMPONENT_SET" ? node.parent : null;
-  if (!set) return;
-  const lines = findVariantBindingGaps(set).flatMap((gap) => {
-    const unbound = set === node ? gap.unbound : gap.unbound.filter(({ variant }) => variant === node);
-    if (!unbound.length) return [];
-    const ids = unbound.slice(0, GAP_LAYERS_NAMED).map(({ id }) => id).join(", ") +
-      (unbound.length > GAP_LAYERS_NAMED ? " and " + (unbound.length - GAP_LAYERS_NAMED) + " more" : "");
-    return [JSON.stringify(gap.layer) + " is unbound from property " + JSON.stringify(gap.property) + " (" + gap.field + ") in " +
-      unbound.length + " variant(s) of " + named(set) + " while " + gap.boundIn + " bind it, so their instances ignore it: " + ids +
-      ". Bind each: flcm.edit(id, { componentPropertyReferences: { " + gap.field + ": " + JSON.stringify(gap.property) + " } })."];
-  });
-  const line = lines.length ? lines.join("\n") : null;
-  warnings.setCondition("variant-binding-gap", node, line === null ? null : { message: line, line });
+  try {
+    const lines = node.type !== "COMPONENT_SET" ? [] : findVariantBindingGaps(node).map((gap) => {
+      const ids = gap.unbound.slice(0, GAP_LAYERS_NAMED).map(({ id }) => id).join(", ") +
+        (gap.unbound.length > GAP_LAYERS_NAMED ? " and " + (gap.unbound.length - GAP_LAYERS_NAMED) + " more" : "");
+      // An observation, not an order: a variant may leave a layer unbound on purpose (a Loading state's fixed spinner).
+      return JSON.stringify(gap.layer) + " is unbound from property " + JSON.stringify(gap.property) + " (" + gap.field + ") in " +
+        gap.unbound.length + " variant(s) of " + named(node) + " while " + gap.boundIn + " bind it, so their instances ignore it: " + ids +
+        ". Unless that is deliberate, bind each: flcm.edit(id, { componentPropertyReferences: { " + gap.field + ": " + JSON.stringify(gap.property) + " } }).";
+    });
+    // Cleared on a node that is no longer a set too, so a dissolved set's line doesn't outlive it.
+    warnings.setCondition("variant-binding-gap", node, lines.length ? { message: lines.join("\n"), line: lines.join("\n") } : null);
+  } catch (error) {
+    warnings.add({ id: node.id, message: "flcm could not check whether this set's variants agree on their property bindings: " + describeFailure(error) });
+  }
 }
 
 /**

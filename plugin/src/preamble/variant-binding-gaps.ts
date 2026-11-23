@@ -22,7 +22,7 @@ export interface VariantBindingGap {
   field: string;
   property: string;
   boundIn: number;
-  unbound: { id: string; variant: any }[];
+  unbound: { id: string; variant: string }[];
 }
 
 interface LayerAt { node: any; path: string }
@@ -65,11 +65,18 @@ export function findVariantBindingGaps(set: any): VariantBindingGap[] {
       gaps.push({
         layer: holders[0].at.path || holders[0].member.name,
         field: READ_FIELD_FOR_WIRE[wire] ?? wire,
-        property: bareName(bound[0].refs[wire]),
+        property: bareName(mostCommon(bound.map(({ refs }) => refs[wire]))),
         boundIn: bound.length,
-        unbound: unbound.map(({ member, at }) => ({ id: at.node.id, variant: member })),
+        unbound: unbound.map(({ member, at }) => ({ id: at.node.id, variant: member.name })),
       });
     }
   }
   return gaps;
+}
+
+// Bound variants may disagree on which property drives the layer; the remedy names the one most use.
+function mostCommon(values: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0][0];
 }
