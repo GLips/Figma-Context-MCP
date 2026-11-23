@@ -191,6 +191,8 @@ type SceneNodeVariables = {
 
 export interface SceneNodeLike {
   readonly annotations?: readonly SceneAnnotation[];
+  /** Collection id → mode id, for the collections this node sets itself. */
+  readonly explicitVariableModes?: { readonly [collectionId: string]: string };
   readonly id: string;
   readonly name: string;
   readonly type: string;
@@ -384,7 +386,7 @@ export function sceneOwnPlacement(
  * token (SnapshotTokenRef), so the read may drop the id.
  */
 export type SceneTokenResolver = (
-  kind: "style" | "variable",
+  kind: "style" | "variable" | "collection",
   id: string,
 ) => Promise<ResolvedSceneToken | null>;
 
@@ -393,6 +395,8 @@ export interface ResolvedSceneToken {
   key?: string;
   collection?: string;
   bindsBy?: SnapshotTokenRef["bindsBy"];
+  /** A collection's modes, mode id → name, for each name no other of its modes shares. */
+  modes?: Readonly<Record<string, string>>;
 }
 
 /** How far a read goes: the levels of children still to read, and how to count what lies past them. */
@@ -549,8 +553,12 @@ async function sceneSubtreeToSnapshot(
   const { width, height, strokeWeight, cornerRadius, layoutMode } = fields;
   const styleIds = styleSlotIds(fields);
   const styles = styleIds.length ? await decodeStyleSlots(styleIds, resolveToken) : undefined;
+  // A page's own mode is left out on purpose (variable-modes.ts); a mode on a frame awaits its names.
+  const modes = type !== "PAGE" && fields.explicitVariableModes && Object.keys(fields.explicitVariableModes).length
+    ? await decodeVariableModes(fields.explicitVariableModes, resolveToken) : undefined;
   const snapshot: NodeSnapshot = {
     annotations: decodeAnnotations(fields.annotations, annotationCategories),
+    variableModes: modes,
     id: node.id,
     name,
     type: type === "POLYGON" ? "REGULAR_POLYGON" : type,
@@ -1268,6 +1276,21 @@ function variableRefsOf(snapshot: NodeSnapshot): SnapshotTokenRef[] {
       ? [snapshot.text.style, ...snapshot.text.lines.flat().map((run) => run.delta)].flatMap(textRefs)
       : []),
   ];
+}
+
+// A collection is named only when its name finds it again on a write; its mode, whenever unique in it.
+async function decodeVariableModes(
+  modes: { readonly [collectionId: string]: string },
+  resolveToken: SceneTokenResolver,
+): Promise<NodeSnapshot["variableModes"]> {
+  return Promise.all(Object.entries(modes).map(async ([collectionId, modeId]) => {
+    const collection = await resolveToken("collection", collectionId);
+    return {
+      collectionId, modeId,
+      collectionName: collection?.bindsBy ? collection.name : undefined,
+      modeName: collection?.modes?.[modeId],
+    };
+  }));
 }
 
 async function nameVariables(refs: SnapshotTokenRef[], resolveToken: SceneTokenResolver): Promise<void> {

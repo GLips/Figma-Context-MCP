@@ -450,6 +450,11 @@ function extractComponent(
   }
 
   if (node.annotations?.length) result.annotations = node.annotations;
+  if (node.variableModes?.length) {
+    result.variableModes = Object.fromEntries(
+      node.variableModes.map((m) => [m.collectionName ?? m.collectionId, m.modeName ?? m.modeId]),
+    );
+  }
   if (node.comments) result.comments = node.comments;
 
   // Any node with property references: annotate with simplified refs

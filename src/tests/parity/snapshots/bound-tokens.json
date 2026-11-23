@@ -91,6 +91,12 @@
         "id": "VariableID:3:1"
       }
     },
+    "variableModes": [
+      {
+        "collectionId": "VariableCollectionId:1:0",
+        "modeId": "1:1"
+      }
+    ],
     "children": [
       {
         "id": "12:2",

@@ -73,7 +73,18 @@ export interface StyleRef {
   word: string;
   styleType: "PAINT" | "EFFECT" | "TEXT";
 }
-export type TokenRef = VariableRef | StyleRef;
+/**
+ * A `variableModes` entry: the collection (a name, or an id by Figma's `VariableCollectionId:` grammar)
+ * and the mode it shows (a mode id or name), or null to inherit the parent's again. A token like the
+ * others, so prepare resolves it with them and a bad name costs zero writes.
+ */
+export interface VariableModeRef {
+  token: "variableMode";
+  collection: string;
+  mode: string | null;
+  word: string;
+}
+export type TokenRef = VariableRef | StyleRef | VariableModeRef;
 // A leaf a variable can stand in for: the literal, or the variable bound in its place.
 export type Bindable<T = number> = T | VariableRef;
 
@@ -373,6 +384,7 @@ export type WriteVectorSource =
 // appliers/walkers consume (they read fields, never dispatch on type).
 export interface WriteProps {
   annotations?: WriteAnnotation[];
+  variableModes?: VariableModeRef[];
   name?: string;
   // Our pluginData('flcm/key') identity — the one field write ADDS over read. Optional in v1
   // (reconcile deferred): key the nodes you'll address, leave the rest anonymous.

@@ -102,6 +102,8 @@ export function loadScene(name: string): LoadedScene {
   return {
     roots: fixture.nodes.map((raw) => reviveNode(raw, byId, page)),
     resolveToken: async (kind, id) => {
+      // REST names no collection, so a scene gives none and both producers print its id.
+      if (kind === "collection") return null;
       const token = tables[kind][id];
       return token
         ? { ...token, bindsBy: sharedNames[kind].has(token.name) ? undefined : ("name" as const) }

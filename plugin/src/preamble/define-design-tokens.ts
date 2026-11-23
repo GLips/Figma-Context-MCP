@@ -400,7 +400,7 @@ async function resolveStyleBindings(styles: StylePlan[], variables: VariablePlan
     }
     if (plan.type === "TEXT" && plan.live) plan.priorBindings = await priorTextBindings(plan.live as TextStyle);
   }
-  return { variables: resolved, styles: new Map() };
+  return { variables: resolved, styles: new Map(), modes: new Map() };
 }
 
 // What a bound word shows before apply creates its variable: the planned values, aliases followed.

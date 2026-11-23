@@ -18,7 +18,7 @@ import type {
 } from "./ir.js";
 import { namesFontIdentity } from "./ir.js";
 import { toFigmaEffects } from "./effects.js";
-import { variableFor, styleFor, type ResolvedTokens } from "./tokens.js";
+import { variableFor, styleFor, variableModeFor, type ResolvedTokens } from "./tokens.js";
 import { resolveFont } from "./fonts.js";
 import { annotationCategoryId } from "./annotation-categories.js";
 import { CONSTRAINT_H, CONSTRAINT_V, effectiveLayoutMode, layoutModeOf, type Axis, type LayoutMode } from "./layout-mode.js";
@@ -247,6 +247,13 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
     derive: (annotations, ctx) => [draft("annotations", annotations.map(({ text, category, properties }) => ({
       text, categoryId: category === undefined ? undefined : annotationCategoryId(category), properties: properties?.slice(),
     })), pathOf(ctx, ["annotations"]), "appearance", appearance("annotations"))],
+  },
+  variableModes: {
+    authoredBy: ["variableModes"],
+    derive: (modes, ctx) => [draft("variableModes", modes.map((ref) => {
+      const { collection, modeId } = variableModeFor(ref, ctx.gate.tokens);
+      return { collectionId: collection.id, collection: ref.collection, modeId, mode: ref.mode };
+    }), pathOf(ctx, ["variableModes"]), "appearance", appearance("variableModes"))],
   },
   name: { authoredBy: ["name"], derive: (name, ctx) => [draft("name", name, pathOf(ctx, ["name"]), "appearance", appearance("name"))] },
   key: { authoredBy: ["key"], derive: (key, ctx) => [draft("pluginKey", key, pathOf(ctx, ["key"]), "after-binding", appearance("key"))] },

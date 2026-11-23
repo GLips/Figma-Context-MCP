@@ -53,6 +53,7 @@
       "id": "12:1",
       "name": "Card",
       "type": "FRAME",
+      "explicitVariableModes": { "VariableCollectionId:1:0": "1:1" },
       "visible": true,
       "absoluteBoundingBox": {
         "x": 0,

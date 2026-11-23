@@ -126,6 +126,8 @@ function restSubtreeToSnapshot(
     componentPropertyDefinitions?: RawComponentPropertyMap;
     overrides?: { id: string; overriddenFields: string[] }[];
     boundVariables?: RawNodeVariables;
+    /** Collection id → mode id, for the collections this node sets a mode for itself. */
+    explicitVariableModes?: Record<string, string>;
     /** REST carries a TEXT's auto-resize on its base style; the plugin has it on the node. */
     style?: { textAutoResize?: NodeSnapshot["textAutoResize"] };
   };
@@ -246,9 +248,20 @@ function restSubtreeToSnapshot(
     // refs, and normalize variable bindings onto snapshot field names.
     styles: decodeStyles(node, extraStyles),
     boundVariables: raw.boundVariables && decodeNodeVariables(raw.boundVariables),
+    // Ids only: REST names neither a collection nor a mode outside Enterprise's variables endpoint.
+    variableModes: decodeVariableModes(raw.explicitVariableModes),
 
     children: raw.children?.map((c) => restSubtreeToSnapshot(c, extraStyles, childSpace, tables)),
   };
+}
+
+function decodeVariableModes(
+  modes: Record<string, string> | undefined,
+): NodeSnapshot["variableModes"] {
+  const entries = Object.entries(modes ?? {});
+  return entries.length
+    ? entries.map(([collectionId, modeId]) => ({ collectionId, modeId }))
+    : undefined;
 }
 
 /**

@@ -273,6 +273,11 @@ const FRAME_FIELDS = fieldsFor(WORD_GROUPS.frame)({
   ["clipsContent" satisfies keyof typeof INPUT_ALIASES]: inputAlias(z.boolean()),
   layout: prop(z.object(LAYOUT_FIELDS), 'Container settings plus placement under the parent; both tables follow.', '{ mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? }'),
   clip: prop(z.boolean(), "Default false."),
+  variableModes: prop(
+    z.record(z.string(), z.union([z.string(), z.null()])),
+    "Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones.",
+    '{ [collection]: mode | null }',
+  ),
 });
 
 // Text style — the base every run layers over. The hybrid structure groups these under a `textStyle`
@@ -565,6 +570,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   rotation: APPEARANCE_FIELDS.rotation,
   clip: FRAME_FIELDS.clip,
   clipsContent: FRAME_FIELDS.clipsContent,
+  variableModes: FRAME_FIELDS.variableModes,
   minWidth: SIZE_FIELDS.minWidth,
   maxWidth: SIZE_FIELDS.maxWidth,
   minHeight: SIZE_FIELDS.minHeight,

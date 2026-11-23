@@ -80,6 +80,8 @@ export interface ObligationRequests {
   rotation: number;
   clip: boolean;
   annotations: readonly { text?: string; categoryId?: string; properties?: readonly string[] }[];
+  /** `modeId` null: the collection inherits again. `collection` and `mode` are the agent's spelling. */
+  variableModes: readonly { collectionId: string; collection: string; modeId: string | null; mode: string | null }[];
   characters: string;
   textRuns: { runs: readonly TextRunRequest[] };
   /** The runs' own fills, apart from their other fields: paint lands once the node's box is final. */

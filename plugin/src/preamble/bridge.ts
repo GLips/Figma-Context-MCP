@@ -41,7 +41,8 @@ import { warnBackgroundBlurWithoutFill } from "./background-blur-diagnostics.js"
 
 import { applyAnnotations } from "./annotation-categories.js";
 import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns } from "./ir.js";
-import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, type ResolvedTokens } from "./tokens.js";
+import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, variableModeFor, type ResolvedTokens } from "./tokens.js";
+import { applyVariableModes } from "./variable-modes.js";
 import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
 import { own } from "./validate.js";
 import {
@@ -1609,6 +1610,7 @@ function buildCompiledNode(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedBuil
   applyAuthorizedRotation(node, layout);
   if (wn.rotation) ctx.span.pivots.push({ node });
   applyAnnotations(node, wn.annotations);
+  applyVariableModes(node, wn.variableModes?.map((ref) => variableModeFor(ref, ctx.tokens)));
   stampKey(node, wn, ctx);
   if (wn.componentPropertyReferences) {
     if (!ctx.bindings) {

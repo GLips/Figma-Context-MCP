@@ -192,6 +192,12 @@ export interface SimplifiedNode extends NodeGeometry {
     y?: "top" | "center" | "bottom" | "stretch" | "scale";
   };
   annotations?: SnapshotAnnotation[];
+  /**
+   * Collection → mode, for each collection this node sets a mode for. Only the node that sets it
+   * carries the field: its children inherit and say nothing. Each side is a name, or an id where
+   * the producer couldn't name it so a write finds it again.
+   */
+  variableModes?: Record<string, string>;
   comments?: number;
   id: string;
   // Always populated during simplification, but the serialization pass drops it

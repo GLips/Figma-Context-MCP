@@ -103,7 +103,8 @@ import type { Obligation, ObligationKind, PatchFieldKey } from "./obligation.js"
 import type { EditOperationPhase } from "./operation-schedule.js";
 import { own, rejectNonDeltaWords as rejectNonDeltaWordsAgainst, assertDeltaNotEmpty } from "./validate.js";
 import { liveFontWords, assertTextEditFontsLoaded, assertTextFontsAvailable, EditFontNeed, FontMap } from "./fonts.js";
-import type { ResolvedTokens } from "./tokens.js";
+import { variableModeFor, type ResolvedTokens } from "./tokens.js";
+import { applyVariableModes } from "./variable-modes.js";
 import { compileNodeLocalProps, compileNodeLayout } from "./compile-nodes.js";
 import { compileTextStyleWords, compileTextContent, assertRunColorsBesideFillStyle, assertLineClampCount } from "./compile-text.js";
 import {
@@ -173,7 +174,7 @@ function liveBaseStyle(node: TextNode): WriteTextStyle {
 // enrichment, the runs' base style, and lineClamp's bounded-width gate all read it.
 function compileDeltaPatch(changes: EditDelta, legal: ReadonlySet<string>, node: SceneNode, subject: string): WriteProps {
   const patch: WriteProps = {};
-  compileNodeLocalProps(patch, changes, { type: node.type, at: subject, radius: legal.has("borderRadius"), clip: legal.has("clip") });
+  compileNodeLocalProps(patch, changes, { type: node.type, at: subject, radius: legal.has("borderRadius"), clip: legal.has("clip"), variableModes: legal.has("variableModes") });
   // Layout words compile through the same helpers every compiler rides — never buildLayout,
   // whose creation default (omitted mode → "none") would turn a gap nudge into an auto-layout kill.
   // A LINE's `width` is LINE's own fixed-only compile, not the sizing-intent one.
@@ -537,7 +538,7 @@ function pivots(plan: AuthorizedEditPlan): boolean {
 // node as it stands (mintAuthorizedWriteSubset) before the applier sees them. ----
 
 const APPEARANCE_PROPS: readonly (keyof WriteProps)[] = [
-  "annotations", "name", "visible", "locked", "blendMode", "opacity", "fills", "strokes", "strokeWeight", "strokeAlign",
+  "annotations", "variableModes", "name", "visible", "locked", "blendMode", "opacity", "fills", "strokes", "strokeWeight", "strokeAlign",
   "borderRadius", "effects", "styles", "clip", "rotation",
 ];
 // A run-styled text's base paint is part of the text write: runs land over it, never under.
@@ -691,6 +692,7 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
     applySceneProps(node, at.plan.patch);
     applyAuthorizedRotation(node, at.plan);
     applyAnnotations(node, at.plan.patch.annotations);
+    applyVariableModes(node, at.plan.patch.variableModes?.map((ref) => variableModeFor(ref, resources.tokens)));
     at.landed();
   },
   // Before layout, create's own order (buildText: characters, then applyOwnSizing), so the layout

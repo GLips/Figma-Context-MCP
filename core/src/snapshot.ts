@@ -430,6 +430,19 @@ export interface SnapshotComponentRef {
   set?: { id: string; key?: string; name: string; description?: string };
 }
 
+/**
+ * One collection this node sets a mode for, overriding what it inherits (Figma's
+ * `explicitVariableModes`). Each side is named only when the producer checked that the name
+ * finds it again on a write; otherwise the read prints the id. REST can't name either (variable
+ * names need an Enterprise-only endpoint), so it gives ids.
+ */
+export interface SnapshotVariableMode {
+  collectionId: string;
+  collectionName?: string;
+  modeId: string;
+  modeName?: string;
+}
+
 export interface SnapshotAnnotation {
   text?: string;
   category?: string;
@@ -452,6 +465,8 @@ export interface NodeSnapshot {
   blendMode?: string;
   constraints?: { horizontal: string; vertical: string };
   annotations?: SnapshotAnnotation[];
+  /** The modes this node sets itself, never the ones it inherits. Absent when it sets none. */
+  variableModes?: SnapshotVariableMode[];
   /** Unresolved comment threads assigned to this node (see comment-pin.ts). Plugin reads only. */
   comments?: number;
   id: string;

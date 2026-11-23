@@ -444,8 +444,16 @@ class Node {
   // A copied definition shows each slot frame whose binding survives as `type: "SLOT"` (live,
   // 2026-10-26); a variant member's clone drops its bindings, so its slot frames stay FRAMEs.
   // Each frame's explicit modes, resolved down the tree as live does: the nearest ancestor wins.
+  // The id overloads throw under dynamic-page, as live; only a collection object is taken.
   setExplicitVariableModeForCollection(collection, modeId) {
-    this._explicitModes = { ...(this._explicitModes || {}), [typeof collection === "string" ? collection : collection.id]: modeId };
+    if (typeof collection === "string") throw new Error("setExplicitVariableModeForCollection: pass a VariableCollection under dynamic-page");
+    if (!collection.modes.some((m) => m.modeId === modeId)) throw new Error("mode " + modeId + " is not in collection " + collection.id);
+    this._explicitModes = { ...(this._explicitModes || {}), [collection.id]: modeId };
+  }
+  clearExplicitVariableModeForCollection(collection) {
+    if (typeof collection === "string") throw new Error("clearExplicitVariableModeForCollection: pass a VariableCollection under dynamic-page");
+    const { [collection.id]: _cleared, ...rest } = this._explicitModes || {};
+    this._explicitModes = rest;
   }
   get explicitVariableModes() { return { ...(this._explicitModes || {}) }; }
   get resolvedVariableModes() {
@@ -1481,9 +1489,9 @@ function cloneInto(mainNode, instId, isRoot) {
 // Self-contained so either write or read code can lean on it: a store reset by createFigmaMock, the
 // `figma.variables` / style lookups over it, and the seed helpers tests use to populate it. Modelled:
 // collections with modes, valuesByMode with aliases, resolvedType, binding through setBoundVariable /
-// setRangeBoundVariable / setBoundVariableForPaint, and the *Async style setters. Not modelled:
-// explicit variable modes on nodes (everything resolves in the collection's default mode) and a
-// literal text write detaching a text style. Libraries are modelled only as far as a listing needs:
+// setRangeBoundVariable / setBoundVariableForPaint, and the *Async style setters. Explicit modes on
+// nodes are stored and read back, but a bound value still resolves in the collection's default mode.
+// Not modelled: a literal text write detaching a text style. Libraries are modelled only as far as a listing needs:
 // a `library` seed is remote, absent from the local lists, enumerable through `figma.teamLibrary`, and
 // importable by key; by id it resolves whether or not it was imported.
 
@@ -1535,7 +1543,7 @@ function styleOfWeight(weight) { return WEIGHT_STYLES[Math.round(weight / 100) *
 export function seedVariables({ collection: name = "Tokens", modes = ["Default"], variables, library }) {
   const remote = library !== undefined;
   const collection = makeCollection(name, modes, remote);
-  if (remote) tokenStore.libraryCollections.push({ key: "k" + collection.id, name, libraryName: library, collectionId: collection.id });
+  if (remote) tokenStore.libraryCollections.push({ key: collection.key, name, libraryName: library, collectionId: collection.id });
   const byName = {};
   for (const spec of variables) {
     const variable = makeVariable(spec.name, collection, spec.type, remote);
