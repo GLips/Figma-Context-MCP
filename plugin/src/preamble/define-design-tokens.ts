@@ -17,14 +17,11 @@
 //            write their values (so an alias can name a token this call creates); write styles; read
 //            every value back; and only then the destructive writes (mode and token removals).
 //
-// Rollback is the verb's own, not the lock's undo: whether Figma's undo covers variable and style
-// writes is not yet probed live (annotation categories are not covered), so every write before the
-// removals journals its inverse, a failure replays the journal, and the lock is told the failure is
-// compensated. A removal can't be journaled (a recreated token is a different token, its bindings
-// gone), which is why removals come last.
+// Rollback is the lock's: Figma's undo holds every collection, variable and style write, removals
+// included, and one undo takes back a whole call (scripts/probes/token-undo.ts, live 2026-11-23).
 import { sceneFigma as figma } from "./scene-access.js";
-import { FlcmError, appendToFailure, describeFailure, locatedParse } from "./flcm-error.js";
-import { compensatedMutationFailure, enterMutatingVerb, type VerbResultBuilder } from "./mutation-lock.js";
+import { FlcmError, describeFailure, locatedParse } from "./flcm-error.js";
+import { enterMutatingVerb, type VerbResultBuilder } from "./mutation-lock.js";
 import {
   collectTokenRefs, compileVariableRef, describeVariable, isStyleInput, isVariableInput, tokenKey, TokenLookups, unbindField, writeBindable,
   type ResolvedTokens, type ResolvedVariable,
@@ -87,8 +84,6 @@ interface VariablePlan {
   values: Map<string, PlannedValue>;
   /** The binding a style value makes to it, filled with the variable once apply creates it. */
   binding?: ResolvedVariable;
-  /** Set by apply when this call made the variable. */
-  created?: true;
 }
 
 interface StylePlan {
@@ -99,8 +94,6 @@ interface StylePlan {
   paints?: WritePaintStack;
   effects?: WriteEffect[];
   text?: WriteTextStyle;
-  /** An updated text style's bindings before the call, for the journal to restore. */
-  priorBindings?: Map<VariableBindableTextField, Variable>;
 }
 
 type RemovalPlan =
@@ -134,6 +127,7 @@ async function prepareDefinition(input: unknown): Promise<DefinitionPlan> {
   const variables = await resolveVariableValues(
     definition.variables.map((def) => planVariable(def, collectionFor(def.collection, def.at + ".collection"), localVariables)), lookups);
   await refuseAliasCycles(variables);
+  checkAddedModes(collections, variables, localVariables);
   const styles = definition.styles.map((def) => planStyle(def, localStyles));
   const tokens = await resolveStyleBindings(styles, variables, lookups);
   const fonts = await loadStyleFonts(styles, tokens);
@@ -141,6 +135,27 @@ async function prepareDefinition(input: unknown): Promise<DefinitionPlan> {
   for (const plan of variables) if (!plan.live) await warnFarNamesakes(lookups, "variable", plan.name);
   for (const plan of styles) if (!plan.live) await warnFarNamesakes(lookups, "style", plan.name);
   return { collections, variables, styles, removals, tokens, fonts };
+}
+
+// Figma gives every variable the type's default in a mode added later (white, 0, "String value",
+// false; live 2026-11-23). A variable this call defines must say what it holds there; one the call
+// leaves alone gets that default, which the warning names so the agent can define it.
+function checkAddedModes(collections: CollectionPlan[], variables: VariablePlan[], local: readonly Variable[]): void {
+  for (const collection of collections) {
+    if (!collection.live) continue;
+    const added = collection.modes.filter((m) => !m.liveId).map((m) => m.name);
+    if (!added.length) continue;
+    const planned = variables.filter((v) => v.collection === collection);
+    for (const plan of planned) {
+      const missing = added.filter((m) => !plan.values.has(m));
+      if (missing.length) throw refuse("this call adds " + quoted(missing) + " to " + JSON.stringify(collection.name) + ", so " + JSON.stringify(plan.name) + " needs a value there too, or Figma fills in its default.", plan.def.at + ".values");
+    }
+    const untouched = local.filter((v) => v.variableCollectionId === collection.live!.id && !planned.some((p) => p.live?.id === v.id)).map((v) => v.name);
+    if (untouched.length) {
+      warnings.add({ id: null, message: "flcm.defineDesignTokens: the new mode" + (added.length === 1 ? " " : "s ") + quoted(added) + " of " + JSON.stringify(collection.name) +
+        " hold" + (added.length === 1 ? "s" : "") + " Figma's default (white, 0, \"String value\", false) for " + quoted(untouched.slice(0, 5)) + (untouched.length > 5 ? " and " + (untouched.length - 5) + " more" : "") + ". Define their values there." });
+    }
+  }
 }
 
 async function warnFarNamesakes(lookups: TokenLookups, token: "variable" | "style", name: string): Promise<void> {
@@ -446,7 +461,6 @@ async function resolveStyleBindings(styles: StylePlan[], variables: VariablePlan
       const target = await resolveDefinedVariable(ref, variables, lookups);
       resolved.set(tokenKey(ref), "plan" in target ? await plannedBinding(target.plan) : await describeVariable(target.variable));
     }
-    if (plan.type === "TEXT" && plan.live) plan.priorBindings = await priorTextBindings(plan.live as TextStyle);
   }
   return { variables: resolved, styles: new Map(), modes: new Map() };
 }
@@ -478,17 +492,8 @@ async function plannedBinding(plan: VariablePlan): Promise<ResolvedVariable> {
   return plan.binding;
 }
 
-async function priorTextBindings(style: TextStyle): Promise<Map<VariableBindableTextField, Variable>> {
-  const out = new Map<VariableBindableTextField, Variable>();
-  for (const [field, alias] of Object.entries(style.boundVariables ?? {}) as [VariableBindableTextField, VariableAlias | undefined][]) {
-    const variable = alias && await figma.variables.getVariableByIdAsync(alias.id);
-    if (variable) out.set(field, variable);
-  }
-  return out;
-}
-
 // A text style's fonts load as a text node's do; an updated style's current font loads too, since
-// Figma refuses any change to a text style whose font isn't loaded, the journal's restore included.
+// Figma refuses any change to a text style whose font isn't loaded.
 async function loadStyleFonts(styles: StylePlan[], tokens: ResolvedTokens): Promise<FontMap> {
   const fonts: FontMap = {};
   for (const plan of styles) {
@@ -541,63 +546,26 @@ function planRemovals(removals: readonly TokenRemoval[], local: { collections: r
 
 // ---- apply ----
 
-// Every write before the removals pushes its inverse here; a failure replays them newest first.
-type Journal = (() => void)[];
-
 function applyDefinition(plan: DefinitionPlan): VerbResultBuilder<DefinedTokenIds> {
-  const journal: Journal = [];
-  const removed: RemovedToken[] = [];
-  let collectionIds: string[], variableIds: string[], styleIds: string[];
-  try {
-    const live = new Map<CollectionPlan, VariableCollection>();
-    const modeIds = new Map<ModePlan, string>();
-    for (const collection of plan.collections) live.set(collection, writeCollection(collection, modeIds, journal));
-    for (const variable of plan.variables) {
-      if (!live.has(variable.collection)) live.set(variable.collection, variable.collection.live!);
-      writeVariable(variable, live.get(variable.collection)!, journal);
-    }
-    for (const variable of plan.variables) writeVariableValues(variable, modeIds, journal);
-    for (const style of plan.styles) writeStyle(style, plan, journal);
-    for (const variable of plan.variables) checkVariableReadsBack(variable, modeIds);
-    collectionIds = plan.collections.map((c) => live.get(c)!.id);
-    variableIds = plan.variables.map((v) => v.live!.id);
-    styleIds = plan.styles.map((s) => s.live!.id);
-  } catch (cause) {
-    throw compensatedMutationFailure(replayJournal(journal, cause));
+  const live = new Map<CollectionPlan, VariableCollection>();
+  const modeIds = new Map<ModePlan, string>();
+  for (const collection of plan.collections) live.set(collection, writeCollection(collection, modeIds));
+  for (const variable of plan.variables) writeVariable(variable, live.get(variable.collection) ?? variable.collection.live!);
+  for (const variable of plan.variables) writeVariableValues(variable, modeIds);
+  for (const style of plan.styles) writeStyle(style, plan);
+  for (const variable of plan.variables) checkVariableReadsBack(variable, modeIds);
+  // Removals last, once every value that might alias into a removed mode has been written.
+  for (const collection of plan.collections) for (const mode of collection.removeModes) {
+    figmaWrite("remove the mode " + JSON.stringify(mode.name) + " of " + JSON.stringify(collection.name), () => collection.live!.removeMode(mode.id));
   }
-  // Past this point nothing can be journaled. Until the first removal lands the journal still takes
-  // everything back; after it, a removal Figma refuses keeps the call's writes, and says so, since
-  // replaying the journal over removed modes would fail partway.
-  const removedModes: string[] = [];
-  try {
-    for (const collection of plan.collections) for (const mode of collection.removeModes) {
-      figmaWrite("remove the mode " + JSON.stringify(mode.name) + " of " + JSON.stringify(collection.name), () => collection.live!.removeMode(mode.id));
-      removedModes.push(JSON.stringify(mode.name) + " of " + JSON.stringify(collection.name));
-    }
-    for (const removal of plan.removals) {
-      figmaWrite("remove " + JSON.stringify(removal.removed), () => removal.live.remove());
-      removed.push(removal.removed);
-    }
-  } catch (cause) {
-    if (!removedModes.length && !removed.length) throw compensatedMutationFailure(replayJournal(journal, cause));
-    const made = [...removedModes.map((m) => "the mode " + m), ...removed.map((r) => JSON.stringify(r))];
-    throw compensatedMutationFailure(appendToFailure(cause, "Its other writes were kept, and so " + (made.length === 1 ? "was this removal: " : "were these removals: ") + made.join(", ") +
-      ". Call flcm.designTokens() to see where the tokens stand, then run the call again to finish: what it already did is skipped."), "kept");
-  }
-  return () => ({ collections: collectionIds, variables: variableIds, styles: styleIds, removed });
-}
-
-function replayJournal(journal: Journal, cause: unknown): unknown {
-  const failed: string[] = [];
-  for (const restore of journal.reverse()) {
-    try {
-      restore();
-    } catch (err) {
-      failed.push(describeFailure(err));
-    }
-  }
-  if (!failed.length) return cause;
-  return appendToFailure(cause, "Undoing the call's writes failed " + failed.length + " time" + (failed.length === 1 ? "" : "s") + " (" + failed.slice(0, 3).join("; ") + "), so some tokens may be half-written: call flcm.designTokens() to see them.");
+  for (const removal of plan.removals) figmaWrite("remove " + JSON.stringify(removal.removed), () => removal.live.remove());
+  const ids = {
+    collections: plan.collections.map((c) => live.get(c)!.id),
+    variables: plan.variables.map((v) => v.live!.id),
+    styles: plan.styles.map((s) => s.live!.id),
+    removed: plan.removals.map((r) => r.removed),
+  };
+  return () => ids;
 }
 
 // Figma words its plan limit at write time ("Limited to 4 modes only"); this names it.
@@ -615,24 +583,11 @@ function figmaWrite<T>(what: string, write: () => T): T {
   }
 }
 
-function writeCollection(plan: CollectionPlan, modeIds: Map<ModePlan, string>, journal: Journal): VariableCollection {
-  let collection = plan.live;
-  if (!collection) {
-    collection = figmaWrite("create the collection " + JSON.stringify(plan.name), () => figma.variables.createVariableCollection(plan.name));
-    const created = collection;
-    journal.push(() => created.remove());
-    plan.live = created;
-  } else if (plan.renamed) {
-    const before = collection.name;
-    const target = collection;
-    target.name = plan.name;
-    journal.push(() => { target.name = before; });
-  }
-  const live = collection;
-  for (const { id, from, to } of plan.modeRenames) {
-    live.renameMode(id, to);
-    journal.push(() => live.renameMode(id, from));
-  }
+function writeCollection(plan: CollectionPlan, modeIds: Map<ModePlan, string>): VariableCollection {
+  if (!plan.live) plan.live = figmaWrite("create the collection " + JSON.stringify(plan.name), () => figma.variables.createVariableCollection(plan.name));
+  else if (plan.renamed) plan.live.name = plan.name;
+  const live = plan.live;
+  for (const { id, to } of plan.modeRenames) live.renameMode(id, to);
   for (const mode of plan.modes) {
     if (mode.placeholder) {
       const first = live.modes[0];
@@ -641,33 +596,22 @@ function writeCollection(plan: CollectionPlan, modeIds: Map<ModePlan, string>, j
     } else if (mode.liveId) {
       modeIds.set(mode, mode.liveId);
     } else {
-      const id = figmaWrite("the mode " + JSON.stringify(mode.name) + " of " + JSON.stringify(plan.name), () => live.addMode(mode.name));
-      journal.push(() => live.removeMode(id));
-      modeIds.set(mode, id);
+      modeIds.set(mode, figmaWrite("the mode " + JSON.stringify(mode.name) + " of " + JSON.stringify(plan.name), () => live.addMode(mode.name)));
     }
   }
   return live;
 }
 
-function writeVariable(plan: VariablePlan, collection: VariableCollection, journal: Journal): void {
+function writeVariable(plan: VariablePlan, collection: VariableCollection): void {
   const { def } = plan;
-  let variable = plan.live;
-  if (!variable) {
-    variable = figmaWrite("create the variable " + JSON.stringify(plan.name), () => figma.variables.createVariable(plan.name, collection, plan.type));
-    const created = variable;
-    journal.push(() => created.remove());
-    plan.live = created;
-    plan.created = true;
-  } else if (variable.name !== plan.name) {
-    restoring(journal, variable, "name", plan.name);
-  }
+  if (!plan.live) plan.live = figmaWrite("create the variable " + JSON.stringify(plan.name), () => figma.variables.createVariable(plan.name, collection, plan.type));
+  const variable = plan.live;
+  if (variable.name !== plan.name) variable.name = plan.name;
   if (plan.binding) plan.binding.variable = variable;
-  if (def.description !== undefined && variable.description !== def.description) restoring(journal, variable, "description", def.description);
-  if (def.scopes !== undefined && !sameMembers(def.scopes, variable.scopes)) {
-    const scopes = def.scopes;
-    figmaWrite("scope " + JSON.stringify(plan.name), () => restoring(journal, variable!, "scopes", [...scopes]));
-  }
-  if (def.codeSyntax !== undefined && !sameJson(def.codeSyntax, variable.codeSyntax)) writeCodeSyntax(variable, def.codeSyntax, journal);
+  if (def.description !== undefined && variable.description !== def.description) variable.description = def.description;
+  const scopes = def.scopes;
+  if (scopes !== undefined && !sameMembers(scopes, variable.scopes)) figmaWrite("scope " + JSON.stringify(plan.name), () => { variable.scopes = [...scopes]; });
+  if (def.codeSyntax !== undefined && !sameJson(def.codeSyntax, variable.codeSyntax)) writeCodeSyntax(variable, def.codeSyntax);
 }
 
 const sameMembers = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -679,35 +623,19 @@ function sortedKeys(value: unknown): unknown {
   return Object.fromEntries(Object.keys(value).sort().map((k) => [k, sortedKeys((value as Record<string, unknown>)[k])]));
 }
 
-// Set a field, journaling its value before. Objects Figma hands out are copied, never kept live.
-function restoring<O extends object, K extends keyof O>(journal: Journal, owner: O, field: K, value: O[K]): void {
-  const before = owner[field];
-  const kept = (typeof before === "object" && before !== null ? JSON.parse(JSON.stringify(before)) : before) as O[K];
-  owner[field] = value;
-  journal.push(() => { owner[field] = kept; });
-}
-
 // A code syntax given is the variable's whole set: a platform it leaves out is cleared.
-function writeCodeSyntax(variable: Variable, wanted: DesignTokenCodeSyntax, journal: Journal): void {
-  const before = { ...variable.codeSyntax };
-  for (const platform of Object.keys(before) as CodeSyntaxPlatform[]) if (wanted[platform] === undefined) variable.removeVariableCodeSyntax(platform);
+function writeCodeSyntax(variable: Variable, wanted: DesignTokenCodeSyntax): void {
+  for (const platform of Object.keys(variable.codeSyntax) as CodeSyntaxPlatform[]) if (wanted[platform] === undefined) variable.removeVariableCodeSyntax(platform);
   for (const [platform, name] of Object.entries(wanted) as [CodeSyntaxPlatform, string][]) variable.setVariableCodeSyntax(platform, name);
-  journal.push(() => {
-    for (const platform of Object.keys(variable.codeSyntax) as CodeSyntaxPlatform[]) if (before[platform] === undefined) variable.removeVariableCodeSyntax(platform);
-    for (const [platform, name] of Object.entries(before) as [CodeSyntaxPlatform, string][]) variable.setVariableCodeSyntax(platform, name);
-  });
 }
 
-function writeVariableValues(plan: VariablePlan, modeIds: Map<ModePlan, string>, journal: Journal): void {
+function writeVariableValues(plan: VariablePlan, modeIds: Map<ModePlan, string>): void {
   const variable = plan.live!;
   for (const [modeName, value] of plan.values) {
     const modeId = modeIds.get(plan.collection.modes.find((m) => m.name === modeName)!) ?? liveModeId(plan.collection, modeName);
-    const before = variable.valuesByMode[modeId];
-    if (sameValue(before, value)) continue;
+    if (sameValue(variable.valuesByMode[modeId], value)) continue;
     const next = nativeValue(value);
     figmaWrite("set " + JSON.stringify(plan.name) + " in " + JSON.stringify(modeName), () => variable.setValueForMode(modeId, next));
-    // A variable the call created is removed whole by the journal; its values need no inverse.
-    if (before !== undefined && !plan.created) journal.push(() => variable.setValueForMode(modeId, before));
   }
 }
 
@@ -759,40 +687,30 @@ const STYLE_CONSTRUCTORS: Record<StylePlan["type"], () => BaseStyle> = {
   TEXT: () => figma.createTextStyle(),
 };
 
-function writeStyle(plan: StylePlan, all: DefinitionPlan, journal: Journal): void {
+function writeStyle(plan: StylePlan, all: DefinitionPlan): void {
   const { def } = plan;
   const created = !plan.live;
-  let style = plan.live;
-  if (!style) {
-    style = figmaWrite("create the style " + JSON.stringify(plan.name), STYLE_CONSTRUCTORS[plan.type]);
-    const made = style;
-    journal.push(() => made.remove());
-    made.name = plan.name;
-    plan.live = made;
-  } else if (style.name !== plan.name) {
-    restoring(journal, style, "name", plan.name);
-  }
-  if (def.description !== undefined && style.description !== def.description) restoring(journal, style, "description", def.description);
+  if (!plan.live) plan.live = figmaWrite("create the style " + JSON.stringify(plan.name), STYLE_CONSTRUCTORS[plan.type]);
+  const style = plan.live;
+  if (style.name !== plan.name) style.name = plan.name;
+  if (def.description !== undefined && style.description !== def.description) style.description = def.description;
   const what = "write the style " + JSON.stringify(plan.name);
   const unmet: string[] = [];
   if (style.name !== plan.name) unmet.push("its name reads " + JSON.stringify(style.name));
   if (plan.paints) {
     const paints = toFigmaPaints(plan.paints, UNIT_CSS_BOX, { images: {}, tokens: all.tokens });
-    if (!sameJson(paints, (style as PaintStyle).paints)) figmaWrite(what, () => restoring(journal, style as PaintStyle, "paints", paints));
+    if (!sameJson(paints, (style as PaintStyle).paints)) figmaWrite(what, () => { (style as PaintStyle).paints = paints; });
     if (!samePaintStack((style as PaintStyle).paints, paints)) unmet.push("its paints read " + JSON.stringify((style as PaintStyle).paints));
   }
   if (plan.effects) {
     const effects = toFigmaEffects(plan.effects);
-    if (!sameJson(effects, (style as EffectStyle).effects)) figmaWrite(what, () => restoring(journal, style as EffectStyle, "effects", effects));
+    if (!sameJson(effects, (style as EffectStyle).effects)) figmaWrite(what, () => { (style as EffectStyle).effects = effects; });
     const now = (style as EffectStyle).effects;
     if (now.length !== effects.length || now.some((e, i) => e.type !== effects[i].type)) unmet.push("its effects read " + JSON.stringify(now));
   }
   const target = style as TextStyle;
   if (plan.text) {
     const text = plan.text;
-    // A style the call made is removed whole by the journal; restoring its fields first would set a
-    // font this call never loaded, which Figma refuses.
-    if (!created) journalTextStyle(target, plan.priorBindings, journal);
     const written = figmaWrite(what, () => writeTextStyleWords(target, text, all.fonts, all.tokens));
     if (written.fontName && !sameJson(target.fontName, written.fontName)) unmet.push("its font reads " + JSON.stringify(target.fontName));
     if (written.fontSize !== undefined && target.fontSize !== written.fontSize) unmet.push("its fontSize reads " + target.fontSize);
@@ -813,19 +731,6 @@ function samePaintStack(now: readonly Paint[], wrote: readonly Paint[]): boolean
     if (bound) return paint.boundVariables?.color?.id === bound;
     const near = (a: number, b: number) => Math.abs(a - b) < CHANNEL_EPSILON;
     return near(paint.color.r, want.color.r) && near(paint.color.g, want.color.g) && near(paint.color.b, want.color.b) && near(paint.opacity ?? 1, want.opacity ?? 1);
-  });
-}
-
-const TEXT_STYLE_FIELDS = ["fontName", "fontSize", "lineHeight", "letterSpacing", "textDecoration", "textCase", "paragraphSpacing", "paragraphIndent", "listSpacing"] as const;
-
-// A text style's words are many fields, some bound: the journal restores every literal, then rebinds
-// what was bound (prepare fetched those variables, since apply can't await).
-function journalTextStyle(style: TextStyle, prior: ReadonlyMap<VariableBindableTextField, Variable> | undefined, journal: Journal): void {
-  const before = Object.fromEntries(TEXT_STYLE_FIELDS.map((field) => [field, JSON.parse(JSON.stringify(style[field]))]));
-  journal.push(() => {
-    for (const field of Object.keys(style.boundVariables ?? {}) as VariableBindableTextField[]) style.setBoundVariable(field, null);
-    Object.assign(style, before);
-    for (const [field, variable] of prior ?? []) style.setBoundVariable(field, variable);
   });
 }
 
