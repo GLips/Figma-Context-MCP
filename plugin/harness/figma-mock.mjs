@@ -478,6 +478,11 @@ class Node {
     figma.currentPage.appendChild(copy);
     return copy;
   }
+  // Live: the box changes and no child follows its constraints.
+  resizeWithoutConstraints(w, h) {
+    this._fixedW = this._bounded(w, "Width");
+    this._fixedH = this._bounded(h, "Height");
+  }
   resize(w, h) {
     if (this.children) this._settleConstraintReflow();
     const before = this.children ? { w: this.width, h: this.height } : null;
@@ -1062,7 +1067,17 @@ class Node {
       throw new Error("Cannot call componentPropertyDefinitions on a variant — use the parent COMPONENT_SET");
     }
     if (this.type !== "COMPONENT" && this.type !== "COMPONENT_SET") return undefined;
-    return JSON.parse(JSON.stringify(this._defs || {}));
+    const defs = JSON.parse(JSON.stringify(this._defs || {}));
+    if (this.type !== "COMPONENT_SET") return defs;
+    // Live derives a set's axes from its variants' names, in the order they first appear.
+    for (const [name, def] of Object.entries(defs)) if (def.type === "VARIANT") delete defs[name];
+    for (const member of this.children) {
+      for (const [axis, value] of Object.entries(member.variantProperties || {})) {
+        const def = defs[axis] || (defs[axis] = { type: "VARIANT", defaultValue: value, variantOptions: [] });
+        if (!def.variantOptions.includes(value)) def.variantOptions.push(value);
+      }
+    }
+    return defs;
   }
   set componentPropertyDefinitions(v) { this._defs = v; }
   // Returns the suffixed name, like live ("Label#<id>"); a VARIANT axis keeps its bare name.

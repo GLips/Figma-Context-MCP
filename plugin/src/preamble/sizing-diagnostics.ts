@@ -144,6 +144,15 @@ export function restoreSizeAfterFlip(node: SizingNode, size: { width: number; he
   if (Math.abs(size.width - node.width) > 0.01 || Math.abs(size.height - node.height) > 0.01) node.resize(size.width, size.height);
 }
 /**
+ * Grow a free-form container's box to hold children placed past its edge (a component set's new
+ * variants). Without constraints, so no child pinned right or bottom moves or stretches. Untracked:
+ * no word asked for this size, so there is nothing to read back against.
+ */
+export function growToHoldChildren(node: SizingNode & { resizeWithoutConstraints(width: number, height: number): void }, size: { width: number; height: number }): void {
+  if (size.width > node.width || size.height > node.height) node.resizeWithoutConstraints(Math.max(node.width, size.width), Math.max(node.height, size.height));
+}
+
+/**
  * Accept every clamp the call's last resize of a node ended in. Measured once all writes have
  * landed, before the finalizer observes: a built node is sized before it is attached, and Figma
  * clamps to min/max only once it sits in auto-layout. The clamp is the warning finish reports.

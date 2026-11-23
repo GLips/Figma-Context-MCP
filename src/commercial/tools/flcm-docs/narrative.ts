@@ -438,8 +438,19 @@ ${sample("variants")}
 
 - Every entry names the same axes, order-free; the first entry's key order is the set's. Names and values are non-empty with no \`=\` or \`,\` (Figma's variant-name grammar); no two entries may name the same combination.
 - Each component is renamed to that grammar (\`Size=Large, State=Default\`) as it joins. \`name\` is required, or Figma names the set after the first member's axes. The set lands where the first component sat: its parent, its index.
-- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at \`flcm.component\`, a library component fails loud, and a component already in a set fails loud naming it (there is no add-to-a-set form).
-- Figma merges members' same-named properties into one set property with a single default, so members whose text properties of one name hold different copy fail loud, naming each value. Make the copy agree, or delete that property from each member (\`propertyDefinitions: { Title: null }\`) and give each variant its text through instance overrides.`;
+- An entry must be a standalone local COMPONENT: a FRAME or INSTANCE fails loud pointing at \`flcm.component\`, a library component fails loud, and a component already in a set fails loud naming it (grow its set with \`flcm.variants.add\`).
+- Figma merges members' same-named properties into one set property with a single default, so members whose text properties of one name hold different copy fail loud, naming each value. Make the copy agree, or delete that property from each member (\`propertyDefinitions: { Title: null }\`) and give each variant its text through instance overrides.
+
+### Growing a set — \`flcm.variants.add\`
+
+\`await flcm.variants.add(set, entries)\` adds variants to a live set by copying its own: each entry is \`{ from, variant }\`, a variant of the set and the axes its copy changes. It returns the new variants' handles in entry order.
+
+${sample("variantsAdd")}
+
+- **Every binding comes along.** A copy's text, boolean, instance-swap and slot layers stay bound to the set's properties. Don't \`clone()\` a variant and \`appendChild\` it yourself: Figma drops those bindings, and nothing says so. A \`flcm.get\` of a set warns about any layer a variant leaves unbound where its siblings bind it, naming each layer to bind.
+- **An entry naming an axis the set lacks adds it.** Every existing variant takes the value \`"Default"\`, and the reply names the \`variantOptions\` edit that renames it. A copy matching any variant (or another entry) is refused naming it, and nothing is written until every name checks out.
+- **Existing instances keep showing their variant.** The default variant (the set's first) stays first.
+- In a set without auto-layout, the copies fill rows below the current variants and the set grows to hold them; with auto-layout, the set arranges them. To bring in a standalone component, \`flcm.clone(component, { name }, set)\`.`;
 
 export const COMPONENTS_EDIT_MAIN = `**A main component is edited with \`flcm.edit\` and the structural verbs, as a frame is**, and every instance follows: its root takes a frame's whole vocabulary (so does a COMPONENT_SET, whose layout arranges its variants), and its sublayers are ordinary nodes to edit by id, \`append\` to, or \`remove\`. Two words exist only here, \`description\` and \`propertyDefinitions\`, the latter keyed by each property's current name (bare, or with its \`#suffix\`):
 
@@ -451,7 +462,7 @@ ${sample("propertyDefinitionEdits")}
 - **A new \`slot\` can't be declared here**: insert a bound frame instead (below).
 - **Renaming** re-suffixes the property and re-points every bound layer. **Deleting** frees the layers it drove.
 - **A type can't change** (Figma has no such call): delete and re-declare.
-- **A variant axis is not a definition.** A set's axes ARE its members' names, so rename the member components; a \`propertyDefinitions\` edit aimed at a variant is refused pointing at the set.
+- **A variant axis is not a definition.** A set's axes ARE its members' names. Rename an axis's values on the set with \`variantOptions\` (\`{ Tone: { variantOptions: ["Light", "Dark"] } }\`): values match by name, so a reordered list renames nothing, and only the values the list drops are renamed, in order, to the ones it adds. Two values can't swap names in one call. A \`propertyDefinitions\` edit aimed at a variant is refused pointing at the set.
 
 ### Binding a layer — \`componentPropertyReferences\` under edit
 

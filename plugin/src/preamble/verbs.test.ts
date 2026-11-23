@@ -19,8 +19,10 @@ test("VERBS documents exactly the runtime's flcm verbs", () => {
     assert.ok(name, `VERBS signature ${JSON.stringify(verb.signature)} names no flcm verb`);
     return name;
   });
-  const exported = Object.entries(runtime).flatMap(([name, value]) =>
-    typeof value === "function" ? [name] : Object.keys(value).map((member) => name + "." + member),
-  );
+  // A verb may carry its own sub-verbs (`variants.add`), and a namespace (`page`) holds only sub-verbs.
+  const exported = Object.entries(runtime).flatMap(([name, value]) => [
+    ...(typeof value === "function" ? [name] : []),
+    ...Object.keys(value).map((member) => name + "." + member),
+  ]);
   assert.deepEqual([...documented].sort(), [...exported].sort());
 });

@@ -38,7 +38,7 @@ export { INPUT_ALIASES };
 import type {
   FillInput, WriteImageUrl, Handle,
   ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetOptions, GetResult, ReadNode,
-  PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput,
+  PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput, VariantAddEntryInput,
   ComponentPropertyDefinitionEdits, ComponentPropertyBindingEdit,
   VariableInput, StyleInput, TokenIdentityInput, DesignTokens, DesignTokenLibraryQuery, LibraryDesignTokens, DesignTokenUsedQuery, UsedDesignTokens, DesignTokenDefinition, DefinedDesignTokens,
 } from "./ir.js";
@@ -560,7 +560,7 @@ const COMPONENT_DEFINITION_FIELDS = fieldsFor(WORD_GROUPS.componentDefinition)({
   description: prop(z.string(), "Shown beside the component in Figma's assets panel."),
   propertyDefinitions: prop(
     z.custom<ComponentPropertyDefinitionEdits>(),
-    "COMPONENT / COMPONENT_SET, under edit: add (bound in the same editMany), rename or delete a property; a read's own entry restates as a no-op. See Changing a component.",
+    "COMPONENT / COMPONENT_SET, under edit: add (bound in the same editMany), rename or delete a property, or rename a set axis's values through variantOptions; a read's own entry restates as a no-op. See Changing a component.",
     "{ [name]: { type?, name?, variantOptions? } | null }",
   ),
 });
@@ -683,6 +683,19 @@ const VARIANTS_FIELDS = fieldsFor(WORD_GROUPS.variantsOptions)({
   description: COMPONENT_FIELDS.description,
 });
 
+// One entry of flcm.variants.add — both fields required, as for flcm.variants.
+const VARIANT_ADD_ENTRY_FIELDS = fieldsFor(WORD_GROUPS.variantAddEntry)({
+  from: z
+    .custom<Target>()
+    .describe("The variant of this set the new one is copied from, bindings and all.")
+    .meta({ type: "component target" }),
+  variant: z
+    .custom<Record<string, string>>()
+    .describe('The axes the copy changes: { Size: "Medium" }. Every other axis keeps from\'s value.')
+    .meta({ type: "{ [axis]: value }" }),
+});
+
+
 const ComponentOptionsSchema = z.object(COMPONENT_FIELDS);
 export type ComponentOptions = z.infer<typeof ComponentOptionsSchema>;
 const VariantsOptionsSchema = z.object(VARIANTS_FIELDS);
@@ -798,7 +811,12 @@ export interface Flcm {
   // component IS, in the set's axes. The set lands where the first component sat, and the variant
   // axes become the set's own `variant` properties — the ones INSTANCE's `componentProperties`
   // then select by.
-  variants(entries: VariantEntryInput[], options: VariantsOptions): Promise<Handle>;
+  // `add` grows a live set by copying its own members with every binding kept, the path a raw
+  // node.clone() + appendChild silently loses slot, text and boolean bindings on.
+  variants: {
+    (entries: VariantEntryInput[], options: VariantsOptions): Promise<Handle>;
+    add(set: Target, entries: VariantAddEntryInput[]): Promise<Handle[]>;
+  };
   // A raster image fill value — a paint you pass to any node's `fill`. The bytes are fetched
   // server-side (the sandbox reaches nothing); an unfetchable/blocked/invalid url fails loud.
   image(url: string, opts?: ImageOpts): WriteImageUrl;
@@ -886,13 +904,14 @@ export const VERBS: VerbDoc[] = [
   {"category": "render", "signature": "await flcm.render(spec)", "builds": "the spec copied with ids on every node", "args": "Place on the current page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call."},
   {"category": "structure", "signature": "await flcm.append(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the last child. Unmentioned live children remain."},
   {"category": "structure", "signature": "await flcm.prepend(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the first child."},
-  {"category": "structure", "signature": "await flcm.insertBefore(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately before the sibling."},
-  {"category": "structure", "signature": "await flcm.insertAfter(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately after the sibling."},
+  {"category": "structure", "signature": "await flcm.insertBefore(sibling, spec)", "quickStart": "await flcm.insertBefore/After(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately before the sibling."},
+  {"category": "structure", "signature": "await flcm.insertAfter(sibling, spec)", "quickStart": null, "builds": "the spec copied with ids on every node", "args": "Place immediately after the sibling."},
   {"category": "structure", "signature": "await flcm.replace(target, spec)", "builds": "the spec copied with ids on every node", "args": "Place in the target position, then remove the target. New roots inherit omitted placement and size; explicit props win."},
   {"category": "structure", "signature": "await flcm.remove(target)", "builds": "{ removedId, from? } or { absentId }", "args": "Delete the node and subtree. from is the former parent handle, absent for pages. An id or handle naming no live node changes nothing and returns { absentId }, so `for (const id of ids) await flcm.remove(id)` needs no try/catch. A key that matches nothing still throws."},
   {"category": "structure", "signature": "await flcm.clone(target, props?, parent?)", "builds": "the copy's handle", "args": "Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover."},
   {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions."},
   {"category": "component", "signature": "await flcm.variants(entries, options)", "builds": "a COMPONENT_SET handle", "args": "Each entry is { component: target, variant: { axis: value } }. options names the set."},
+  {"category": "component", "signature": "await flcm.variants.add(set, entries)", "builds": "the new variants' handles, in entry order", "args": "Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. An axis the set lacks is added; existing variants take \"Default\", and the reply names the call that renames it."},
   {"category": "component", "signature": "await flcm.detach(target)", "builds": "a FRAME handle", "args": "Detach an instance. Root and descendant ids change."},
   {"category": "edit", "signature": "await flcm.edit(target, changes)", "builds": "an updated handle", "args": "Apply only the named props. Structure changes use placement verbs."},
   {"category": "edit", "signature": "await flcm.editMany(entries)", "builds": "updated handles in entry order", "args": "One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes."},
@@ -957,6 +976,7 @@ export const FIELD_GROUPS = {
   propertyDefinition: PROPERTY_DEFINITION_FIELDS,
   variantEntry: VARIANT_ENTRY_FIELDS,
   variantsOptions: VARIANTS_FIELDS,
+  variantAddEntry: VARIANT_ADD_ENTRY_FIELDS,
   image: IMAGE_FIELDS,
   effects: EFFECTS_FIELDS,
 } as const satisfies Record<WordGroup | "edit", Record<string, z.ZodType>>;

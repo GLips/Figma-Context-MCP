@@ -59,7 +59,7 @@ import {
 } from "./edit-plan.js";
 import {
   isComponentDefinition, variantSetOf, definitionOwnerOf, propertyDefinitionsOf, isSlotHole, SLOT_CONTENT_WIRE_KEY,
-  instanceContextOf, projectedInstanceContextOf, type InstanceContextFacts,
+  instanceContextOf, projectedInstanceContextOf, bareName, type InstanceContextFacts,
 } from "./identity.js";
 import { assertInstanceRootLayoutMode, type AuthorizedEditPlan, type RealizeOnlyFields } from "./instance-write-authorization.js";
 import { gateCallObligations, type RealizeOnlyCheck } from "./call-obligations.js";
@@ -72,7 +72,7 @@ import type { Obligation } from "./obligation.js";
 import { realizeAtWritePoint } from "./write-point.js";
 import { SLOT_CONTENT_WORD, mergeAgreeingOverrideWords, slotContentPath, statedSlotContentLists } from "./compile-component-words.js";
 import { own, unknownWordsMessage } from "./validate.js";
-import { bareName, matchPropertyNames } from "./component-properties.js";
+import { matchPropertyNames } from "./component-properties.js";
 import type { EditDelta } from "./schema.js";
 import { ConcurrentEditError, FlcmError, describeNodeIdentity, locateFailure, type FlcmLocation } from "./flcm-error.js";
 

@@ -50,6 +50,7 @@ import { clearKeysDeep, instanceContextOf, instanceContextUnder, instanceAncesto
 import { mintAuthorizedLiveLayout, preflightInstanceWrites, type AuthorizedLiveLayout } from "./instance-write-authorization.js";
 import { applyExposures } from "./instance-exposure.js";
 import { captureCloneBindings, restoreCloneBindings, removeFailedClone, type CreatedCloneProperties } from "./clone-bindings.js";
+import { spellVariantName, variantAxesOf, variantKeyOf, variantPairsOf } from "./variant-name.js";
 import { replacementTree } from "./structure-layout.js";
 import type { EditDelta } from "./schema.js";
 import { compileEditPlan, emptyEditPlan, preflightEditPlan, authorizeEditPlan } from "./edit-plan.js";
@@ -452,16 +453,6 @@ export function clone(target: Target, propsOrParent?: EditDelta | Target, parent
   );
 }
 
-// Figma reads a variant's axes from its name ("Size=Large, State=Default"), trimming around "=" and
-// ",", so two names with the same pairs in any order are the same variant.
-function variantKeyOf(name: string): string {
-  return name.split(",").map(pair => pair.split("=").map(word => word.trim()).join("=")).sort().join(", ");
-}
-
-function variantAxesOf(name: string): string {
-  return name.split(",").map(pair => pair.split("=")[0].trim()).sort().join(", ");
-}
-
 // A copy landing in a set beside a variant with its exact axis values, or with other axes, leaves the
 // set broken: Figma then refuses every later read of its properties with "Component set has existing
 // errors". Returns the name the copy must carry from the moment it exists.
@@ -470,7 +461,7 @@ function assertCloneIsANewVariant(node: any, parent: any, props: EditDelta | und
   const name: string = typeof props?.name === "string" ? props.name : node.name;
   const sibling = parent.children.find((member: any) => member !== node);
   if (sibling && variantAxesOf(sibling.name) !== variantAxesOf(name)) {
-    const example = sibling.name.split(",").map((pair: string) => pair.split("=")[0].trim() + "=<value>").join(", ");
+    const example = spellVariantName(variantPairsOf(sibling.name).map(([axis]) => [axis, "<value>"]));
     throw new FlcmError("authoring",
       "the copy's name " + JSON.stringify(name) + " doesn't use this component set's properties (" + variantAxesOf(sibling.name) + "), and every variant in a set needs the same ones. " +
         "Name the copy with them: flcm.clone(" + JSON.stringify(node.id) + ", { name: " + JSON.stringify(example) + " }, " + JSON.stringify(parent.id) + ").",
@@ -479,8 +470,7 @@ function assertCloneIsANewVariant(node: any, parent: any, props: EditDelta | und
   }
   const twin = parent.children.find((member: any) => variantKeyOf(member.name) === variantKeyOf(name));
   if (!twin) return name;
-  const pairs = name.split(",").map(pair => pair.split("=").map(word => word.trim()));
-  const example = pairs.map(([axis, value], i) => axis + "=" + (i === 0 ? "<new value>" : value)).join(", ");
+  const example = spellVariantName(variantPairsOf(name).map(([axis, value], i) => [axis, i === 0 ? "<new value>" : value]));
   throw new FlcmError("authoring",
     "the copy would be a second " + JSON.stringify(name) + " in this component set, and each variant in a set needs its own combination of values. " +
       "Give the copy its own values in its name: flcm.clone(" + JSON.stringify(node.id) + ", { name: " + JSON.stringify(example) + " }" + (parent === node.parent ? "" : ", " + JSON.stringify(parent.id)) + ").",

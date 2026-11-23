@@ -14,10 +14,11 @@ import { describeFailure } from "./flcm-error.js";
 import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
 import { isSublayerId, printCssPx } from "@framelink/core";
 import { scrollAxesOf } from "./ir.js";
+import { findVariantBindingGaps } from "./variant-binding-gaps.js";
 
 /** Rules that only read the canvas: cheap enough to re-judge once more at the run's end. The text
  *  rules measure on a scratch copy, which needs an undo step of its own, so they are only pruned. */
-const READ_ONLY_RULES: readonly ConditionRule[] = ["overflow", "root-overlap"];
+const READ_ONLY_RULES: readonly ConditionRule[] = ["overflow", "root-overlap", "variant-binding-gap"];
 
 const TOLERANCE = 0.01;
 
@@ -171,6 +172,30 @@ async function judgeTextFit(text: TextNode): Promise<void> {
   warnings.setCondition("text-spill", text, { message: line, line });
 }
 
+const GAP_LAYERS_NAMED = 5;
+
+/**
+ * A read of a set judges whether its variants agree on their bindings: one line per layer some bind
+ * and others leave unbound, naming the unbound layers. Only the set itself: a variant's read would
+ * walk every sibling too. Never fails the read; a set Figma won't let it walk says so as an event.
+ */
+export function judgeVariantBindingGaps(node: SceneNode): void {
+  try {
+    const lines = node.type !== "COMPONENT_SET" ? [] : findVariantBindingGaps(node).map((gap) => {
+      const ids = gap.unbound.slice(0, GAP_LAYERS_NAMED).map(({ id }) => id).join(", ") +
+        (gap.unbound.length > GAP_LAYERS_NAMED ? " and " + (gap.unbound.length - GAP_LAYERS_NAMED) + " more" : "");
+      // An observation, not an order: a variant may leave a layer unbound on purpose (a Loading state's fixed spinner).
+      return JSON.stringify(gap.layer) + " is unbound from property " + JSON.stringify(gap.property) + " (" + gap.field + ") in " +
+        gap.unbound.length + " variant(s) of " + named(node) + " while " + gap.boundIn + " bind it, so their instances ignore it: " + ids +
+        ". Unless that is deliberate, bind each: flcm.edit(id, { componentPropertyReferences: { " + gap.field + ": " + JSON.stringify(gap.property) + " } }).";
+    });
+    // Cleared on a node that is no longer a set too, so a dissolved set's line doesn't outlive it.
+    warnings.setCondition("variant-binding-gap", node, lines.length ? { message: lines.join("\n"), line: lines.join("\n") } : null);
+  } catch (error) {
+    warnings.add({ id: node.id, message: "flcm could not check whether this set's variants agree on their property bindings: " + describeFailure(error) });
+  }
+}
+
 /**
  * Re-judge the conditions of the nodes one committed verb changed. Overflow checks each node and its
  * parent; overlap checks the roots this verb landed and any root already holding an overlap record;
@@ -207,7 +232,8 @@ export function settleCanvasConditions(): void {
       if (!onCanvas(node) || !shown(node)) { warnings.setCondition(rule, node, null); continue; }
       if (!READ_ONLY_RULES.includes(rule)) continue;
       if (rule === "overflow") judgeOverflow(node);
-      else judgeRootOverlap(node);
+      else if (rule === "root-overlap") judgeRootOverlap(node);
+      else judgeVariantBindingGaps(node);
     }
   } catch (error) {
     // Runs in the host's reply path, where a throw would cost the run its reply.

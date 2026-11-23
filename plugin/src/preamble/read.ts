@@ -18,6 +18,7 @@ import { registerRead } from "./egress.js";
 import { FlcmError, callAgentCode } from "./flcm-error.js";
 import { isReadableSceneNode, readableChildren } from "./scene-readability.js";
 import { warnings } from "./warnings.js";
+import { judgeVariantBindingGaps } from "./canvas-conditions.js";
 import { mapInBatches } from "./batches.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
@@ -143,6 +144,7 @@ export async function get(target: Target, options?: GetOptions): Promise<GetResu
   const unreadable: UnreadableSink = new Set();
   const full = await simplifyScene([node], unreadable, undefined, depth);
   reportUnreadable("get", unreadable);
+  judgeVariantBindingGaps(node);
   const { nodes, components } = full;
   const note = readHasArtboard(nodes) ? ARTBOARD_READ_NOTE : undefined;
   const result: GetResult = { node: asReadNode(nodes[0]) };

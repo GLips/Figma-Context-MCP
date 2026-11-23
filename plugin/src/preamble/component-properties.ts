@@ -9,7 +9,7 @@
 
 import { textOfRuns, type WriteNode, type BuiltNode, type LiveRef, type ComponentPropertyBinding } from "./ir.js";
 import type { BoundLiveNode, InstancePlans, RenderResources } from "./bridge.js";
-import { SLOT_CONTENT_WIRE_KEY } from "./identity.js";
+import { BINDING_WIRE, bareName } from "./identity.js";
 import { own, rejectUnknownKeys } from "./validate.js";
 import { realizeAtWritePoint } from "./write-point.js";
 import { FlcmError } from "./flcm-error.js";
@@ -17,12 +17,6 @@ import { defaultValueHint } from "./compile-component-words.js";
 import { BINDABLE_FIELDS, wordsOf, type BindableField, type WordValue } from "./vocabulary.js";
 
 const DEFINITION_KEYS = wordsOf(["propertyDefinition"]);
-
-/** Figma files a property under `Label#12:3`; the bare name is what an author writes and reads. */
-export const bareName = (full: string): string => {
-  const hash = full.lastIndexOf("#");
-  return hash === -1 ? full : full.slice(0, hash);
-};
 
 /**
  * Every definition an authored name could mean: the exact full name if it is one, else every
@@ -53,16 +47,6 @@ const PROPERTY_TYPE_WORDS = Object.keys(PROPERTY_TYPES);
 // (an edit resolves against `componentPropertyDefinitions`, which speaks the enum).
 export const PROPERTY_TYPE_WORD_FOR: Record<string, string> = {};
 for (const word of PROPERTY_TYPE_WORDS) PROPERTY_TYPE_WORD_FOR[PROPERTY_TYPES[word as WordValue<"propertyType">]] = word;
-
-// The key Figma actually stores each binding field under. The author writes the READ's spelling on
-// both sides of the surface; only this table knows the wire keys — which is the whole reason a
-// binding is authored rather than hand-written.
-const BINDING_WIRE: Record<BindableField, string> = {
-  visible: "visible",
-  text: "characters",
-  componentId: "mainComponent",
-  slot: SLOT_CONTENT_WIRE_KEY,
-};
 
 // Each binding field: its wire key, and the property type it demands (vocabulary.ts BINDABLE_FIELDS).
 export const BINDING_FIELD_WIRE_KEYS: Record<string, { wire: string; type: WordValue<"propertyType"> }> = Object.fromEntries(
