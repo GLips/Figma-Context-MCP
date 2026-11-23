@@ -1,0 +1,123 @@
+{
+  "name": "Nested Swap",
+  "note": "Figma artboards are always fixed-size, even in responsive designs: the width is the screen it was drawn at, not necessarily a constraint.",
+  "nodes": [
+    {
+      "id": "50:1",
+      "name": "Board",
+      "type": "FRAME",
+      "artboard": true,
+      "width": 300,
+      "height": 100,
+      "children": [
+        {
+          "id": "50:2",
+          "name": "Dot",
+          "type": "COMPONENT",
+          "width": 20,
+          "height": 20,
+          "left": 0,
+          "top": 0,
+          "fill": "fill_99c7c130"
+        },
+        {
+          "id": "50:4",
+          "name": "Star",
+          "type": "COMPONENT",
+          "width": 20,
+          "height": 20,
+          "left": 40,
+          "top": 0,
+          "fill": "#0000FF"
+        },
+        {
+          "id": "50:6",
+          "name": "Pair",
+          "type": "COMPONENT",
+          "width": 40,
+          "height": 20,
+          "left": 0,
+          "top": 40
+        },
+        {
+          "id": "50:10",
+          "name": "Pair A",
+          "type": "INSTANCE",
+          "width": 40,
+          "height": 20,
+          "left": 100,
+          "top": 40,
+          "componentId": "50:6",
+          "overrides": {
+            "50:7": {
+              "componentId": "50:4",
+              "overrides": {
+                "50:5": {
+                  "fill": "#00FF00"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "50:2": {
+      "type": "COMPONENT",
+      "name": "Dot",
+      "key": "dot-key",
+      "children": [
+        {
+          "id": "50:3",
+          "name": "Core",
+          "type": "FRAME",
+          "width": 10,
+          "height": 10,
+          "left": 0,
+          "top": 0,
+          "fill": "#000000"
+        }
+      ]
+    },
+    "50:4": {
+      "type": "COMPONENT",
+      "name": "Star",
+      "key": "star-key",
+      "children": [
+        {
+          "id": "50:5",
+          "name": "Ray",
+          "type": "FRAME",
+          "width": 10,
+          "height": 10,
+          "left": 0,
+          "top": 0,
+          "fill": "#FFFFFF"
+        }
+      ]
+    },
+    "50:6": {
+      "type": "COMPONENT",
+      "name": "Pair",
+      "key": "pair-key",
+      "children": [
+        {
+          "id": "50:7",
+          "name": "Dot",
+          "type": "INSTANCE",
+          "width": 20,
+          "height": 20,
+          "left": 0,
+          "top": 0,
+          "fill": "fill_99c7c130",
+          "componentId": "50:2"
+        }
+      ]
+    }
+  },
+  "styles": {
+    "fill_99c7c130": "#FF0000"
+  },
+  "templates": {}
+}

@@ -1,0 +1,320 @@
+{
+  "nodes": [
+    {
+      "id": "50:1",
+      "name": "Board",
+      "type": "FRAME",
+      "visible": true,
+      "clipsContent": false,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 0,
+        "width": 300,
+        "height": 100
+      },
+      "width": 300,
+      "height": 100,
+      "x": 0,
+      "y": 0,
+      "layoutSizingHorizontal": "FIXED",
+      "layoutSizingVertical": "FIXED",
+      "children": [
+        {
+          "id": "50:2",
+          "name": "Dot",
+          "type": "COMPONENT",
+          "visible": true,
+          "clipsContent": true,
+          "key": "dot-key",
+          "description": "",
+          "absoluteBoundingBox": {
+            "x": 0,
+            "y": 0,
+            "width": 20,
+            "height": 20
+          },
+          "width": 20,
+          "height": 20,
+          "x": 0,
+          "y": 0,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED",
+          "fills": [
+            {
+              "type": "SOLID",
+              "color": {
+                "r": 1,
+                "g": 0,
+                "b": 0
+              },
+              "visible": true
+            }
+          ],
+          "children": [
+            {
+              "id": "50:3",
+              "name": "Core",
+              "type": "FRAME",
+              "visible": true,
+              "absoluteBoundingBox": {
+                "x": 0,
+                "y": 0,
+                "width": 10,
+                "height": 10
+              },
+              "width": 10,
+              "height": 10,
+              "x": 0,
+              "y": 0,
+              "layoutSizingHorizontal": "FIXED",
+              "layoutSizingVertical": "FIXED",
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "color": {
+                    "r": 0,
+                    "g": 0,
+                    "b": 0
+                  },
+                  "visible": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "50:4",
+          "name": "Star",
+          "type": "COMPONENT",
+          "visible": true,
+          "clipsContent": true,
+          "key": "star-key",
+          "description": "",
+          "absoluteBoundingBox": {
+            "x": 40,
+            "y": 0,
+            "width": 20,
+            "height": 20
+          },
+          "width": 20,
+          "height": 20,
+          "x": 40,
+          "y": 0,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED",
+          "fills": [
+            {
+              "type": "SOLID",
+              "color": {
+                "r": 0,
+                "g": 0,
+                "b": 1
+              },
+              "visible": true
+            }
+          ],
+          "children": [
+            {
+              "id": "50:5",
+              "name": "Ray",
+              "type": "FRAME",
+              "visible": true,
+              "absoluteBoundingBox": {
+                "x": 40,
+                "y": 0,
+                "width": 10,
+                "height": 10
+              },
+              "width": 10,
+              "height": 10,
+              "x": 0,
+              "y": 0,
+              "layoutSizingHorizontal": "FIXED",
+              "layoutSizingVertical": "FIXED",
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "color": {
+                    "r": 1,
+                    "g": 1,
+                    "b": 1
+                  },
+                  "visible": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "50:6",
+          "name": "Pair",
+          "type": "COMPONENT",
+          "visible": true,
+          "clipsContent": true,
+          "key": "pair-key",
+          "description": "",
+          "absoluteBoundingBox": {
+            "x": 0,
+            "y": 40,
+            "width": 40,
+            "height": 20
+          },
+          "width": 40,
+          "height": 20,
+          "x": 0,
+          "y": 40,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED",
+          "children": [
+            {
+              "id": "50:7",
+              "name": "Dot",
+              "type": "INSTANCE",
+              "visible": true,
+              "clipsContent": true,
+              "mainComponentId": "50:2",
+              "absoluteBoundingBox": {
+                "x": 0,
+                "y": 40,
+                "width": 20,
+                "height": 20
+              },
+              "width": 20,
+              "height": 20,
+              "x": 0,
+              "y": 0,
+              "layoutSizingHorizontal": "FIXED",
+              "layoutSizingVertical": "FIXED",
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "color": {
+                    "r": 1,
+                    "g": 0,
+                    "b": 0
+                  },
+                  "visible": true
+                }
+              ],
+              "children": [
+                {
+                  "id": "I50:7;50:3",
+                  "name": "Core",
+                  "type": "FRAME",
+                  "visible": true,
+                  "absoluteBoundingBox": {
+                    "x": 0,
+                    "y": 40,
+                    "width": 10,
+                    "height": 10
+                  },
+                  "width": 10,
+                  "height": 10,
+                  "x": 0,
+                  "y": 0,
+                  "layoutSizingHorizontal": "FIXED",
+                  "layoutSizingVertical": "FIXED",
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 0,
+                        "b": 0
+                      },
+                      "visible": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "50:10",
+          "name": "Pair A",
+          "type": "INSTANCE",
+          "visible": true,
+          "clipsContent": true,
+          "mainComponentId": "50:6",
+          "absoluteBoundingBox": {
+            "x": 100,
+            "y": 40,
+            "width": 40,
+            "height": 20
+          },
+          "width": 40,
+          "height": 20,
+          "x": 100,
+          "y": 40,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED",
+          "children": [
+            {
+              "id": "I50:10;50:7",
+              "name": "Star",
+              "type": "INSTANCE",
+              "visible": true,
+              "clipsContent": true,
+              "mainComponentId": "50:4",
+              "absoluteBoundingBox": {
+                "x": 100,
+                "y": 40,
+                "width": 20,
+                "height": 20
+              },
+              "width": 20,
+              "height": 20,
+              "x": 0,
+              "y": 0,
+              "layoutSizingHorizontal": "FIXED",
+              "layoutSizingVertical": "FIXED",
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "color": {
+                    "r": 0,
+                    "g": 0,
+                    "b": 1
+                  },
+                  "visible": true
+                }
+              ],
+              "children": [
+                {
+                  "id": "I50:10;50:7;50:5",
+                  "name": "Ray",
+                  "type": "FRAME",
+                  "visible": true,
+                  "absoluteBoundingBox": {
+                    "x": 100,
+                    "y": 40,
+                    "width": 10,
+                    "height": 10
+                  },
+                  "width": 10,
+                  "height": 10,
+                  "x": 0,
+                  "y": 0,
+                  "layoutSizingHorizontal": "FIXED",
+                  "layoutSizingVertical": "FIXED",
+                  "fills": [
+                    {
+                      "type": "SOLID",
+                      "color": {
+                        "r": 0,
+                        "g": 1,
+                        "b": 0
+                      },
+                      "visible": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
