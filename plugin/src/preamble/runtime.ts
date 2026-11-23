@@ -13,7 +13,9 @@ import * as editVerb from "./edit.js";
 import * as editManyVerb from "./edit-many.js";
 import * as structure from "./structure.js";
 import * as pages from "./page.js";
-import { designTokens as listDesignTokens } from "./design-tokens.js";
+import { designTokens as listDesignTokens, describeTokensById } from "./design-tokens.js";
+import { defineDesignTokens as defineTokens } from "./define-design-tokens.js";
+import type { DefinedDesignTokens, DesignTokenDefinition } from "./ir.js";
 import { registerTokenEntry } from "./egress.js";
 import { publicVerb } from "./flcm-error.js";
 import type { TokenEntryKind } from "./token-mark.js";
@@ -67,11 +69,18 @@ const designTokens = publicVerb("flcm.designTokens", (async (from?: unknown) => 
   return markTokenListing((await listDesignTokens(from as never)) as TokenListing);
 }) as typeof listDesignTokens);
 
-export { detach, component, variants, render, image, get, find, findOne, selection, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens };
+// The reply is the listing's own entries, read after the lock released, so they mark and print as a
+// designTokens listing does.
+const defineDesignTokens = publicVerb("flcm.defineDesignTokens", async (definition: DesignTokenDefinition): Promise<DefinedDesignTokens> => {
+  const { removed, ...ids } = await defineTokens(definition);
+  return { ...markTokenListing(await describeTokensById(ids)), removed };
+});
+
+export { detach, component, variants, render, image, get, find, findOne, selection, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens, defineDesignTokens };
 
 // Tier-1 drift guard, held at the one true public boundary: the exported surface must match the typed
 // Flcm interface schema.ts derives docs and examples from — exhaustively, so a verb added to Flcm but
 // not exported here (or exported with a drifted signature) fails plugin typecheck. `satisfies` checks
 // without widening; the local is DCE'd from the bundle (pure init, unreferenced).
-const _flcmSurface = { detach, component, variants, render, image, get, find, findOne, selection, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens } satisfies Flcm;
+const _flcmSurface = { detach, component, variants, render, image, get, find, findOne, selection, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens, defineDesignTokens } satisfies Flcm;
 void _flcmSurface;

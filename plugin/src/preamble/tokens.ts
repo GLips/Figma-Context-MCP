@@ -130,7 +130,7 @@ export function tokenKey(ref: TokenRef): string {
   return ref.token + "|" + kind + "|" + (ref.id ?? "") + "|" + (ref.name ?? "") + "|" + collection;
 }
 
-interface ResolvedVariable {
+export interface ResolvedVariable {
   variable: Variable;
   /** The default mode's value, aliases followed — what a node shows unless a mode overrides it. */
   literal: VariableValue;
@@ -340,6 +340,27 @@ export class TokenLookups {
     return fitting.length === 1 && fitting[0].id === style.id;
   }
 
+  /** The file's own variables, listed once per instance. */
+  fileVariables(): Promise<Variable[]> {
+    return this.localVars();
+  }
+
+  /** The file's own paint, effect and text styles, listed once per instance. */
+  fileStyles(): Promise<BaseStyle[]> {
+    return this.local();
+  }
+
+  /**
+   * Tokens past the local tier that a bare name reaches today, described for a warning: once a local
+   * token takes the name, that name binds the local one instead.
+   */
+  async farNamesakes(token: "variable" | "style", name: string): Promise<string[]> {
+    if (token === "style") return (await this.page()).styles.filter((s) => s.remote && s.name === name).map((s) => JSON.stringify(s.name) + " (library style, key " + s.key + ")");
+    const page = (await Promise.all((await this.page()).variables.filter((v) => v.remote && v.name === name).map((v) => this.candidate(v))));
+    const library = (await this.library()).filter((v) => v.name === name && !page.some((p) => p.key === v.key));
+    return Promise.all([...page, ...library].map((v) => v.describe()));
+  }
+
   private async variablesNamed(name: string, collection?: string): Promise<VariableCandidate[]> {
     const fits = (v: VariableCandidate) => v.name === name && (collection === undefined || v.collection === collection);
     const local = (await this.localCandidates()).filter(fits);
@@ -493,7 +514,8 @@ export async function scanUsedTokens(pages: readonly PageNode[]): Promise<{ vari
   return { variables, styles };
 }
 
-async function describeVariable(variable: Variable): Promise<ResolvedVariable> {
+/** A live variable as a write binds it: its default-mode literal and every mode's, aliases followed. */
+export async function describeVariable(variable: Variable): Promise<ResolvedVariable> {
   const collection = await figma.variables.getVariableCollectionByIdAsync(variable.variableCollectionId);
   const defaultMode = collection ? collection.defaultModeId : Object.keys(variable.valuesByMode)[0];
   const literal = (await followAliases(variable.valuesByMode[defaultMode], 0))[0];

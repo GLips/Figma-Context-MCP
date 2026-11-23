@@ -484,6 +484,7 @@ const CATEGORY_LABELS: Record<VerbCategory, string> = {
   edit: "edit  ",
   structure: "tree  ",
   read: "read  ",
+  tokens: "tokens",
   page: "page  ",
   target: "target",
   component: "comp  ",

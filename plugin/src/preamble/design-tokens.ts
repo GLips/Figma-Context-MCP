@@ -129,6 +129,25 @@ async function usedTokens(query: DesignTokenUsedQuery): Promise<UsedDesignTokens
   return { variables: await describe.all(), styles: await Promise.all(styles.map((s) => describeStyle(s, describe, lookups))) };
 }
 
+/**
+ * These tokens' listing entries, spelled exactly as designTokens() spells them: what
+ * defineDesignTokens answers with, so a defined token and a listed one can't print differently.
+ * A token gone since (removed in Figma meanwhile) drops out.
+ */
+export async function describeTokensById(ids: { collections: readonly string[]; variables: readonly string[]; styles: readonly string[] }): Promise<{ collections: DesignTokenCollection[]; variables: DesignTokenVariable[]; styles: DesignTokenStyle[] }> {
+  const present = <T>(items: readonly (T | null)[]) => items.filter((item): item is T => !!item);
+  const collections = present(await Promise.all(ids.collections.map((id) => figma.variables.getVariableCollectionByIdAsync(id))));
+  const variables = present(await Promise.all(ids.variables.map((id) => figma.variables.getVariableByIdAsync(id))));
+  const styles = present(await Promise.all(ids.styles.map((id) => figma.getStyleByIdAsync(id))));
+  const lookups = new TokenLookups();
+  const describe = new VariableDescriber(listable(variables), lookups);
+  return {
+    collections: collections.map(describeCollection),
+    variables: await describe.all(),
+    styles: await Promise.all(listableStyles(styles).map((s) => describeStyle(s, describe, lookups))),
+  };
+}
+
 export function describeCollection(collection: VariableCollection): DesignTokenCollection {
   return { name: collection.name, modes: collection.modes.map((mode) => mode.name) };
 }

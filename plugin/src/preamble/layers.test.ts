@@ -18,7 +18,7 @@ const TIERS: readonly (readonly string[])[] = [
   // The bundle entry and the agent-facing surface.
   ["sandbox", "runtime"],
   // The mutating verbs. read.ts is the read pipeline as well as the read verbs, so it stays library.
-  ["structure", "component", "edit", "edit-many", "page", "design-tokens"],
+  ["structure", "component", "edit", "edit-many", "page", "design-tokens", "define-design-tokens"],
   // The one entry every mutating verb takes: serialize, seal, settle, commit.
   ["mutation-lock"],
   // What a verb loads before its seal, and where a tree's nodes land.

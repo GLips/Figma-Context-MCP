@@ -64,7 +64,7 @@ export interface VariableRef {
   collection?: string;
   /** The authored word, for every refusal: "fill", "layout.padding.top", "TEXT run[1].fontSize". */
   word: string;
-  resolvedType: "COLOR" | "FLOAT" | "STRING";
+  resolvedType: "COLOR" | "FLOAT" | "STRING" | "BOOLEAN";
 }
 export interface StyleRef {
   token: "style";
@@ -699,6 +699,65 @@ export interface DesignTokens {
   libraries: DesignTokenLibrary[];
 }
 /** Which enabled-library variables to load: one library, narrowed to a collection or a type if given. */
+// ---- flcm.defineDesignTokens: the listing's own entries, each optional field left as it is when
+// omitted, plus the words that rename or remove. ----
+export interface DesignTokenCollectionDefinition {
+  name: string;
+  /** Modes it must have; ones it lacks are added. A new collection's first mode is the first listed. */
+  modes?: string[];
+  rename?: string;
+  /** { oldName: newName }. */
+  renameModes?: Record<string, string>;
+  /** Never the default (first) mode, which Figma can't remove. */
+  removeModes?: string[];
+}
+export interface DesignTokenVariableDefinition {
+  reference: VariableReference;
+  /** The collection it is in, or is created in; may instead ride on the reference. */
+  collection?: string;
+  /** Required to create one. */
+  type?: DesignTokenVariable["type"];
+  /** By mode name, or one value for every mode. Creating needs every mode. */
+  values?: DesignTokenVariableValue | Record<string, DesignTokenVariableValue>;
+  /** Replaces the whole set. */
+  scopes?: string[];
+  /** Replaces the whole set: a platform left out is cleared. */
+  codeSyntax?: DesignTokenCodeSyntax;
+  description?: string;
+  rename?: string;
+  library?: string;
+  /** A library entry, skipped: Figma never edits a library's tokens from a file that uses them. */
+  remote?: true;
+}
+export interface DesignTokenStyleDefinition {
+  reference: StyleReference;
+  /** Required to create one, and picks between same-named styles of different types. */
+  type?: DesignTokenStyle["type"];
+  /** A fill (PAINT), effects (EFFECT) or textStyle words (TEXT), as a node takes them. Required to create one. */
+  value?: unknown;
+  description?: string;
+  rename?: string;
+  remote?: true;
+}
+export type DesignTokenRemoval = VariableReference | StyleReference | { collection: string };
+export interface DesignTokenDefinition {
+  collections?: DesignTokenCollectionDefinition[];
+  variables?: DesignTokenVariableDefinition[];
+  styles?: DesignTokenStyleDefinition[];
+  remove?: DesignTokenRemoval[];
+  /** A listing's counts, accepted so a whole listing pastes in, and ignored. */
+  used?: unknown;
+  libraries?: unknown;
+}
+export type RemovedDesignToken = { variable: { name: string; collection: string } } | { style: string } | { collection: string };
+/** What the call left: each token it named as designTokens() now lists it, and what it removed. */
+export interface DefinedDesignTokens {
+  collections: DesignTokenCollection[];
+  variables: DesignTokenVariable[];
+  styles: DesignTokenStyle[];
+  removed: RemovedDesignToken[];
+}
+
 export interface DesignTokenLibraryQuery { library: string; collection?: string; type?: DesignTokenVariable["type"] }
 /** Which used library tokens to load: all of them, or one collection's variables, or one variable or style type. */
 export interface DesignTokenUsedQuery { used: true; collection?: string; type?: DesignTokenVariable["type"] | DesignTokenStyle["type"] }

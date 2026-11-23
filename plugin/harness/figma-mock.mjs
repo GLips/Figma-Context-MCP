@@ -1487,7 +1487,11 @@ function cloneInto(mainNode, instId, isRoot) {
 // a `library` seed is remote, absent from the local lists, enumerable through `figma.teamLibrary`, and
 // importable by key; by id it resolves whether or not it was imported.
 
-const tokenStore = { collections: new Map(), variables: new Map(), styles: new Map(), libraryCollections: [] };
+// `removed` counts removals, so an id minted after one never repeats a removed token's.
+const tokenStore = { collections: new Map(), variables: new Map(), styles: new Map(), libraryCollections: [], removed: 0, modeLimit: undefined };
+
+/** Cap every collection's modes, as a Figma plan does; undefined lifts it. */
+export function setVariableModeLimit(limit) { tokenStore.modeLimit = limit; }
 
 const DYNAMIC_PAGE_STYLE_SETTER = (asyncName) =>
   "Cannot set a style id synchronously with documentAccess: dynamic-page. Use " + asyncName + " instead.";
@@ -1530,32 +1534,86 @@ function styleOfWeight(weight) { return WEIGHT_STYLES[Math.round(weight / 100) *
  */
 export function seedVariables({ collection: name = "Tokens", modes = ["Default"], variables, library }) {
   const remote = library !== undefined;
-  const collectionId = "VariableCollectionId:" + (tokenStore.collections.size + 1) + ":0";
-  const modeList = modes.map((modeName, i) => ({ modeId: collectionId + "/" + i, name: modeName }));
-  const collection = { id: collectionId, name, modes: modeList, defaultModeId: modeList[0].modeId, variableIds: [], remote };
-  tokenStore.collections.set(collectionId, collection);
-  if (remote) tokenStore.libraryCollections.push({ key: "k" + collectionId, name, libraryName: library, collectionId });
+  const collection = makeCollection(name, modes, remote);
+  if (remote) tokenStore.libraryCollections.push({ key: "k" + collection.id, name, libraryName: library, collectionId: collection.id });
   const byName = {};
   for (const spec of variables) {
-    const local = "VariableID:" + (tokenStore.variables.size + 1) + ":" + collection.variableIds.length;
-    // A library variable's id is its key plus a file-local suffix, as live.
-    const id = remote ? "VariableID:k" + local + "/1:1" : local;
-    const valuesByMode = {};
-    for (const mode of modeList) {
+    const variable = makeVariable(spec.name, collection, spec.type, remote);
+    for (const mode of collection.modes) {
       const raw = spec.values[mode.name] ?? spec.values[modes[0]];
       const target = raw && typeof raw === "object" && "alias" in raw ? findVariableByName(raw.alias) : undefined;
-      valuesByMode[mode.modeId] = target ? { type: "VARIABLE_ALIAS", id: target.id } : raw;
+      variable.valuesByMode[mode.modeId] = target ? { type: "VARIABLE_ALIAS", id: target.id } : raw;
     }
-    const variable = {
-      id, name: spec.name, key: "k" + local, resolvedType: spec.type, variableCollectionId: collectionId, valuesByMode, remote,
-      scopes: spec.scopes ?? ["ALL_SCOPES"],
-      resolveForConsumer() { return { value: resolveVariableValue(variable), resolvedType: variable.resolvedType }; },
-    };
-    tokenStore.variables.set(id, variable);
-    collection.variableIds.push(id);
+    if (spec.scopes) variable.scopes = spec.scopes;
     byName[spec.name] = variable;
   }
   return byName;
+}
+
+// A new variable's value in each mode, until a live probe says what Figma gives it.
+const NEW_VARIABLE_VALUE = { COLOR: { r: 0, g: 0, b: 0, a: 1 }, FLOAT: 0, STRING: "", BOOLEAN: false };
+
+// The collection and variable objects seeds and the plugin's own create calls share, with the
+// methods defineDesignTokens writes through. `modeLimit` mimics a plan's mode cap, as live words it.
+function makeCollection(name, modeNames, remote = false) {
+  const id = "VariableCollectionId:" + (tokenStore.collections.size + 1 + tokenStore.removed) + ":0";
+  let next = 0;
+  const mode = (modeName) => ({ modeId: id + "/" + next++, name: modeName });
+  const modes = modeNames.map(mode);
+  const collection = {
+    id, name, key: "k" + id, modes, defaultModeId: modes[0].modeId, variableIds: [], remote,
+    addMode(modeName) {
+      if (tokenStore.modeLimit !== undefined && collection.modes.length >= tokenStore.modeLimit) throw new Error("in addMode: Limited to " + tokenStore.modeLimit + " modes only");
+      const added = mode(modeName);
+      collection.modes.push(added);
+      for (const variableId of collection.variableIds) {
+        const variable = tokenStore.variables.get(variableId);
+        variable.valuesByMode[added.modeId] = variable.valuesByMode[collection.defaultModeId];
+      }
+      return added.modeId;
+    },
+    renameMode(modeId, newName) { collection.modes.find((m) => m.modeId === modeId).name = newName; },
+    removeMode(modeId) {
+      if (modeId === collection.defaultModeId) throw new Error("in removeMode: cannot remove the default mode");
+      collection.modes = collection.modes.filter((m) => m.modeId !== modeId);
+      for (const variableId of collection.variableIds) delete tokenStore.variables.get(variableId).valuesByMode[modeId];
+    },
+    remove() {
+      for (const variableId of [...collection.variableIds]) tokenStore.variables.get(variableId).remove();
+      tokenStore.collections.delete(id);
+      tokenStore.removed++;
+    },
+  };
+  tokenStore.collections.set(id, collection);
+  return collection;
+}
+
+function makeVariable(name, collection, type, remote = false) {
+  const local = "VariableID:" + (tokenStore.variables.size + 1 + tokenStore.removed) + ":" + collection.variableIds.length;
+  // A library variable's id is its key plus a file-local suffix, as live.
+  const id = remote ? "VariableID:k" + local + "/1:1" : local;
+  const valuesByMode = {};
+  for (const m of collection.modes) valuesByMode[m.modeId] = NEW_VARIABLE_VALUE[type];
+  const variable = {
+    id, name, key: "k" + local, resolvedType: type, variableCollectionId: collection.id, valuesByMode, remote,
+    scopes: ["ALL_SCOPES"], description: "", codeSyntax: {},
+    resolveForConsumer() { return { value: resolveVariableValue(variable), resolvedType: variable.resolvedType }; },
+    setValueForMode(modeId, value) {
+      if (!(modeId in variable.valuesByMode)) throw new Error("in setValueForMode: no mode " + modeId);
+      variable.valuesByMode[modeId] = value;
+    },
+    setVariableCodeSyntax(platform, value) { variable.codeSyntax = { ...variable.codeSyntax, [platform]: value }; },
+    removeVariableCodeSyntax(platform) { const { [platform]: _, ...rest } = variable.codeSyntax; variable.codeSyntax = rest; },
+    remove() {
+      const owner = tokenStore.collections.get(variable.variableCollectionId);
+      owner.variableIds = owner.variableIds.filter((v) => v !== id);
+      tokenStore.variables.delete(id);
+      tokenStore.removed++;
+    },
+  };
+  tokenStore.variables.set(id, variable);
+  collection.variableIds.push(id);
+  return variable;
 }
 
 function findVariableByName(name) {
@@ -1568,8 +1626,31 @@ function findVariableByName(name) {
  * `fontName` plus any TEXT_STYLE_FIELDS). Returns the style, whose `id` is what a node's *StyleId reads.
  */
 export function seedStyle(spec) {
-  const id = "S:" + (tokenStore.styles.size + 1).toString(16).padStart(40, "0") + ",";
-  const style = { id, key: "k" + id, remote: false, description: "", ...JSON.parse(JSON.stringify(spec)) };
+  return makeStyle(JSON.parse(JSON.stringify(spec)));
+}
+
+// What a style Figma creates holds before anything is written to it.
+const NEW_STYLE = {
+  PAINT: () => ({ paints: [] }),
+  EFFECT: () => ({ effects: [] }),
+  TEXT: () => ({ fontName: { family: "Inter", style: "Regular" }, fontSize: 12, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PERCENT", value: 0 },
+    paragraphSpacing: 0, paragraphIndent: 0, listSpacing: 0, textCase: "ORIGINAL", textDecoration: "NONE" }),
+};
+
+function makeStyle(spec) {
+  const id = "S:" + (tokenStore.styles.size + 1 + tokenStore.removed).toString(16).padStart(40, "0") + ",";
+  const style = {
+    id, key: "k" + id, remote: false, name: "", description: "", ...NEW_STYLE[spec.type](), ...spec,
+    remove() { tokenStore.styles.delete(id); tokenStore.removed++; },
+  };
+  if (spec.type === "TEXT") {
+    style.boundVariables = {};
+    style.setBoundVariable = (field, variable) => {
+      if (!TEXT_VARIABLE_FIELDS.has(field)) throw new Error("setBoundVariable: " + field + " isn't bindable on a text style");
+      if (variable) style.boundVariables = { ...style.boundVariables, [field]: { type: "VARIABLE_ALIAS", id: variable.id } };
+      else { const { [field]: _, ...rest } = style.boundVariables; style.boundVariables = rest; }
+    };
+  }
   tokenStore.styles.set(id, style);
   return style;
 }
@@ -1583,6 +1664,8 @@ export function createFigmaMock() {
   tokenStore.variables.clear();
   tokenStore.styles.clear();
   tokenStore.libraryCollections.length = 0;
+  tokenStore.removed = 0;
+  tokenStore.modeLimit = undefined;
   const page = new Node("PAGE");
   page.name = "Page 1";
   registry.delete(page.id); page.id = "0:1"; registry.set(page.id, page);
@@ -1795,6 +1878,9 @@ export function createFigmaMock() {
     async getStyleByIdAsync(id) { return tokenStore.styles.get(id) || null; },
     async importStyleByKeyAsync(key) { for (const s of tokenStore.styles.values()) if (s.key === key) return s; throw new Error("no published style with key " + key); },
     getLocalPaintStylesAsync: localStyles("PAINT"),
+    createPaintStyle() { return makeStyle({ type: "PAINT" }); },
+    createEffectStyle() { return makeStyle({ type: "EFFECT" }); },
+    createTextStyle() { return makeStyle({ type: "TEXT" }); },
     getLocalEffectStylesAsync: localStyles("EFFECT"),
     getLocalTextStylesAsync: localStyles("TEXT"),
     variables: {
@@ -1808,6 +1894,12 @@ export function createFigmaMock() {
         throw new Error("no published variable with key " + key);
       },
       async getVariableCollectionByIdAsync(id) { return tokenStore.collections.get(id) || null; },
+      createVariableCollection(name) { return makeCollection(name, ["Mode 1"]); },
+      createVariable(name, collection, type) {
+        if (typeof collection === "string") throw new Error("createVariable: pass the collection object under dynamic-page, not its id");
+        return makeVariable(name, collection, type);
+      },
+      createVariableAlias(variable) { return { type: "VARIABLE_ALIAS", id: variable.id }; },
       // Returns a NEW paint, as live does: the caller must assign it back into the paint stack.
       setBoundVariableForPaint(paint, field, variable) {
         if (field !== "color" || paint.type !== "SOLID") throw new Error("setBoundVariableForPaint: only a SOLID paint's color is bindable here");
