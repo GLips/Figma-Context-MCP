@@ -101,11 +101,12 @@ export function compileTree(input: unknown, subject: string): WriteNode {
     const props = withoutReadRecords(words);
     if (liftedChildEdits) props.overrides = mergeLiftedChildEdits(props.overrides, liftedChildEdits, at);
     const compiledChildren = (children as unknown[] | undefined)?.flatMap((child, i) => isElision(child) ? [] : [visit(child, at + ".children[" + i + "]")]);
+    const inherited = () => false;
     Object.assign(props, compileStatedSlotContent(props, at, (child, where) => {
       const compiled = visit(child, where);
       assertNoComponentPropertyBindings(compiled, where);
       return compiled;
-    }));
+    }, inherited));
     try {
       if (id !== undefined) {
         if (type !== undefined && typeof type !== "string") throw new FlcmError("authoring", "must be a string — got " + showValue(type) + ".", { path: at + ".type" });
@@ -167,7 +168,7 @@ export function placedTreeOf(source: NodeSpec, ids: ReadonlyMap<NodeSpec, string
 export function compileDeltaTrees<T>(delta: T, at: string): T {
   const snapshot = copySpec(delta, at);
   if (!snapshot || typeof snapshot !== "object") return snapshot;
-  return Object.assign(snapshot, compileStatedSlotContent(snapshot as Record<string, unknown>, at, compileTree));
+  return Object.assign(snapshot, compileStatedSlotContent(snapshot as Record<string, unknown>, at, compileTree, () => false));
 }
 
 /**
@@ -176,17 +177,20 @@ export function compileDeltaTrees<T>(delta: T, at: string): T {
  * shape it wants (compile-component-words.ts).
  */
 function compileStatedSlotContent(
-  words: Record<string, unknown>, at: string, compile: (child: unknown, where: string) => WriteNode,
+  words: Record<string, unknown>, at: string, compile: (child: unknown, where: string) => WriteNode, inherited: (child: unknown) => boolean,
 ): { overrides?: unknown; slots?: unknown } {
   const compileList = (list: unknown[], where: string) =>
-    list.flatMap((child, i) => isElision(child) ? [] : [compile(child, where + "[" + i + "]")]);
+    list.flatMap((child, i) => isElision(child) || inherited(child) ? [] : [compile(child, where + "[" + i + "]")]);
   const isBag = (value: unknown): value is Record<string, any> => !!value && typeof value === "object" && !Array.isArray(value);
   const out: { overrides?: unknown; slots?: unknown } = {};
   if (isBag(words.overrides)) {
-    out.overrides = Object.fromEntries(Object.entries(words.overrides).map(([path, delta]) =>
-      isBag(delta) && Array.isArray(delta.children)
-        ? [path, { ...delta, children: compileList(delta.children, at + ".overrides[" + JSON.stringify(path) + "].children") }]
-        : [path, delta]));
+    out.overrides = Object.fromEntries(Object.entries(words.overrides).map(([path, delta]) => {
+      if (!isBag(delta)) return [path, delta];
+      const where = at + ".overrides[" + JSON.stringify(path) + "]";
+      // A nested instance's entry states its own slot content too, by path or by name.
+      const nested = { ...delta, ...compileStatedSlotContent(delta, where, compile, inherited) };
+      return [path, Array.isArray(delta.children) ? { ...nested, children: compileList(delta.children, where + ".children") } : nested];
+    }));
   }
   if (isBag(words.slots)) {
     out.slots = Object.fromEntries(Object.entries(words.slots).map(([name, content]) =>
@@ -199,9 +203,10 @@ function compileStatedSlotContent(
 const isVariableEcho = (value: unknown): boolean => typeof value === "object" && value !== null && !Array.isArray(value) && "variable" in value;
 
 // Words a read echoes onto an inherited sublayer that are the COMPONENT's, never one instance's: a
-// binding says which component property drives this layer, and no override can carry it (the
-// override gate refuses it by name). Lifting it would turn every round-trip into that refusal.
-const ECHO_IDENTITY_WORDS = ["componentPropertyReferences"];
+// binding says which component property drives this layer, and a nested instance's exposure is
+// where the definition places it. No override can carry either (the override gate refuses them by
+// name), so lifting one would turn every round-trip into that refusal.
+const ECHO_IDENTITY_WORDS = ["componentPropertyReferences", "exposed"];
 
 /**
  * Composite sublayer ids identify an inherited echo, independent of how the spec was copied. The
@@ -212,12 +217,21 @@ const ECHO_IDENTITY_WORDS = ["componentPropertyReferences"];
  *
  * Returns undefined when the children are not an inherited echo — those stay children.
  */
+const isBagWithId = (value: unknown): value is { id: string } => !!value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string";
+
+// The instance a template was read from: its echoed children's, else its composite slot content's.
+function templateSourceId(children: unknown, words: Record<string, unknown>): string | undefined {
+  const echo = Array.isArray(children) ? children.find((child) => !isElision(child) && isBagWithId(child)) : undefined;
+  if (echo) return outermostInstanceId(echo.id);
+  const content = statedSlotContentLists(words).flat().find((child) => isBagWithId(child) && child.id.startsWith("I"));
+  return content ? outermostInstanceId((content as { id: string }).id) : undefined;
+}
+
 function liftInheritedChildEdits(id: unknown, children: unknown, at: string): Record<string, Record<string, unknown>> | undefined {
   if (children === undefined) return undefined;
   if (!Array.isArray(children)) throw new FlcmError("authoring", "must be an array of node specs — got " + showValue(children) + ".", { path: at + ".children" });
   // Removing an instance's root id makes a template; its echo still names one source instance.
-  const first = children.find(child => !isElision(child));
-  const sourceId = id ?? (first && typeof first.id === "string" ? outermostInstanceId(first.id) : undefined);
+  const sourceId = id ?? templateSourceId(children, {});
   const prefix = typeof sourceId === "string" ? sublayerPrefix(sourceId) : undefined;
   const lifted: Record<string, Record<string, unknown>> = {};
   const owned = (child: unknown, where: string): boolean => {

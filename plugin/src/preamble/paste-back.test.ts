@@ -345,3 +345,79 @@ test("a depth cut through nested instances states no override, and pastes back u
     assert.equal(await state(), before, `depth ${depth}`);
   }
 });
+
+// A card nesting an exposed Badge (its Label a text property) beside a slot with a placeholder,
+// and a Tag a nested Badge can be swapped to.
+async function cardWithNestedBadge() {
+  const figma = createFigmaMock();
+  installIdleFlcmHost();
+  const holder = await flcm.render({ type: "FRAME", width: 4000, height: 4000 });
+  const badge = await flcm.component(
+    { type: "FRAME", layout: { mode: "row" }, fill: "#ff0000", children: [{ type: "TEXT", text: "Badge", componentPropertyReferences: { text: "Label" } }] },
+    { name: "Badge", propertyDefinitions: { Label: { type: "text" } } },
+  );
+  const tag = await flcm.component({ type: "FRAME", layout: { mode: "row" }, fill: "#ff0000", children: [{ type: "TEXT", text: "Tag" }] }, { name: "Tag" });
+  const card = await flcm.component(
+    {
+      type: "FRAME",
+      layout: { mode: "column", gap: 4 },
+      children: [
+        { type: "INSTANCE", componentId: badge.id, exposed: true },
+        { type: "FRAME", width: 100, height: 20, layout: { mode: "column" }, componentPropertyReferences: { slot: "Content" }, children: [{ type: "TEXT", text: "Placeholder" }] },
+      ],
+    },
+    { name: "Card", propertyDefinitions: { Content: { type: "slot" } } },
+  );
+  const nested = card.children![0].id!;
+  const live = (id: string) => figma.getNodeByIdAsync(id) as Promise<any>;
+  // The read is the document as a paste could disturb it. Warnings are not: they are re-judged on
+  // every node a call touches, written or not.
+  const state = async () => stableStringify((await flcm.get(holder)).node, ).replace(/,?"warnings":\[[^\]]*\]/g, "");
+  return { holder, badge, tag, card, nested, live, state, wire: (value: unknown) => overTheWire(figma, value) };
+}
+
+test("an instance nesting instances pastes back from its own read as a no-op: as defined, a value changed, swapped, a slot filled", async () => {
+  const { holder, tag, card, nested, state, wire } = await cardWithNestedBadge();
+  const cases: Record<string, () => Promise<{ id: string }>> = {
+    "as defined": () => flcm.append(holder, { type: "INSTANCE", componentId: card.id }),
+    "a nested value changed": () => flcm.append(holder, { type: "INSTANCE", componentId: card.id, overrides: { [nested]: { componentProperties: { Label: "Hi" } } } }),
+    "a nested instance swapped": () => flcm.append(holder, { type: "INSTANCE", componentId: card.id, overrides: { [nested]: { componentId: tag.id } } }),
+    "a slot filled beside its placeholder": async () => {
+      const inst = await flcm.append(holder, { type: "INSTANCE", componentId: card.id });
+      const placeholder = (await flcm.get(inst)).node.children![1].children![0];
+      await flcm.edit(inst, { slots: { Content: [placeholder, { type: "TEXT", text: "More" }] } });
+      return inst;
+    },
+  };
+  for (const [name, make] of Object.entries(cases)) {
+    for (const paste of [async (read: unknown) => read, wire]) {
+      const inst = await make();
+      const before = await state();
+      // The instance is the holder's last child, so appending it there again places it where it is.
+      await flcm.append(holder, await paste((await flcm.get(inst)).node) as any);
+      assert.equal(await state(), before, name);
+    }
+  }
+});
+
+test("a nested instance's value set through the outer instance, in read words either way", async () => {
+  const { holder, card, nested, live } = await cardWithNestedBadge();
+  const inst = await flcm.append(holder, { type: "INSTANCE", componentId: card.id });
+  const label = async () => (await live(inst.id)).children[0].children[0].characters;
+  const read = (await flcm.get(inst)).node as any;
+  read.children[0].componentProperties.Label = "X";
+  await flcm.append(holder, read);
+  assert.equal(await label(), "X");
+  await flcm.edit(inst, { overrides: { [nested]: { componentProperties: { Label: "Y" } } } });
+  assert.equal(await label(), "Y");
+});
+
+test("a nested swap and an edit of a layer the incoming component brings land in one call", async () => {
+  const { holder, tag, card, nested, live } = await cardWithNestedBadge();
+  const inst = await flcm.append(holder, { type: "INSTANCE", componentId: card.id });
+  const tagText = tag.children![0].id!;
+  await flcm.edit(inst, { overrides: { [nested]: { componentId: tag.id }, [nested + ";" + tagText]: { text: "Swapped" } } });
+  const badge = (await live(inst.id)).children[0];
+  assert.equal((await badge.getMainComponentAsync()).id, tag.id);
+  assert.equal(badge.children[0].characters, "Swapped");
+});
