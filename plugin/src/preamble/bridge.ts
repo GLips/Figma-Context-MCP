@@ -461,7 +461,8 @@ function pinAxesAt(child: any, lost: readonly Axis[], hugs: readonly Axis[], siz
 // auto-resize, then the px resizes the plan names. An axis the plan leaves alone keeps its live mode.
 function applyOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
   const plan = layout.sizing;
-  if (plan.bounds) { trackSizing(node); applyBounds(node, layout, tokens); }
+  // A fresh child still on the page can't take a bound yet; attachBuiltChild writes it once it lands.
+  if (plan.bounds && boundsWritable(node)) applyOwnBounds(node, layout, tokens);
   const dims = dimensionsForResize(node, plan, tokens);
   if (plan.role === "container") layoutBehavior(node).ownSize(node, { horizontal: plan.horizontal.native, vertical: plan.vertical.native });
   // BEFORE the resize, or an auto-resizing text snaps straight back to its content.
@@ -473,6 +474,15 @@ function applyOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTok
       { width: width !== undefined, height: height !== undefined });
   }
   bindDimensions(node, plan, tokens);
+}
+
+// Figma refuses a min/max size outside auto layout: the node must be auto-layout or sit in an
+// auto-layout parent [verified live, fig-170].
+function boundsWritable(node: any): boolean { return isAutoLayout(node) || (!!node.parent && isAutoLayout(node.parent)); }
+
+function applyOwnBounds(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
+  trackSizing(node);
+  applyBounds(node, layout, tokens);
 }
 
 const PLAN_AXES = [["horizontal", "width"], ["vertical", "height"]] as const;
@@ -1111,6 +1121,9 @@ export function attachBuiltChild(
   growImplicitGridRows(parent, cl);
   place(child);
   layoutBehavior(parent).place(parent, child, context);
+  // The bounds applyOwnSizing held back while the child sat on the page, written before the fill so
+  // the fill resolves against them. Under a free-form parent Figma still refuses them, rightly.
+  if (layout.sizing.bounds && !isAutoLayout(child)) applyOwnBounds(child, layout, ctx.tokens);
   queueSiblingOrder(ctx.span, parent, child, cl.zIndex);
   if (cl.percentSize || cl.percentPos) {
     ctx.span.percents.push({ node: child, layout, parent });

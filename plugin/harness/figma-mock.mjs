@@ -22,7 +22,7 @@ const __settling = new Set(); // frames mid-reflow, so a reflow reading its own 
 const clonePaints = (p) => (Array.isArray(p) ? JSON.parse(JSON.stringify(p)) : p);
 
 // The visual/layout props carried across clone (instance) and promote (createComponentFromNode).
-const COPY_FIELDS = ["gridRowSizes", "gridColumnSizes", "gridRowGap", "gridColumnGap", "gridAutoTracks", "gridItemsPositioning", "_gridRowAnchorIndex", "_gridColumnAnchorIndex", "_gridRowSpan", "_gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "_gridSizingW", "_gridSizingH", "_gridFillW", "_gridFillH", "isExposedInstance", "_layoutWrap", "counterAxisSpacing", "counterAxisAlignContent", "minWidth", "maxWidth", "minHeight", "maxHeight", "name", "layoutMode", "itemSpacing", "paddingTop", "paddingRight", "paddingBottom",
+const COPY_FIELDS = ["gridRowSizes", "gridColumnSizes", "gridRowGap", "gridColumnGap", "gridAutoTracks", "gridItemsPositioning", "_gridRowAnchorIndex", "_gridColumnAnchorIndex", "_gridRowSpan", "_gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "_gridSizingW", "_gridSizingH", "_gridFillW", "_gridFillH", "isExposedInstance", "_layoutWrap", "counterAxisSpacing", "counterAxisAlignContent", "_minWidth", "_maxWidth", "_minHeight", "_maxHeight", "name", "layoutMode", "itemSpacing", "paddingTop", "paddingRight", "paddingBottom",
   "paddingLeft", "primaryAxisAlignItems", "counterAxisAlignItems", "primaryAxisSizingMode",
   "counterAxisSizingMode", "_layoutGrow", "_layoutAlign", "layoutPositioning", "constraints", "_strokeWeights", "strokeAlign",
   "_corners", "opacity", "visible", "rotation", "characters", "fontSize", "textAutoResize",
@@ -216,7 +216,7 @@ class Node {
     this.paragraphIndent = 0;
     this.listSpacing = 0;
     // geometry (explicit, from resize). Shapes get an intrinsic default size like the live API.
-    this.minWidth = this.maxWidth = this.minHeight = this.maxHeight = null;
+    this._minWidth = this._maxWidth = this._minHeight = this._maxHeight = null;
     this._fixedW = null;
     this._fixedH = null;
     if (type === "RECTANGLE" || type === "ELLIPSE" || type === "POLYGON" || type === "STAR") { this._fixedW = 100; this._fixedH = 100; }
@@ -300,6 +300,21 @@ class Node {
     this._layoutMode = value;
   }
   get _isAuto() { return ["HORIZONTAL", "VERTICAL", "GRID"].includes(this.layoutMode); }
+  // Live Figma refuses a size bound on a node that is neither auto-layout nor inside an auto-layout
+  // parent, so a fresh child must land in its parent before its bounds are written [verified live,
+  // fig-170]. Clearing to null is let through: unverified live, and flcm only clears where it then writes.
+  get minWidth() { return this._minWidth; }
+  set minWidth(value) { this._writeSizeBound("minWidth", value); }
+  get maxWidth() { return this._maxWidth; }
+  set maxWidth(value) { this._writeSizeBound("maxWidth", value); }
+  get minHeight() { return this._minHeight; }
+  set minHeight(value) { this._writeSizeBound("minHeight", value); }
+  get maxHeight() { return this._maxHeight; }
+  set maxHeight(value) { this._writeSizeBound("maxHeight", value); }
+  _writeSizeBound(key, value) {
+    if (value != null && !this._boundsApply) throw new Error("in set_" + key + ": Can only set " + key + " on auto layout nodes and their children");
+    this["_" + key] = value;
+  }
 
   // Documented grid contracts: anchors are read-only, append uses the first free cell,
   // and explicit placement/spans reject occupied cells or tracks outside the grid.
@@ -517,9 +532,9 @@ class Node {
       __settling.delete(this);
     }
   }
+  get _boundsApply() { return this._isAuto || !!this.parent?._isAuto; }
   _bounded(value, axis) {
-    const auto = (node) => node && ["HORIZONTAL", "VERTICAL", "GRID"].includes(node.layoutMode);
-    return auto(this) || auto(this.parent) ? Math.max(this["min" + axis] ?? 0, Math.min(this["max" + axis] ?? Infinity, value)) : value;
+    return this._boundsApply ? Math.max(this["min" + axis] ?? 0, Math.min(this["max" + axis] ?? Infinity, value)) : value;
   }
   remove() {
     if (this.parent) assertChildListOpen(this, false, "remove");
