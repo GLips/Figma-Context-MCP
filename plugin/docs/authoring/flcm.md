@@ -82,7 +82,7 @@ Three cases fail loud because there is no size to resolve against: an in-flow pe
 
 Cross-axis `"fill"` under a parent that hugs that axis is legal: the parent hugs its other children, then the filling child matches the result. A `width: "fill"` child of a hugging column comes out as wide as its widest sibling, or keeps its current size when it has no sibling to measure. Give the parent a fixed or `"fill"` width when the child should stretch to something.
 
-In a wrapping row, a `"fill"`-width child wraps only at its `minWidth`: without one, every filling child shares a single line however narrow it gets. Give each a `minWidth` to make a grid that wraps (see *Adapting a design to a narrower frame*).
+In a wrapping row, a `"fill"`-width child wraps only at its `minWidth`. Without one it never forces a wrap: it shrinks to whatever its line leaves once the siblings that fit are on it, and filling children with no fixed siblings share a single line however narrow it gets. Give each a `minWidth` to make a grid that wraps (see *Adapting a design to a narrower frame*).
 
 ### Text width
 
