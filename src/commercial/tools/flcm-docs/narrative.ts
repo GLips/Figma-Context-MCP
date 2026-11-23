@@ -94,7 +94,9 @@ Data that came over REST has no VECTOR paths; read live with \`flcm.get\` for th
 
 A warning is \`{ id, message, prop?, authored?, realized? }\`: a divergence names the property, the value asked for and the value that landed. A path authored with \`width: 24\` can come back with \`{ id: "12:34", prop: "width", authored: 24, realized: 6, message: "…" }\` beside its echoed width, so check warnings before trusting authored dimensions. Returned specs, handles, reads and \`measure\` results carry a \`warnings\` array for any node warned about in this run.
 
-Warnings on nodes you neither returned nor logged appear as \`[warn]\` lines in the reply's summary; logging a node prints its warnings with it and drops them from the summary, and a later warning appears even for a node already logged. Overflow, and writes that land after your code returns, are reported only in the summary. Warnings describe this run, not the document.`;
+Warnings on nodes you neither returned nor logged appear as \`[warn]\` lines in the reply's summary; logging a node prints its warnings with it and drops them from the summary, and a later warning appears even for a node already logged. Writes that land after your code returns are reported only in the summary.
+
+Warnings about how the canvas stands (overflow, a text cut off or spilling out of its box, a new root landing on top of other work) describe the canvas as the call leaves it: one a later write in the same call fixes is not reported. Each sits on the node it describes: the container, the text, or the root. Everything else is a warning about one write. Warnings describe this run, not the document.`;
 
 export const CHILDREN = `Use \`children: [{ type: "TEXT", text: "Hi" }]\` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances expose editable content through slot paths in overrides. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. \`children: []\` on a live node is a no-op.`;
 
@@ -158,7 +160,9 @@ ${sample("constraints")}
 
 \`minWidth\`, \`maxWidth\`, \`minHeight\` and \`maxHeight\` take positive pixels and govern auto-layout containers and their direct children; \`"none"\` clears one. A resize a bound clamps still succeeds, with a warnings record giving the authored and realized size. Contradictory bounds are refused.
 
-Overflow never fails a write. The run summary names each container a child overflows; a clipping parent hides the excess, and a non-clipping one lets it paint outside.`;
+Overflow never fails a write. A container that doesn't clip gets a line naming the child that overflows it most, since the excess paints outside it. Under a clipping parent, a child it hides entirely gets its own line; children it only crops, usually deliberate bleeds, fold into one summary line listing their ids, and the container's own \`warnings\` give the detail.
+
+A text whose box hides some of its text is cut off (by \`lineClamp\`, or by a fixed height that truncates); one with a fixed height that doesn't truncate spills out of its box. Both are warnings. Wraps are not: \`measure\` on a text gives \`lines\` and, when it wraps, \`oneLineWidth\`.`;
 
 export const VECTOR_INTRO = `Use \`type: "VECTOR"\` with exactly one geometry prop. The two forms answer different questions — \`d\` is a shape, \`svg\` is a drawing on a canvas:
 

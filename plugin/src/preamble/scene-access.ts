@@ -78,7 +78,7 @@ const API_TOPOLOGY_METHODS: ReadonlySet<string> = new Set([
  * movedIdsOf). A verb's own entries wait in `pending` until it commits: its rollback restores them.
  */
 export function createSceneAccess(source: () => PluginAPI, moved: Record<string, string> = {}): {
-  api: PluginAPI; invalidate(): void; settleMovedIds(committed: boolean): void;
+  api: PluginAPI; invalidate(): void; settleMovedIds(committed: boolean): void; unwrap(value: unknown): unknown;
 } {
   let generation = 0;
   let pending: Record<string, string> = {};
@@ -476,10 +476,15 @@ export function createSceneAccess(source: () => PluginAPI, moved: Record<string,
     if (committed) Object.assign(moved, pending);
     pending = {};
   }
-  return { api, invalidate, settleMovedIds };
+  return { api, invalidate, settleMovedIds, unwrap };
 }
 
 const access = createSceneAccess(() => figma, movedIdsOf(runSession));
 export const sceneFigma = access.api;
 export const invalidateSceneAccess = access.invalidate;
 export const settleSceneMovedIds = access.settleMovedIds;
+/**
+ * The native node behind a view, for work that must stay below scene access: a scratch copy made and
+ * removed within one read (text-measure.ts) must not invalidate the index or enter any ledger.
+ */
+export const nativeSceneNode = <T extends BaseNode>(view: T): T => access.unwrap(view) as T;

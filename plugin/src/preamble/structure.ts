@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import { measureTextLayout } from "./text-measure.js";
 import { registerRead } from "./egress.js";
 import { warnings, type WarningRecord } from "./warnings.js";
 import { describeDetachedInstance } from "./detach-note.js";
@@ -496,14 +497,21 @@ function compileCloneProps(node: any, props: EditDelta) {
 }
 
 /** Numeric geometry in Figma's x/y frame: the containing frame or page, which skips GROUP and BOOLEAN_OPERATION parents. */
-export async function measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; warnings?: WarningRecord[] }> {
+export async function measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; lines?: number; oneLineWidth?: number; warnings?: WarningRecord[] }> {
   const node: any = await resolveTarget(target);
   assertNodeStillOnCanvas(node, "flcm.measure");
   if (![node.x, node.y, node.width, node.height].every(Number.isFinite)) {
     throw new FlcmError("authoring", "this layer has no position and size on the canvas to measure. Measure a frame, shape, text or instance instead.", { node: layerOf(node) });
   }
+  // A text's lines, measured on a scratch copy; where none can be made (Dev Mode), the box alone.
+  const layout = node.type === "TEXT" ? await measureTextLayout(node) : null;
+  assertNodeStillOnCanvas(node, "flcm.measure");
   const corner = unrotatedCornerOf(node);
-  const measured = { x: corner.x, y: corner.y, width: node.width, height: node.height };
+  const measured = {
+    x: corner.x, y: corner.y, width: node.width, height: node.height,
+    ...(layout?.lines === undefined ? {} : { lines: layout.lines }),
+    ...(layout?.wraps ? { oneLineWidth: layout.oneLineWidth } : {}),
+  };
   registerRead(measured, () => measured, node.id);
   return measured;
 }

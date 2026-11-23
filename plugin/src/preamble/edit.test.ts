@@ -163,7 +163,7 @@ test('clearing an image fill with "none" wipes the flcm/image provenance too', a
   const g = globalThis as { __flcmHost?: unknown };
   g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) =>
       Object.fromEntries(urls.map((u) => [u, Buffer.from("fake-image-bytes").toString("base64")])),
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false,
+    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
   };
   try {
     await edit("card", { fill: image("https://cdn.example.com/b.jpg") });

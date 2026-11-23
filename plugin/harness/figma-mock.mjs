@@ -29,7 +29,7 @@ const COPY_FIELDS = ["gridRowSizes", "gridColumnSizes", "gridRowGap", "gridColum
   // x/y ride along because a live clone() preserves position: without them the mock can't show
   // that flcm.clone with no parent lands the copy exactly ON TOP of the original in a free-form
   // parent — real behavior that would otherwise be invisible here.
-  "x", "y", "_fixedW", "_fixedH", "targetAspectRatio",
+  "x", "y", "_fixedW", "_fixedH", "targetAspectRatio", "textTruncation", "maxLines",
   // A sublayer's binding to a component property (visible/characters/mainComponent → property
   // name) rides into every instance's sublayers — it is what setProperties resolves through.
   "componentPropertyReferences"];
@@ -209,6 +209,8 @@ class Node {
     this.fontSize = 12;
     this.textDecoration = "NONE";
     this.textAutoResize = "WIDTH_AND_HEIGHT";
+    this.textTruncation = "DISABLED";
+    this.maxLines = null;
     this.textAlignHorizontal = "LEFT";
     this.textAlignVertical = "TOP";
     this.textCase = "ORIGINAL";
@@ -426,6 +428,16 @@ class Node {
   // live turns out not to copy, the strip is simply a no-op and the same test holds.
   // A copied definition shows each slot frame whose binding survives as `type: "SLOT"` (live,
   // 2026-10-26); a variant member's clone drops its bindings, so its slot frames stay FRAMEs.
+  // Each frame's explicit modes, resolved down the tree as live does: the nearest ancestor wins.
+  setExplicitVariableModeForCollection(collection, modeId) {
+    this._explicitModes = { ...(this._explicitModes || {}), [typeof collection === "string" ? collection : collection.id]: modeId };
+  }
+  get explicitVariableModes() { return { ...(this._explicitModes || {}) }; }
+  get resolvedVariableModes() {
+    const chain = [];
+    for (let n = this; n; n = n.parent) chain.unshift(n._explicitModes || {});
+    return Object.assign({}, ...chain);
+  }
   clone() {
     const copy = cloneSubtree(this);
     for (const n of [copy, ...copy.findAll()]) if (n.type === "FRAME" && (n.componentPropertyReferences || {}).slotContentId) n.type = "SLOT";
@@ -972,15 +984,20 @@ class Node {
   _textW() {
     // HEIGHT wraps at a fixed width; NONE/TRUNCATE hold a fixed box on both axes.
     if (this.textAutoResize !== "WIDTH_AND_HEIGHT" && this._fixedW != null) return this._fixedW;
-    return Math.max(1, this.characters.length) * this.fontSize * 0.55; // crude estimate (NOT real metrics)
+    // The widest paragraph, at a crude per-character estimate (NOT real metrics).
+    return Math.max(1, ...this.characters.split("\n").map((p) => p.length)) * this.fontSize * 0.55;
   }
   _textH() {
     if ((this.textAutoResize === "NONE" || this.textAutoResize === "TRUNCATE") && this._fixedH != null) return this._fixedH;
+    // Each "\n" starts a line; a line clamp (ENDING with maxLines) caps the count a hugging height shows.
+    const paragraphs = this.characters.split("\n");
+    let lines = paragraphs.length;
     if (this.textAutoResize === "HEIGHT" && this._fixedW != null) {
       const perLine = Math.max(1, Math.floor(this._fixedW / (this.fontSize * 0.55)));
-      return Math.ceil(this.characters.length / perLine) * this.fontSize * 1.3;
+      lines = paragraphs.reduce((sum, p) => sum + Math.max(1, Math.ceil(p.length / perLine)), 0);
     }
-    return this.fontSize * 1.3;
+    if (this.textTruncation === "ENDING" && this.maxLines != null) lines = Math.min(lines, this.maxLines);
+    return lines * this.fontSize * 1.3;
   }
 
   // --- component / instance ---

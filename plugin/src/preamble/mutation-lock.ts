@@ -314,8 +314,10 @@ export function enterMutatingVerb<P, G, T>(
         await linkVerifiedStyles(verified);
         const result = build();
         // Inside the verb's undo step: a condition rule may measure on a scratch node, which must not
-        // become a step of its own in the human's history.
-        checkCanvasConditions(verb, finishSizingDiagnostics(verb));
+        // become a step of its own in the human's history. Its one await (a text's fonts, loaded once
+        // per run, so almost always already settled) has the style links' exposure: an edit made in
+        // Figma meanwhile joins this step.
+        await checkCanvasConditions(verb, finishSizingDiagnostics(verb));
         figma.commitUndo();
         recordCommittedVerb();
         settleSceneMovedIds(true);

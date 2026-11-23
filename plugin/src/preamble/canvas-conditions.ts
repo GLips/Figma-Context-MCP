@@ -11,8 +11,10 @@
 import { warnings, type ClippedCrop, type ConditionRule } from "./warnings.js";
 import { describeRootOverlap } from "./root-overlap.js";
 import { describeFailure } from "./flcm-error.js";
+import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
 
-/** Rules that only read the canvas: cheap enough to re-judge once more at the run's end. */
+/** Rules that only read the canvas: cheap enough to re-judge once more at the run's end. The text
+ *  rules measure on a scratch copy, which needs an undo step of its own, so they are only pruned. */
 const READ_ONLY_RULES: readonly ConditionRule[] = ["overflow", "root-overlap"];
 
 const TOLERANCE = 0.01;
@@ -136,11 +138,44 @@ function judgeRootOverlap(root: SceneNode): void {
 }
 
 /**
- * Re-judge the conditions of the nodes one committed verb changed. Overflow checks each node and its
- * parent; overlap checks the roots this verb landed and any root already holding an overlap record.
- * Never fails the verb: a rule that can't read the canvas says so as an event.
+ * Whether a text shows all of its text. The test is layout height, never glyph bounds, which would
+ * flag descenders and italic overhang on texts that fit. A clamp or a truncating fixed box cuts text
+ * off; a fixed box that doesn't truncate lets it spill. Wraps are never reported.
  */
-export function checkCanvasConditions(verb: string, changed: Iterable<SceneNode>): void {
+async function judgeTextFit(text: TextNode): Promise<void> {
+  const fits = (): void => {
+    warnings.setCondition("text-cut-off", text, null);
+    warnings.setCondition("text-spill", text, null);
+  };
+  if (!shown(text) || !onCanvas(text) || !textCanOutgrowItsBox(text)) return fits();
+  const measured = await measureTextLayout(text);
+  // Unmeasurable here (a font the file lacks): what was judged before stands.
+  if (!measured) return;
+  if (measured.naturalHeight <= text.height + TOLERANCE) return fits();
+  const needs = "its text needs " + px(measured.naturalHeight) + " at this width";
+  if (text.textTruncation === "ENDING") {
+    const line = text.maxLines != null
+      ? named(text) + " is cut off: " + needs + ", and its lineClamp of " + text.maxLines + " shows " + px(text.height) +
+        ". Raise lineClamp, make it wider, or shorten the text."
+      : named(text) + " is cut off: " + needs + ", and its fixed height shows " + px(text.height) +
+        '. Set its height to "hug", make it taller, or shorten the text.';
+    warnings.setCondition("text-spill", text, null);
+    warnings.setCondition("text-cut-off", text, { message: line, line });
+    return;
+  }
+  const line = named(text) + " spills out of its box: " + needs + ", but the box is " + px(text.height) +
+    ' high, so the excess paints outside it. Set its height to "hug", make it taller, or shorten the text.';
+  warnings.setCondition("text-cut-off", text, null);
+  warnings.setCondition("text-spill", text, { message: line, line });
+}
+
+/**
+ * Re-judge the conditions of the nodes one committed verb changed. Overflow checks each node and its
+ * parent; overlap checks the roots this verb landed and any root already holding an overlap record;
+ * text fit checks every TEXT. Never fails the verb: a rule that can't read the canvas says so as an
+ * event. Runs inside the verb's undo step, so the text rules' scratch copies never become a step.
+ */
+export async function checkCanvasConditions(verb: string, changed: Iterable<SceneNode>): Promise<void> {
   try {
     const containers = new Map<string, SceneNode>();
     const held = new Set(warnings.heldConditions().filter(condition => condition.rule === "root-overlap").map(condition => condition.node.id));
@@ -153,6 +188,7 @@ export function checkCanvasConditions(verb: string, changed: Iterable<SceneNode>
     }
     for (const container of containers.values()) judgeOverflow(container);
     for (const root of roots.values()) judgeRootOverlap(root);
+    for (const node of containers.values()) if (node.type === "TEXT") await judgeTextFit(node);
   } catch (error) {
     warnings.add({ id: null, message: "flcm." + verb + ": the change was made, but flcm could not check how the canvas ended up: " + describeFailure(error) });
   } finally {
@@ -167,8 +203,7 @@ export function discardLandedPageRoots(): void {
 
 /**
  * At the run's end, after every queued verb drained: drop conditions on nodes removed, off the canvas
- * or hidden, and re-judge the read-only rules once more on every node still holding one. The text
- * rules aren't re-measured here: measuring needs an undo step of its own.
+ * or hidden, and re-judge the read-only rules once more on every node still holding one.
  */
 export function settleCanvasConditions(): void {
   try {

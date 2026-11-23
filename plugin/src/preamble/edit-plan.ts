@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import { liveSizingOf } from "./geometry-dependency.js";
 import { acceptAuthoringProps } from "./authoring-input.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError, type FlcmLocation } from "./flcm-error.js";
@@ -305,7 +306,7 @@ function compileTextDeltaWords(changes: EditDelta, patch: WriteProps, node: Text
       // whichever wins after this edit: a sizing named in the same delta, else the live wrap mode.
       if (patch.maxLines !== "none") {
         const named = patch.layout && patch.layout.sizing ? patch.layout.sizing.horizontal : undefined;
-        const bounded = named !== undefined ? named !== "hug" : node.textAutoResize !== "WIDTH_AND_HEIGHT";
+        const bounded = (named ?? liveSizingOf(node, "horizontal")) !== "hug";
         if (!bounded) {
           throw new FlcmError(
             "authoring",
