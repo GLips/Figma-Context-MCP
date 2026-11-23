@@ -331,9 +331,9 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | --- | --- | --- |
 | `layout` | { mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? } | Container settings plus placement under the parent; both tables follow. |
 | `clip` | boolean | Default false. |
-| `overflow` | "auto" \| "scroll" \| "visible" | Whether the frame scrolls (in a prototype) on both axes: "auto" or "scroll" scrolls, "visible" doesn't (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`. A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`. |
-| `overflowX` | "auto" \| "scroll" \| "visible" | As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins. |
-| `overflowY` | "auto" \| "scroll" \| "visible" | As `overflowX`, for the vertical axis. |
+| `overflow` | "auto" \| "visible" | Whether the frame scrolls (in a prototype) on both axes: "auto" scrolls, "visible" doesn't (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`, and "scroll" in favour of "auto". A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`. |
+| `overflowX` | "auto" \| "visible" | As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins. |
+| `overflowY` | "auto" \| "visible" | As `overflowX`, for the vertical axis. |
 | `variableModes` | { [collection]: mode \| null } | Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones. |
 
 #### Auto-layout config (the `layout` object)
@@ -617,7 +617,7 @@ const muted = flcm.image("https://example.com/hero.jpg", { opacity: 0.4, rotatio
 
 - **The server loads the bytes** — your code never touches the network or the filesystem. Any public http(s) url works.
 - **Local paths are confined to the server's asset root** (`--asset-root`, default: the directory the server started in). A path outside it is refused, naming the root.
-- **For a file outside the root**, copy it into the root and pass its new path; the root is the user's setting, so leave it as it is. Or run `npx figma-developer-mcp upload <file>` from a shell. It reads the file on your side and prints a handle (`flcm-upload:…`) to pass as `src`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts 30 minutes and works only on the MCP server that issued it, not in a CLI `execute` run, which reads files under its own `--asset-root` instead.
+- **For a file outside the root**, copy it into the root (for example into a scratch folder under it) and pass its new path; the root is the user's setting, so leave it as it is. Or run `npx figma-developer-mcp upload <file>` from a shell. It reads the file on your side and prints a handle (`flcm-upload:…`) to pass as `src`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts 30 minutes and works only on the MCP server that issued it, not in a CLI `execute` run, which reads files under its own `--asset-root` instead.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.
 
 An `imageRef` identifies an existing image in this file and can be reused, for example `{ type: "RECTANGLE", fill: { type: "IMAGE", imageRef } }`. The read's `opacity`, `rotation`, `filters` and `blendMode` on that leaf are authored back as they read — the same words `flcm.image` takes as options.
