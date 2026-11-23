@@ -11,7 +11,8 @@
 // Re-run whenever applyContainer, a clearChildren, or the mock's layoutMode setter changes.
 //
 // Runbook: open the Framelink plugin in a scratch file (already paired with this state dir), then
-// `pnpm probe:layout-flip` (FIGMA_DOCUMENT names the file when several are open) and click Allow.
+// `pnpm probe:layout-flip` (FIGMA_DOCUMENT names the file when several are open; PROBE_PAGE a page
+// id to draw on) and click Allow.
 // It prints both halves as JSON and deletes its frames. Safe to re-run.
 
 import { PluginBridge } from "../src/commercial/plugin-bridge/bridge.ts";
@@ -25,8 +26,12 @@ const PREAMBLE = await buildSandboxPreamble();
 const t0 = Date.now();
 const log = (msg) => console.log(`[probe +${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
 
+// PROBE_PAGE puts every probe frame on that page (by id) instead of the current one.
+const PROBE_PAGE = JSON.stringify(process.env.PROBE_PAGE ?? null);
+
 const NATIVE = `
-const page = figma.currentPage;
+const page = ${PROBE_PAGE} ? await figma.getNodeByIdAsync(${PROBE_PAGE}) : figma.currentPage;
+if (page.loadAsync) await page.loadAsync();
 const made = [];
 function mk(mode, w, h) { const f = figma.createFrame(); page.appendChild(f); made.push(f); f.x = -5000; f.y = made.length * 400; f.resize(w, h); if (mode) f.layoutMode = mode; return f; }
 function rect(f, w, h) { const r = figma.createRectangle(); r.resize(w, h); f.appendChild(r); return r; }
@@ -55,12 +60,13 @@ return out;`;
 
 const FLCM = `
 const roots = [];
+const place = spec => ${PROBE_PAGE} ? flcm.append(${PROBE_PAGE}, spec) : flcm.render(spec);
 const out = {};
 const grid = { mode: "grid", gridTemplateColumns: "1fr" };
 async function node(id) { return figma.getNodeByIdAsync(id); }
 const S = n => ({ w: n.width, h: n.height, sH: n.layoutSizingHorizontal, sV: n.layoutSizingVertical, grow: n.layoutGrow, align: n.layoutAlign, x: n.x, y: n.y });
 async function fillRow(name, flips) {
-  const row = await flcm.render({ type: "FRAME", name: "flcm-flip-probe " + name, left: -5000, top: roots.length * 300, width: 300, height: 100, layout: { mode: "row", padding: 10 },
+  const row = await place({ type: "FRAME", name: "flcm-flip-probe " + name, left: -5000, top: roots.length * 300, width: 300, height: 100, layout: { mode: "row", padding: 10 },
     children: [{ type: "RECTANGLE", key: "kid", width: "fill", height: 40 }, { type: "RECTANGLE", width: 40, height: "fill" }] });
   roots.push(row.id);
   const steps = [];
@@ -72,7 +78,7 @@ async function fillRow(name, flips) {
   out[name] = steps;
 }
 async function ownRow(name, spec, flips) {
-  const built = await flcm.render({ type: "FRAME", name: "flcm-flip-probe " + name, left: -5000, top: roots.length * 300, children: [{ type: "RECTANGLE", width: 40, height: 40 }], ...spec });
+  const built = await place({ type: "FRAME", name: "flcm-flip-probe " + name, left: -5000, top: roots.length * 300, children: [{ type: "RECTANGLE", width: 40, height: 40 }], ...spec });
   roots.push(built.id);
   const steps = [];
   for (const mode of flips) {
