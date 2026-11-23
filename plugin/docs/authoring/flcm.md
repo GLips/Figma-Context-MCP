@@ -371,11 +371,11 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | --- | --- | --- |
 | `style` | name \| id \| { id?, name? } | A shared text style, by name or id. It sets the font, size and spacing words itself, so only textAlign, textAlignVertical, hyperlink and lineClamp ride beside it, and runs may set only color and hyperlink. |
 | `fontFamily` | string \| { variable } | An unknown family falls back to Inter. A STRING variable binds it. |
-| `fontWeight` | number (100–900) \| name \| { variable } | Snaps to the nearest style the family has. |
+| `fontWeight` | number (1–1000) \| name \| { variable } | Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal" (or "regular"), "medium", "semibold", "bold", "extrabold" or "black". |
 | `fontSize` | number \| { variable } |  |
 | `fontStyle` | "italic" \| "normal" | No oblique; snaps to the family's italic. "normal" only matters on a run, clearing an italic base. |
-| `lineHeight` | number(px) \| "Npx" \| "N%" \| "Nem" \| "auto" \| { variable } | "auto" is the font default. A variable binds it in px. |
-| `letterSpacing` | number(px) \| "Npx" \| "N%" \| "Nem" \| { variable } | A variable binds it in px. |
+| `lineHeight` | number(px) \| "Npx" \| "N" \| "Nem" \| "N%" \| "normal" \| { variable } | A string means what CSS means: "1.5" (also "1.5em" or "150%") is 1.5× the font size, "24px" is px, and "normal" is the font default. A bare number is px, so 1.5 and "1.5" differ. A variable binds it in px. |
+| `letterSpacing` | number(px) \| "Npx" \| "Nem" \| "N%" \| "normal" \| { variable } | "Nem" and "N%" are of the font size. A variable binds it in px. |
 | `textDecoration` | "underline" \| "line-through" \| "none" | "none" only matters on a run, clearing an inherited decoration. Also inline: ~~text~~. |
 | `textAlign` | "left" \| "center" \| "right" \| "justify" |  |
 | `textAlignVertical` | "top" \| "center" \| "bottom" | Whole node only, never per run. |
@@ -420,12 +420,12 @@ Each styled run's delta fields:
 
 | Prop | Type | Notes |
 | --- | --- | --- |
-| `fontWeight` | number (100–900) \| name \| { variable } | Snaps to the nearest style the family has. |
+| `fontWeight` | number (1–1000) \| name \| { variable } | Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal" (or "regular"), "medium", "semibold", "bold", "extrabold" or "black". |
 | `fontSize` | number \| { variable } |  |
 | `fontFamily` | string \| { variable } | An unknown family falls back to Inter. A STRING variable binds it. |
 | `fontStyle` | "italic" \| "normal" | No oblique; snaps to the family's italic. "normal" only matters on a run, clearing an italic base. |
-| `lineHeight` | number(px) \| "Npx" \| "N%" \| "Nem" \| "auto" \| { variable } | "auto" is the font default. A variable binds it in px. |
-| `letterSpacing` | number(px) \| "Npx" \| "N%" \| "Nem" \| { variable } | A variable binds it in px. |
+| `lineHeight` | number(px) \| "Npx" \| "N" \| "Nem" \| "N%" \| "normal" \| { variable } | A string means what CSS means: "1.5" (also "1.5em" or "150%") is 1.5× the font size, "24px" is px, and "normal" is the font default. A bare number is px, so 1.5 and "1.5" differ. A variable binds it in px. |
+| `letterSpacing` | number(px) \| "Npx" \| "Nem" \| "N%" \| "normal" \| { variable } | "Nem" and "N%" are of the font size. A variable binds it in px. |
 | `textDecoration` | "underline" \| "line-through" \| "none" | "none" only matters on a run, clearing an inherited decoration. Also inline: ~~text~~. |
 | `textTransform` | "uppercase" \| "lowercase" \| "capitalize" \| "none" | Changes the displayed case, not the characters. Shares a Figma slot with fontVariant, so "none" clears both. |
 | `fontVariant` | "small-caps" \| "all-small-caps" | Shares a slot with textTransform, so naming both is refused. |

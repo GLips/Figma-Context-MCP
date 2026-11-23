@@ -286,8 +286,8 @@ const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
   fontFamily: prop(z.union([z.string(), variable]), "An unknown family falls back to Inter. A STRING variable binds it.", "string | { variable }"),
   fontWeight: prop(
     z.union([z.number(), z.string(), variable]),
-    "Snaps to the nearest style the family has.",
-    "number (100–900) | name | { variable }",
+    'Snaps to the nearest style the family has. A name is "thin", "extralight", "light", "normal" (or "regular"), "medium", "semibold", "bold", "extrabold" or "black".',
+    "number (1–1000) | name | { variable }",
   ),
   fontSize: prop(z.union([z.number(), variable]), "", "number | { variable }"),
   fontStyle: prop(
@@ -296,13 +296,13 @@ const TEXTSTYLE_FIELDS = fieldsFor(WORD_GROUPS.textStyle)({
   ),
   lineHeight: prop(
     z.union([z.number(), z.string(), variable]),
-    '"auto" is the font default. A variable binds it in px.',
-    'number(px) | "Npx" | "N%" | "Nem" | "auto" | { variable }',
+    'A string means what CSS means: "1.5" (also "1.5em" or "150%") is 1.5× the font size, "24px" is px, and "normal" is the font default. A bare number is px, so 1.5 and "1.5" differ. A variable binds it in px.',
+    'number(px) | "Npx" | "N" | "Nem" | "N%" | "normal" | { variable }',
   ),
   letterSpacing: prop(
     z.union([z.number(), z.string(), variable]),
-    "A variable binds it in px.",
-    'number(px) | "Npx" | "N%" | "Nem" | { variable }',
+    '"Nem" and "N%" are of the font size. A variable binds it in px.',
+    'number(px) | "Npx" | "Nem" | "N%" | "normal" | { variable }',
   ),
   textDecoration: prop(
     z.enum(WORD_VALUES.textDecoration),
