@@ -125,16 +125,23 @@ describe("figma_execute_code with scriptPath", () => {
       expect(escaped.isError).toBeFalsy();
       expect(escaped.text).toContain("did not run");
       expect(escaped.text).toContain(`outside the asset root (${root})`);
-      expect(escaped.text).toContain("send the script inline as code");
+      expect(escaped.text).toContain(`copy the script into ${root} (the asset root`);
+      expect(escaped.text).toContain("send it inline as code");
       // The CLI resolves against the shell's cwd, not the root, so the suggestion names the file absolutely.
       expect(escaped.text).toContain(
         `\`npx figma-developer-mcp execute ${join(outer, "outside.js")} --intent 'Test run'\``,
       );
 
+      // The suggested command keeps the call's targeting, so it continues the same session.
       const spaced = join(outer, "my scripts", "outside.js");
-      const absoluteEscape = await call({ scriptPath: spaced });
+      const absoluteEscape = await call({
+        scriptPath: spaced,
+        session: "maple-orbit-velvet-quarry",
+      });
       expect(absoluteEscape.text).toContain(`outside the asset root (${root})`);
-      expect(absoluteEscape.text).toContain(`execute '${spaced}'`);
+      expect(absoluteEscape.text).toContain(
+        `execute '${spaced}' --intent 'Test run' --session maple-orbit-velvet-quarry\``,
+      );
 
       const wrongType = await call({ scriptPath: "scripts/notes.txt" });
       expect(wrongType.text).toContain("only .js files are run");
