@@ -403,8 +403,15 @@ class Node {
   get constraints() { return this._constraints; }
   set constraints(v) { this.parent?._settleConstraintReflow?.(); this._constraints = v; }
 
+  // ASSUMPTION on the live checklist (fig-191 probe): an instance's own slot placeholder, moved
+  // even within its slot, comes back under a plain id of its own, as content appended there does.
+  _remintMovedPlaceholder(child) {
+    if (this.type !== "SLOT" || !child.id.includes(";")) return;
+    for (const n of [child, ...child.findAll?.() ?? []]) { registry.delete(n.id); n.id = nextId(); registry.set(n.id, n); }
+  }
   _appendChild(child) {
     assertChildListOpen(this, true, "appendChild");
+    this._remintMovedPlaceholder(child);
     if (child.parent) assertChildListOpen(child, false, "appendChild");
     const tied = tiedLeaving(child, this);
     this._settleConstraintReflow();
@@ -419,6 +426,7 @@ class Node {
   }
   _insertChild(index, child) {
     assertChildListOpen(this, true, "insertChild");
+    this._remintMovedPlaceholder(child);
     if (child.parent) assertChildListOpen(child, false, "insertChild");
     const tied = tiedLeaving(child, this);
     this._settleConstraintReflow();

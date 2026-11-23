@@ -1044,11 +1044,35 @@ function liveParentRelativeWords(node: any): WriteLayout {
 // direction flip: the hug-beats-stretch primaryAxisSizingMode pin, indistinguishable from an
 // authored fixed size once written.
 export function attachLiveNode(parent: any, layout: AuthorizedLiveLayout, place: (node: any) => void): void {
+  if (place === staysInPlace) return;
   const node: any = layout.node;
   growImplicitGridRows(parent, layout.child.layout);
   node.layoutGrow = 0;
   if (node.layoutAlign === "STRETCH") node.layoutAlign = "INHERIT";
   place(node);
+}
+
+/**
+ * The `place` of a live child already where its list puts it: no attach at all. Re-attaching one
+ * resets its flow words, and Figma re-mints an inherited slot placeholder it moves.
+ */
+export const staysInPlace = (_node: SceneNode): void => {};
+
+/**
+ * How each child of `list` lands under live `parent` when every one is appended in order: `append`,
+ * or staysInPlace for the leading run already at its final index. Children `list` doesn't name stay
+ * ahead of it, so that run is in place only while they lead and it follows them unbroken.
+ */
+export function liveListPlacements(parent: BaseNode & ChildrenMixin, list: readonly WriteNode[], ctx: RenderCtx, append: (node: SceneNode) => void): (index: number) => (node: SceneNode) => void {
+  const listed = list.map((wn) => (wn.liveId !== undefined ? ctx.live.get(wn)?.node.id : undefined));
+  const named = new Set(listed.filter((id) => id !== undefined));
+  const current = parent.children.map((child) => child.id);
+  const unnamed = current.filter((id) => !named.has(id)).length;
+  let kept = 0;
+  if (current.slice(0, unnamed).every((id) => !named.has(id))) {
+    while (kept < list.length && listed[kept] !== undefined && current[unnamed + kept] === listed[kept]) kept++;
+  }
+  return (index) => (index < kept ? staysInPlace : append);
 }
 
 // Settle a node attachLiveNode just placed: re-apply its parent-relative intent against the new

@@ -47,7 +47,7 @@ import { componentPath, definitionId, liveSublayerId } from "@framelink/core";
 import { WriteNode, BuiltNode, WriteChild, ComponentPropertyInput, InstanceEditWords, OverrideDeltaInput, Target, type WriteProps } from "./ir.js";
 import { ResolvedTargets } from "./target.js";
 import {
-  attachBuiltChild, liveParentAttachFacts, assertBuiltRootLandsUnderParent, assertBuiltInteriorLegal,
+  attachBuiltChild, liveListPlacements, liveParentAttachFacts, assertBuiltRootLandsUnderParent, assertBuiltInteriorLegal,
   InstancePlan, RenderCtx, BatchLayoutDeltas, BecomesContainer,
 } from "./bridge.js";
 import { assertLayoutRealizableForType } from "./layout-legality.js";
@@ -891,7 +891,8 @@ function applyOverridePlans(instance: any, overrides: OverridePlan[], component:
 function placeSlotContent(fail: EditPlanFailure, slot: any, slotContent: readonly WriteNode[], ctx: RenderCtx, path: string): void {
   try {
     const facts = liveParentAttachFacts(slot, path);
-    for (const content of slotContent) attachBuiltChild(slot, content, ctx, facts, (child) => slot.appendChild(child));
+    const placeAt = liveListPlacements(slot, slotContent, ctx, (child) => slot.appendChild(child));
+    slotContent.forEach((content, i) => attachBuiltChild(slot, content, ctx, facts, placeAt(i)));
   } catch (cause) {
     throw fail(cause);
   }
