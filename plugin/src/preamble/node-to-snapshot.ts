@@ -637,7 +637,7 @@ export function decodeScenePaints(
  * multiplies them, which is also how it treats REST's split. A paint kind outside the union is
  * dropped, mirroring the REST decoder's boundary rule for a runtime newer than the pinned typings.
  */
-function decodeScenePaint(paint: ScenePaint): SnapshotPaint | undefined {
+export function decodeScenePaint(paint: ScenePaint): SnapshotPaint | undefined {
   switch (paint.type) {
     case "SOLID":
       return {

@@ -22,3 +22,35 @@ export async function overTheWire(figma: { getNodeByIdAsync(id: string): Promise
 export function restatableWords({ id: _id, type: _type, children: _children, readOnlySource: _source, ...words }: Record<string, any>): Record<string, any> {
   return words;
 }
+
+/**
+ * A paint a read prints and a paste writes back. `native` paints are set on the live node as Figma
+ * would hold them (what a designer drew); the rest are written through flcm as an agent writes them.
+ */
+export interface PaintRoundTripFixture {
+  name: string;
+  type: "RECTANGLE" | "ELLIPSE";
+  width: number;
+  height: number;
+  fill: unknown;
+  native?: true;
+}
+
+const stop = (position: number, r: number, g: number, b: number, a = 1) => ({ position, color: { r, g, b, a } });
+
+export const PAINT_ROUND_TRIP_FIXTURES: readonly PaintRoundTripFixture[] = [
+  { name: "linear 45deg on a wide box", type: "RECTANGLE", width: 400, height: 100, fill: "linear-gradient(45deg, #FF0000 0%, #0000FF 100%)" },
+  {
+    name: "Figma's default radial on a wide ellipse", type: "ELLIPSE", width: 200, height: 100, native: true,
+    fill: [{ type: "GRADIENT_RADIAL", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [stop(0, 1, 0.5, 0), stop(1, 1, 0.5, 0, 0)] }],
+  },
+  { name: "diamond leaf", type: "RECTANGLE", width: 400, height: 200, fill: { type: "GRADIENT_DIAMOND", gradient: "radial-gradient(ellipse 50% 25% at 50% 50%, #FFFFFF 0%, #000080 100%)" } },
+  { name: "angular", type: "ELLIPSE", width: 200, height: 200, fill: "conic-gradient(from 90deg at 50% 50%, #FF0000 0%, #FF0000 25%, #0000FF 25%, #0000FF 100%)" },
+  {
+    name: "pasted Figma paint stack", type: "RECTANGLE", width: 300, height: 120,
+    fill: [
+      { type: "SOLID", color: { r: 0, g: 0.2, b: 0.4 }, opacity: 1, blendMode: "NORMAL", visible: true },
+      { type: "GRADIENT_LINEAR", gradientTransform: [[0.8, 0.3, 0.1], [-0.3, 0.8, 0.2]], gradientStops: [stop(0, 1, 1, 1, 0), stop(1, 1, 1, 1, 0.8)], opacity: 0.5, blendMode: "SCREEN" },
+    ],
+  },
+];

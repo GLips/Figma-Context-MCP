@@ -95,7 +95,9 @@ test("a paint stack beside svg reaches every vector whole, in the same order as 
   const frame = await figma.getNodeByIdAsync(out.id);
   const rect = await figma.getNodeByIdAsync((await render({ type: "RECTANGLE", fill })).id);
 
-  for (const vector of artOf(frame)) assert.deepEqual(vector.fills, rect.fills);
+  // Each vector's gradient resolves against its own box, so the matrices agree to float noise only.
+  const rounded = (paints: unknown) => JSON.stringify(paints, (_key, v) => (typeof v === "number" ? Math.round(v * 1e9) / 1e9 + 0 : v));
+  for (const vector of artOf(frame)) assert.equal(rounded(vector.fills), rounded(rect.fills));
 });
 
 test("imported art carries SCALE constraints, so resizing the frame scales the drawing", async () => {

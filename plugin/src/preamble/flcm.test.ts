@@ -208,7 +208,7 @@ test("CSS blend modes apply to each node kind and reject unsupported values", as
   );
   await assert.rejects(
     render({ type: "FRAME", mixBlendMode: "pass-through" }),
-    /unsupported blend/,
+    /a CSS mix-blend-mode keyword/,
   );
 });
 

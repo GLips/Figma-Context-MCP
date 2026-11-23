@@ -368,7 +368,7 @@ test("outside any instance, a percent or aspect resize Figma doesn't honor is a 
 
 // The raw mutations the policy authorizes have one home each, so a new route can't reach Figma
 // around it. ESLint ignores plugin/**, so this guard is a test.
-// compile-nodes.ts and css.ts set `rotation` on compiled words, never on a node.
+// compile-nodes.ts and paint-input.ts set `rotation` on compiled words, never on a node.
 test("raw resize, aspect lock, layout-mode, bounds and rotation writes and authorized casts each live in one module", () => {
   const dir = dirname(fileURLToPath(import.meta.url));
   const sources = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
@@ -378,7 +378,7 @@ test("raw resize, aspect lock, layout-mode, bounds and rotation writes and autho
     [/\.layoutMode\s*=(?!=)/, ["bridge.ts"]],
     // `geometry`/`slim` are the read output's own bounds (bridge.ts, read.ts), not a node's.
     [/(?<!\b(?:geometry|slim))\.(?:min|max)(?:Width|Height)\s*=(?!=)|writeBindable\([^,]+,\s*"(?:min|max)(?:Width|Height)"/, ["size-bounds.ts"]],
-    [/\.rotation\s*=(?!=)/, ["bridge.ts", "compile-nodes.ts", "css.ts"]],
+    [/\.rotation\s*=(?!=)/, ["bridge.ts", "compile-nodes.ts", "paint-input.ts"]],
     [/as (?:unknown as )?Authorized/, ["instance-write-authorization.ts"]],
   ];
   for (const [pattern, allowed] of homes) {

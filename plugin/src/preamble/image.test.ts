@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { image, gradient as flcmGradient } from "./value-sugar.js";
+import { image } from "./value-sugar.js";
 import { compilePaintWord } from "./compile-nodes.js";
 import { get } from "./read.js";
 import { render } from "./structure.js";
@@ -251,7 +251,7 @@ test("paint adjustments Figma can't realize fail loud by name", () => {
     () => compilePaintWord({ type: "IMAGE", imageRef: "x", scaleMode: "FILL", filters: { blur: 1 } } as never, "fill"),
     /fill\.filters: unknown filter "blur" — the filters here are "exposure", /,
   );
-  assert.throws(() => compilePaintWord({ type: "SOLID", color: "#000", blendMode: "pass-through" }, "fill"), /unsupported blend "pass-through"/);
+  assert.throws(() => compilePaintWord({ type: "SOLID", color: "#000", blendMode: "pass-through" }, "fill"), /fill\.blendMode: .*"pass-through".*a CSS mix-blend-mode keyword/);
 });
 
 test("a paint slot takes an array — the stack, top first — and reverses it into Figma's order", async () => {
@@ -271,7 +271,7 @@ test("a paint slot takes an array — the stack, top first — and reverses it i
   assert.equal(fills[0].type, "SOLID", "the last authored entry is the bottom paint");
   assert.equal(fills[1].type, "GRADIENT_LINEAR", "the first authored entry paints on top");
   // A bad entry is named by its AUTHORED index, not by where it lands in Figma's storage order.
-  await assert.rejects(render({ type: "RECTANGLE", fill: ["#000", 42] }), /spec\.fill\[1\]: must be a color string/);
+  await assert.rejects(render({ type: "RECTANGLE", fill: ["#000", 42] }), /spec\.fill\[1\]: must be a CSS color or gradient string/);
 });
 
 test("a scrim over a photo keeps the photo's provenance, wherever it sits in the stack", async () => {
@@ -281,7 +281,7 @@ test("a scrim over a photo keeps the photo's provenance, wherever it sits in the
       type: "RECTANGLE",
       width: 390,
       height: 260,
-      fill: [flcmGradient({ stops: ["rgba(0,0,0,0)", "rgba(0,0,0,0.65)"], angle: 180 }), image(url)],
+      fill: ["linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 100%)", image(url)],
     },
     bytesFor,
   );

@@ -6,7 +6,7 @@
 // so we test them directly: each out-of-subset metric must THROW naming the value, never silently coerce.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boxShorthand, cornerRadii, length, lineHeight, letterSpacing, parseCssEffects, parseFill } from "./css.js";
+import { boxShorthand, cornerRadii, length, lineHeight, letterSpacing, parseCssEffects } from "./css.js";
 import { parseGridTracks } from "./grid-tracks.js";
 
 test("length: number and strict Npx pass; out-of-subset units and junk throw", () => {
@@ -67,30 +67,10 @@ test("a unitless 0 reads as 0px in a shorthand, and any other unitless number st
   assert.throws(() => boxShorthand("12 48px", "padding"), /a bare number other than 0 needs px/);
 });
 
-test("blur, grid tracks and gradient stops take a unitless 0 like every other length", () => {
+test("blur and grid tracks take a unitless 0 like every other length", () => {
   assert.deepEqual(parseCssEffects({ filter: "blur(0)" }), parseCssEffects({ filter: "blur(0px)" }));
   assert.throws(() => parseCssEffects({ filter: "blur(-1px)" }), /only blur\(Npx\)/);
   assert.deepEqual(parseCssEffects({ filter: "blur(.5PX)" }), parseCssEffects({ filter: "blur(0.5px)" }));
   assert.deepEqual(parseGridTracks("0 1fr", "gridTemplateColumns"), [{ type: "FIXED", value: 0 }, { type: "FLEX", value: 1 }]);
   assert.throws(() => parseGridTracks("0fr", "gridTemplateColumns"), /unsupported grid track/);
-  assert.deepEqual(parseFill("linear-gradient(90deg, #f00 0, #00f)", "fill"), parseFill("linear-gradient(90deg, #f00 0%, #00f)", "fill"));
-  assert.deepEqual(parseFill("linear-gradient(0, #f00, #00f)", "fill"), parseFill("linear-gradient(0deg, #f00, #00f)", "fill"));
-});
-
-test("radial-gradient: the heads a read emits parse; anything the head can't carry throws", () => {
-  for (const head of ["circle at 30% 70%", "ellipse at 50% 50%", "circle", "ellipse"]) {
-    assert.doesNotThrow(() => parseFill(`radial-gradient(${head}, #000, #fff)`, "fill"), head);
-  }
-  assert.doesNotThrow(() => parseFill("radial-gradient(#000, #fff)", "fill"));
-  for (const head of [
-    "circle closest-side",
-    "closest-side",
-    "ellipse farthest-corner at 50% 50%",
-    "circle 20px",
-    "40px",
-    "at center",
-    "circle at 10px 20px",
-  ]) {
-    assert.throws(() => parseFill(`radial-gradient(${head}, #000, #fff)`, "fill"), /radial head supports only/, head);
-  }
 });

@@ -9,7 +9,7 @@
 // 8-bit colour), so a word spelled exactly as a read spells it is realized exactly when a read
 // would print it back.
 
-import { componentPath, liveSublayerId, parsePaint, pixelRound, simplifyEffectStack, stableStringify, UNIT_CSS_BOX } from "@framelink/core";
+import { componentPath, liveSublayerId, parsePaint, pixelRound, simplifyEffectStack, stableStringify } from "@framelink/core";
 import type { SnapshotPaint } from "@framelink/core/snapshot";
 import { decodeSceneEffect, decodeScenePaints, type SceneEffect, type ScenePaint } from "./node-to-snapshot.js";
 import { aspectRatioAgrees } from "./aspect-ratio.js";
@@ -18,7 +18,7 @@ import { normalizePathData } from "./path.js";
 import { AXES, layoutModeOf, type Axis } from "./layout-mode.js";
 import { readKey } from "./identity.js";
 import { fontHonoursWords } from "./fonts.js";
-import { toFigmaPaint, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
+import { toFigmaPaint, boundSolidPlaceholder, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import type { ApplySpan, StyleSlot } from "./apply-span.js";
 import {
   concessionsOnNode, describeObligationTarget, resolveObligationTarget,
@@ -107,40 +107,46 @@ function withoutVariableValues(value: unknown): unknown {
   return Object.fromEntries(Object.entries(bag).map(([k, v]) => [k, withoutVariableValues(v)]));
 }
 
-function canonicalPaints(paints: readonly ScenePaint[] | symbol | undefined, hasChildren: boolean): Record<string, unknown>[] {
+// Each paint in the form the read prints it against `box`, the box of the node it lies on: two
+// stacks match when they print alike, so a request and the canvas meet at read precision.
+function canonicalPaints(paints: readonly ScenePaint[] | symbol | undefined, hasChildren: boolean, box: PaintBox): Record<string, unknown>[] {
   const decoded: SnapshotPaint[] = decodeScenePaints(paints as ReadonlyArray<ScenePaint>) ?? [];
   return decoded
     .filter((paint) => (paint as { visible?: boolean }).visible !== false)
     .map((paint) => {
-      const parsed = withoutVariableValues(parsePaint(paint, UNIT_CSS_BOX, hasChildren));
+      const parsed = withoutVariableValues(parsePaint(paint, box, hasChildren));
       return (parsed && typeof parsed === "object" ? parsed : { value: parsed }) as Record<string, unknown>;
     });
 }
 
-/** Native paints, and which of them can name their image hash. */
-interface AskedPaints { paints: readonly ScenePaint[]; hashKnown: readonly boolean[] }
+/** Native paints, which of them can name their image hash, and the box they land on. */
+interface AskedPaints { paints: readonly ScenePaint[]; hashKnown: readonly boolean[]; box: PaintBox }
 
 // The authored stack as Figma would store it on a node of `box`, through the conversion the write
-// used. A url image's hash is minted by the write that fetches it, so the request can't name it.
+// used. A url image's hash is minted by the write that fetches it, so the request can't name it. A
+// hidden paint is left out: neither side's printed form shows one.
 function askedPaints(paints: readonly ObligedPaint[], box: PaintBox): AskedPaints {
-  const asked = paints.map((paint): { paint: ScenePaint; hashKnown: boolean } => {
+  const asked = paints.flatMap((paint): { paint: ScenePaint; hashKnown: boolean }[] => {
+    if (paint.kind === "hidden") return [];
     if (paint.kind === "image") {
       const hash = "hash" in paint ? paint.hash : null;
       const tile = "hash" in paint && paint.scalingFactor != null ? { scalingFactor: paint.scalingFactor } : {};
-      return { paint: { type: "IMAGE", scaleMode: paint.scaleMode, imageHash: hash, ...tile, ...imagePaintAdjustments(paint) } as ScenePaint, hashKnown: hash !== null };
+      return [{ paint: { type: "IMAGE", scaleMode: paint.scaleMode, imageHash: hash, ...tile, ...imagePaintAdjustments(paint) } as ScenePaint, hashKnown: hash !== null }];
     }
-    const native = toFigmaPaint(paint, box) as unknown as Record<string, unknown>;
-    if (paint.kind === "solid" && paint.variableId) native.boundVariables = { color: { type: "VARIABLE_ALIAS", id: paint.variableId } };
-    return { paint: native as unknown as ScenePaint, hashKnown: true };
+    if (paint.kind === "boundSolid") {
+      const native = { ...boundSolidPlaceholder(paint), boundVariables: { color: { type: "VARIABLE_ALIAS", id: paint.variableId } } };
+      return [{ paint: native as unknown as ScenePaint, hashKnown: true }];
+    }
+    return [{ paint: toFigmaPaint(paint, box) as unknown as ScenePaint, hashKnown: true }];
   });
-  return { paints: asked.map((a) => a.paint), hashKnown: asked.map((a) => a.hashKnown) };
+  return { paints: asked.map((a) => a.paint), hashKnown: asked.map((a) => a.hashKnown), box };
 }
 
 /** Whether `live` (Figma's bottom-first storage) holds the requested stack, at read precision. */
 function paintsMatch(live: readonly ScenePaint[] | symbol | undefined, request: AskedPaints, hasChildren: boolean): boolean {
   if (typeof live === "symbol") return false;
-  const asked = canonicalPaints(request.paints, hasChildren);
-  const held = canonicalPaints(live, hasChildren);
+  const asked = canonicalPaints(request.paints, hasChildren, request.box);
+  const held = canonicalPaints(live, hasChildren, request.box);
   if (asked.length !== held.length) return false;
   return asked.every((paint, i) => {
     // The hash of a fetched image is minted by the write, so the request can only name the rest.
@@ -149,9 +155,9 @@ function paintsMatch(live: readonly ScenePaint[] | symbol | undefined, request: 
   });
 }
 
-function describePaints(paints: readonly ScenePaint[] | symbol | undefined, hasChildren: boolean): string {
+function describePaints(paints: readonly ScenePaint[] | symbol | undefined, hasChildren: boolean, box: PaintBox): string {
   if (typeof paints === "symbol") return "mixed across the text";
-  const held = canonicalPaints(paints, hasChildren).reverse();
+  const held = canonicalPaints(paints, hasChildren, box).reverse();
   if (!held.length) return "none";
   return JSON.stringify(held.length === 1 ? held[0].value ?? held[0] : held.map((p) => p.value ?? p));
 }
@@ -241,14 +247,14 @@ function segmentCarries(style: any, request: TextFieldRequest, onText: boolean, 
   }
 }
 
-function describeSegmentField(style: any, request: TextFieldRequest): string {
+function describeSegmentField(style: any, request: TextFieldRequest, box: PaintBox): string {
   switch (request.field) {
     case "fontName": {
       const font = style.fontName;
       return !font || typeof font === "symbol" ? "mixed fonts" : JSON.stringify(font.family + " " + font.style);
     }
     case "fills":
-      return describePaints(style.fills, false);
+      return describePaints(style.fills, false, box);
     case "hyperlink":
       return style.hyperlink ? JSON.stringify(style.hyperlink.value) : "no link";
     default: {
@@ -263,7 +269,7 @@ function describeSegmentField(style: any, request: TextFieldRequest): string {
 function describeTextFieldRequest(request: TextFieldRequest, box: PaintBox): string {
   switch (request.field) {
     case "fontName": return JSON.stringify(request.font.family + " " + request.font.style);
-    case "fills": return "the fill " + describePaints(askedPaints(request.paints, box).paints, false);
+    case "fills": return "the fill " + describePaints(askedPaints(request.paints, box).paints, false, box);
     case "hyperlink": return JSON.stringify(request.url);
     case "textDecoration": case "textCase": return JSON.stringify(request.value);
     default: {
@@ -280,8 +286,9 @@ function readBaseTextField(node: any, request: TextFieldRequest, except: readonl
   const segments = segmentsOf(node);
   const onText = node.type === "TEXT";
   const styles = segments.length ? baseSegments(segments, except).map((s) => s.style) : [nodeAsSegment(node)];
-  const miss = styles.find((style) => !segmentCarries(style, request, onText, paintBoxOf(node)));
-  return miss ? { holds: false, ended: describeSegmentField(miss, request) } : { holds: true, ended: "" };
+  const box = paintBoxOf(node);
+  const miss = styles.find((style) => !segmentCarries(style, request, onText, box));
+  return miss ? { holds: false, ended: describeSegmentField(miss, request, box) } : { holds: true, ended: "" };
 }
 
 // A font or metric request names no paint, so its description needs no box to place one in.
@@ -305,7 +312,7 @@ function textRunsObserver<K extends "textRuns" | "textRunFills">(noun: string): 
       for (const run of request.runs) {
         for (const field of run.fields) {
           const miss = segments.find((segment) => overlaps(segment, [run.start, run.end]) && !segmentCarries(segment.style, field, true, box));
-          if (miss) return { holds: false, ended: "characters " + run.start + "–" + run.end + " " + describeSegmentField(miss.style, field) + " where asked " + describeTextFieldRequest(field, box) };
+          if (miss) return { holds: false, ended: "characters " + run.start + "–" + run.end + " " + describeSegmentField(miss.style, field, box) + " where asked " + describeTextFieldRequest(field, box) };
         }
       }
       return { holds: true, ended: "" };
@@ -494,7 +501,8 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
         return readBaseTextField(node, { field: "fills", paints: request.paints }, request.except);
       }
       const live = node[request.slot];
-      return paintsMatch(live, askedPaints(request.paints, paintBoxOf(node)), hasChildren) ? { holds: true, ended: "" } : { holds: false, ended: describePaints(live, hasChildren) };
+      const box = paintBoxOf(node);
+      return paintsMatch(live, askedPaints(request.paints, box), hasChildren) ? { holds: true, ended: "" } : { holds: false, ended: describePaints(live, hasChildren, box) };
     },
     realizes: (reading) => reading.holds,
     describeRequest: (request) => request.spelled,
@@ -507,7 +515,7 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
       const hasChildren = !!node.children?.length;
       const valuesHeld = request.slot === "effect"
         ? canonicalEffects(node.effects, node.type === "TEXT") === canonicalEffects(request.effects as SceneEffect[], node.type === "TEXT")
-        : paintsMatch(node[request.slot + "s"], { paints: request.paints, hashKnown: request.paints.map(() => true) }, hasChildren);
+        : paintsMatch(node[request.slot + "s"], { paints: request.paints, hashKnown: request.paints.map(() => true), box: paintBoxOf(node) }, hasChildren);
       return { styleId, valuesHeld };
     },
     realizes: (reading, request) => reading.styleId === request.styleId && reading.valuesHeld,
