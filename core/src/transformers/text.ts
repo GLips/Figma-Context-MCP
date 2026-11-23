@@ -649,11 +649,11 @@ function classifyRun(
       case "lineHeightUnit":
       case "lineHeightPercent":
       case "lineHeightPercentFontSize": {
-        // Line-height is a multi-field concept (px/unit/%). Any of the four
-        // landing in the delta means the run's effective line-height
-        // differs from the base. Resolve the merged shape (override wins
-        // per field) and format once — running `formatLineHeight` on each
-        // case would emit duplicate deltas for the same logical change.
+        // Line-height is a multi-field concept (px/unit/%). Resolve the
+        // merged shape (override wins per field) and format once, then keep
+        // it only if it prints differently from the base: REST recomputes
+        // lineHeightPx for a run that changes only its font size, which
+        // leaves a normal or multiplier line height unchanged.
         if (refDelta.lineHeight !== undefined) break;
         const merged: LineHeightSource = {
           lineHeightPx: delta.lineHeightPx ?? baseStyle.lineHeightPx,
@@ -662,7 +662,8 @@ function classifyRun(
             delta.lineHeightPercentFontSize ?? baseStyle.lineHeightPercentFontSize,
         };
         const formatted = formatLineHeight(merged, effectiveFontSize, { normal: true });
-        if (formatted) {
+        const base = formatLineHeight(baseStyle, baseStyle.fontSize, { normal: true });
+        if (formatted && formatted !== base) {
           refDelta.lineHeight = formatted;
         }
         break;
