@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import { SCENE_FIELDS_BY_TYPE } from "../../plugin/src/preamble/scene-fields.js";
 
 /** The read path before fig-176 changed it. */
-const DEFAULT_REFERENCE = "513ad1a";
+const DEFAULT_REFERENCE = "c3b3795";
 
 export interface ReferenceCheckout {
   ref: string;
