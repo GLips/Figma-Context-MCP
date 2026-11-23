@@ -8,7 +8,7 @@ import {
   resolveCssGradientHandles,
   type CssBox,
   type GradientHandleGeometry,
-} from "../../src/index.js";
+} from "../../src/css-values/index.js";
 import { makeGradientHandleGeometry } from "../../src/css-values/gradient-geometry.js";
 
 const resolve = (text: string, box: CssBox) =>

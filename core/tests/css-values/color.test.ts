@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CssValueError, parseCssColor, printCssColor } from "../../src/index.js";
+import { CssValueError, parseCssColor, printCssColor } from "../../src/css-values/index.js";
 import { NAMED_CSS_COLORS } from "../../src/css-values/named-colors.js";
 
 const printed = (text: unknown) => printCssColor(parseCssColor(text));

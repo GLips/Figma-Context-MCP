@@ -113,5 +113,43 @@ export { hitTestCommentPin } from "./comment-pin.js";
 export type { CommentPinGeometry } from "./comment-pin.js";
 
 // CSS values have one home (css-values/): every px length and paint, and later every effect, is
-// read and printed there, for the REST read, the plugin read and the plugin's writes alike.
-export * from "./css-values/index.js";
+// read and printed there, for the REST read, the plugin read and the plugin's writes alike. Named
+// one by one: only what the root and the plugin consume is published, never the codecs' value
+// trees or geometry internals, which a consumer could rebuild CSS meaning from.
+export {
+  CssValueError,
+  parseCssPxLength,
+  resolveNodeCssBox,
+  UNIT_CSS_BOX,
+  dispatchByKind,
+  parseCssColor,
+  printCssColor,
+  cssColorFromSnapshot,
+  parseCssBlendMode,
+  cssBlendModeFromFigma,
+  cssBlendModeDeviation,
+  figmaBlendModeFromCss,
+  defaultGradientHandles,
+  parseCssPaint,
+  parseCssPaintLeaf,
+  printCssPaint,
+  resolveCssPaint,
+  cssPaintFromNativeAlias,
+  CSS_SOLID_LEAF_KEYS,
+  CSS_GRADIENT_LEAF_KEYS,
+} from "./css-values/index.js";
+export type {
+  CssPxLength,
+  CssBox,
+  KindHandlerTable,
+  CssColor,
+  CssBlendMode,
+  FigmaBlendModeName,
+  GradientHandle,
+  GradientType,
+  CssPaint,
+  ResolvedCssPaint,
+  PrintedCssPaint,
+  PrintedCssSolidLeaf,
+  PrintedCssGradientLeaf,
+} from "./css-values/index.js";

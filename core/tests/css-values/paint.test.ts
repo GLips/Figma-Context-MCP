@@ -7,7 +7,7 @@ import {
   printCssPaint,
   resolveCssPaint,
   UNIT_CSS_BOX,
-} from "../../src/index.js";
+} from "../../src/css-values/index.js";
 import type { SnapshotGradientPaint } from "../../src/snapshot.js";
 
 const box = { width: 200, height: 100 };
