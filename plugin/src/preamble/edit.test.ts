@@ -792,7 +792,7 @@ test("a malformed fontWeight rejects the whole delta instead of silently resetti
     edit("label", { textStyle: { fontWeight: true } } as never),
     /textStyle\.fontWeight: expected a number 1–1000, or a weight name/,
   );
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold" }); // wantWeight never saw the boolean
+  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold" }); // the weight never saw the boolean
 });
 
 test("a partial font delta on a MIXED text rejects; anchoring fontFamily makes it a whole-node reset", async () => {

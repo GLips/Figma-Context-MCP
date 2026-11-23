@@ -100,18 +100,15 @@ function listAvailableFonts(): Promise<Font[]> {
 export type FontMap = Record<string, { family: string; style: string }>;
 
 const DEFAULT_FAMILY = "Inter";
+// The weight an omitted fontWeight means, and a style label naming no weight reads as.
+const DEFAULT_WEIGHT = 400;
 
 // A Figma style label ("Semi Bold", "Bold Italic") -> its numeric weight (italics ignored for
 // weight). The names are core's weight names; a label that names none (a family's "Display") is 400.
 function styleWeight(style: string): number {
-  return readCssFontWeightName(style.replace(/italic|oblique/gi, "")) ?? 400;
+  return readCssFontWeightName(style.replace(/italic|oblique/gi, "")) ?? DEFAULT_WEIGHT;
 }
 function isItalic(style: string): boolean { return /italic|oblique/i.test(style); }
-
-// An authored weight, already a number (compile-text reads names), or none: 400.
-function wantWeight(weight: number | undefined): number {
-  return weight ?? 400;
-}
 
 // Nearest available style by |weight - want|, matching the requested slant (italic vs upright). The
 // slant mismatch penalty (1000) dominates the weight distance, so a wanted-italic snaps to the
@@ -301,7 +298,7 @@ export async function loadFontsForTree(tree: WriteNode, tokens?: ResolvedTokens)
   }
   const loadNearest = async (want: { family?: string; weight?: number }, italic: boolean) => {
     const family = want.family && byFamily[want.family] ? want.family : fallbackFamily;
-    const style = nearestStyle(byFamily[family] || ["Regular"], wantWeight(want.weight), italic);
+    const style = nearestStyle(byFamily[family] || ["Regular"], want.weight ?? DEFAULT_WEIGHT, italic);
     try {
       await loadFontForRun({ family, style });
       return { family, style };
@@ -351,7 +348,7 @@ export function resolveFont(fonts: FontMap, family: Bindable<string> | undefined
  * that face is held even though resolving the words here would pick a substitute.
  */
 export function fontHonoursWords(font: { family: string; style: string }, family: string, weight: number | undefined, italic: boolean): boolean {
-  return font.family === family && styleWeight(font.style) === wantWeight(weight) && isItalic(font.style) === italic;
+  return font.family === family && styleWeight(font.style) === (weight ?? DEFAULT_WEIGHT) && isItalic(font.style) === italic;
 }
 
 /** One authored font word the loaded font does not honour, in WarningRecord's prop/authored/realized shape. */
@@ -367,7 +364,7 @@ export function fontDivergences(family: Bindable<string> | undefined, weight: Bi
   if (isTokenRef(family)) family = undefined;
   if (isTokenRef(weight)) weight = undefined;
   if (family && family !== font.family) out.push({ prop: "fontFamily", authored: family, realized: font.family });
-  if (weight != null && styleWeight(font.style) !== wantWeight(weight)) out.push({ prop: "fontWeight", authored: weight, realized: font.style });
+  if (weight != null && styleWeight(font.style) !== weight) out.push({ prop: "fontWeight", authored: weight, realized: font.style });
   if (italic && !isItalic(font.style)) out.push({ prop: "fontStyle", authored: "italic", realized: font.style });
   return out;
 }
