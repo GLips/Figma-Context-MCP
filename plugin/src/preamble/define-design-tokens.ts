@@ -699,7 +699,11 @@ function writeStyle(plan: StylePlan, all: DefinitionPlan): void {
   if (style.name !== plan.name) unmet.push("its name reads " + JSON.stringify(style.name));
   if (plan.paints) {
     const paints = toFigmaPaints(plan.paints, UNIT_CSS_BOX, { images: {}, tokens: all.tokens });
-    if (!sameJson(paints, (style as PaintStyle).paints)) figmaWrite(what, () => { (style as PaintStyle).paints = paints; });
+    // A bound paint's placeholder colour never matches what Figma reads back, and rewriting it reads
+    // black until Figma resolves the binding again (live), so solids compare as samePaintStack does.
+    const kept = (style as PaintStyle).paints;
+    const unchanged = sameJson(paints, kept) || (paints.every((p) => p.type === "SOLID") && samePaintStack(kept, paints));
+    if (!unchanged) figmaWrite(what, () => { (style as PaintStyle).paints = paints; });
     if (!samePaintStack((style as PaintStyle).paints, paints)) unmet.push("its paints read " + JSON.stringify((style as PaintStyle).paints));
   }
   if (plan.effects) {
@@ -712,7 +716,9 @@ function writeStyle(plan: StylePlan, all: DefinitionPlan): void {
   if (plan.text) {
     const text = plan.text;
     const written = figmaWrite(what, () => writeTextStyleWords(target, text, all.fonts, all.tokens));
-    if (written.fontName && !sameJson(target.fontName, written.fontName)) unmet.push("its font reads " + JSON.stringify(target.fontName));
+    // Live, a variable font reads back with its variationSettings too: only family and style were chosen.
+    const font = target.fontName;
+    if (written.fontName && (font.family !== written.fontName.family || font.style !== written.fontName.style)) unmet.push("its font reads " + JSON.stringify(font));
     if (written.fontSize !== undefined && target.fontSize !== written.fontSize) unmet.push("its fontSize reads " + target.fontSize);
   } else if (plan.type === "TEXT" && created) {
     // A new text style with no font words starts in the default font, which loadStyleFonts loaded.
