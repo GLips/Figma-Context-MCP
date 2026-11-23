@@ -2,82 +2,14 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// css — the CSS this preamble still reads by hand: effect strings (shadows, blurs) and lengths, each
-// until its core codec lands (fig-188 S2 effects, S3 lengths). Colours, gradients and blend keywords
-// are the core codec's (paint-input.ts routes to it). Each parser FAILS LOUD outside its documented
-// subset rather than emitting silently-wrong pixels.
+// css — the CSS this preamble still reads by hand: lengths, until their core codec lands (fig-188
+// S3). Colours, gradients, blend keywords and effects are the core codec's (paint-input.ts and
+// effects-input.ts route to it). Each parser FAILS LOUD outside its documented subset rather than
+// emitting silently-wrong pixels.
 
-import { WriteEffect, WriteLineHeight, WriteLetterSpacing, Edges, CornerRadii, WriteCssEffects } from "./ir.js";
-import { shadow, layerBlurFromCssPx, backgroundBlurFromCssPx } from "./effects.js";
+import { WriteLineHeight, WriteLetterSpacing, Edges, CornerRadii } from "./ir.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
-import { parseCssColor, parseCssPxLength } from "@framelink/core";
-
-// ---- CSS effect strings (WriteCssEffects) -> WriteEffect[] ----
-// boxShadow/textShadow decode as shadows; filter/backdropFilter as blurs with their Figma blur kind.
-const EFFECT_FIELDS: { field: keyof WriteCssEffects; decode: (css: string) => WriteEffect[] }[] = [
-  { field: "boxShadow", decode: parseShadows },
-  { field: "textShadow", decode: parseShadows },
-  { field: "filter", decode: (css) => parseBlurs(css, layerBlurFromCssPx) },
-  { field: "backdropFilter", decode: (css) => parseBlurs(css, backgroundBlurFromCssPx) },
-];
-
-export function parseCssEffects(fx: WriteCssEffects): WriteEffect[] {
-  const out: WriteEffect[] = [];
-  for (const { field, decode } of EFFECT_FIELDS) {
-    const css = fx[field];
-    if (css) out.push(...decode(css));
-  }
-  return out;
-}
-
-// box-shadow: `[inset] <x>px <y>px <blur>px [<spread>px] <color>`, comma-separated for many.
-function parseShadows(css: string): WriteEffect[] {
-  return splitTopLevel(css, ",").map((part) => parseShadow(part.trim()));
-}
-
-function parseShadow(s: string): WriteEffect {
-  // Whitespace tokens at paren depth 0, so an rgba() color stays one token. Lengths lead; whatever
-  // remains after the leading `Npx` run is the color.
-  const tokens = splitTopLevel(s, " ").map((t) => t.trim()).filter((t) => t.length);
-  const inner = tokens[0] === "inset";
-  if (inner) tokens.shift();
-  const lengths: number[] = [];
-  // A unitless non-zero number is not a length, so it falls through to the color and fails there by
-  // name rather than being read as px.
-  for (let px = parseCssPxLength(tokens[0] ?? ""); px !== undefined; px = parseCssPxLength(tokens[0] ?? "")) {
-    lengths.push(px);
-    tokens.shift();
-  }
-  if (lengths.length < 2) throw badEffect(s, "box-shadow needs at least <x>px <y>px");
-  // No color token -> CSS `currentColor`, which we can't resolve here. Reject rather than silently
-  // substitute a translucent black (a silent-wrong divergence per ADR-0003) — name the fix in the error.
-  if (!tokens.length) throw badEffect(s, 'box-shadow needs an explicit color — CSS `currentColor` is not available here (e.g. "0px 4px 8px rgba(0,0,0,0.25)")');
-  const color = parseCssColor(tokens.join(" "));
-  return shadow({
-    inner,
-    color,
-    x: lengths[0],
-    y: lengths[1],
-    radius: lengths.length > 2 ? lengths[2] : 0, // 1:1 with the Figma radius
-    spread: lengths.length > 3 ? lengths[3] : 0,
-  });
-}
-
-// filter / backdrop-filter: one or more `blur(Npx)`. The build() compiler applies the ×2 CSS->Figma
-// factor (see effects.ts), so it is NOT applied here. Any other function (drop-shadow(), …) throws.
-function parseBlurs(css: string, build: (cssPx: number) => WriteEffect): WriteEffect[] {
-  const fns = splitTopLevel(css.trim(), " ").map((t) => t.trim()).filter((t) => t.length);
-  if (!fns.length) throw badEffect(css, "expected blur(Npx)");
-  return fns.map((fn) => {
-    const radius = parseCssPxLength(/^blur\((.*)\)$/i.exec(fn)?.[1].trim() ?? "");
-    if (radius === undefined || radius < 0) throw badEffect(css, "only blur(Npx) is supported (got '" + fn + "')");
-    return build(radius);
-  });
-}
-
-function badEffect(s: string, why: string): FlcmError {
-  return new FlcmError("authoring", 'cannot parse effect "' + s + '" — ' + why + ".");
-}
+import { parseCssPxLength } from "@framelink/core";
 
 // ---- Scalar metric coercions (author may pass a number or a CSS string) ----
 
@@ -187,20 +119,4 @@ export function letterSpacing(v: number | string): WriteLetterSpacing {
   if (s.slice(-2) === "em") return { value: unitValue(s, "em", "letterSpacing") * 100, unit: "PERCENT" };
   if (s.slice(-1) === "%") return { value: unitValue(s, "%", "letterSpacing"), unit: "PERCENT" };
   return { value: length(s), unit: "PIXELS" };
-}
-
-// Split a CSS list on a separator at PAREN DEPTH 0, so commas inside rgba()/gradient stops don't split a
-// shadow list or a stop list mid-color.
-function splitTopLevel(input: string, sep: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let buf = "";
-  for (const ch of input) {
-    if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    if (ch === sep && depth === 0) { out.push(buf); buf = ""; continue; }
-    buf += ch;
-  }
-  if (buf.trim().length) out.push(buf);
-  return out;
 }

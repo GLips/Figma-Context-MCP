@@ -166,10 +166,10 @@ export function imageSamples(flcm: Flcm) {
   return [avatar, logo, muted];
 }
 
-export function effectsSamples(flcm: Flcm) {
+export function effectsSamples() {
   // sample:start effectForms
   const frosted: NodeSpec = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", backdropFilter: "blur(16px)" } };
-  const glass: NodeSpec = { type: "FRAME", effects: flcm.effects({ shadow: { y: 12, blur: 32, color: "rgba(0,0,0,0.18)" }, glass: { refraction: 0.4 } }) };
+  const glass: NodeSpec = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", glass: { refraction: 0.4 } } };
   // sample:end
   return [frosted, glass];
 }

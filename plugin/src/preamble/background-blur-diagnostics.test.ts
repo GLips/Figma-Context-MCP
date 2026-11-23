@@ -2,13 +2,12 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// backgroundBlur is a silent no-op on a fill-less node: Figma masks the blurred backdrop with the
+// A background blur is a silent no-op on a fill-less node: Figma masks the blurred backdrop with the
 // node's own paint, so the effect lands, reads back, and renders nothing. These cover the trap itself
 // and the two ways an edit reaches it — the final state is what's judged, not the authored delta.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { effects as effectsSugar } from "./value-sugar.js";
 import { render } from "./structure.js";
 import { edit } from "./edit.js";
 import { component } from "./component.js";
@@ -19,15 +18,15 @@ beforeEach(() => {
   diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
 });
 
-const blurWarnings = () => diagnostics.summary().filter((line) => line.includes("backgroundBlur renders nothing"));
-const backgroundBlur = () => effectsSugar({ backgroundBlur: 20 });
+const blurWarnings = () => diagnostics.summary().filter((line) => line.includes("background blur (backdropFilter) renders nothing"));
+const backgroundBlur = () => ({ backdropFilter: "blur(20px)" });
 
 test("a background blur on a fill-less node warns; a near-transparent fill silences it", async () => {
   const bare = await render({ type: "FRAME", width: 200, height: 120, fill: "none", effects: backgroundBlur() });
   assert.deepEqual(blurWarnings(), [
     "[warn] " +
       bare.id +
-      " backgroundBlur renders nothing on a node with no visible fill — Figma composites the blurred backdrop through the node's own paint, so give the node a fill (a near-transparent one like \"rgba(255,255,255,0.08)\" is enough) for the frost to appear.",
+      " a background blur (backdropFilter) renders nothing on a node with no visible fill — Figma composites the blurred backdrop through the node's own paint, so give the node a fill (a near-transparent one like \"rgba(255,255,255,0.08)\" is enough) for the frost to appear.",
   ]);
 
   diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);

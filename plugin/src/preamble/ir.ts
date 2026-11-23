@@ -33,7 +33,7 @@ import type { WriteAnnotation } from "./annotations.js";
 import type {
   SimplifiedComponentEntry, SimplifiedDimension, SimplifiedLayout, SimplifiedNode,
   SimplifiedEffects, SimplifiedFill, SimplifiedTextStyle, StyleReference, VariableReference,
-  CssBlendMode, CssPaint, FigmaBlendModeName, PrintedCssGradientLeaf, PrintedCssSolidLeaf,
+  CssBlendMode, CssEffect, CssPaint, FigmaBlendModeName, PrintedCssGradientLeaf, PrintedCssSolidLeaf,
 } from "@framelink/core";
 
 // The node types createable through the plugin API, enumerated explicitly. Not every figma-mcp/REST
@@ -88,9 +88,6 @@ export interface StyleInput { style: TokenIdentityInput; value?: unknown }
 // A node's paint and effect style slots. The text style rides textStyle.style instead, beside the
 // uncovered text words it keeps.
 interface WriteStyles { fill?: StyleRef; stroke?: StyleRef; effect?: StyleRef }
-
-// An effect's colour, until the effects codec (fig-188 S2) gives effects CssColor.
-export interface Rgba { r: number; g: number; b: number; a: number }
 
 // ---- Paint currency. A literal solid or gradient is the codec's CssPaint: a CSS gradient stays CSS
 // until the paint flush resolves it against its node's final box (paint.ts). A bound solid is
@@ -190,27 +187,11 @@ export type FillLeaf = string | WriteGradientFill | ReadSolidFill | BoundSolidFi
 // `fill: ["linear-gradient(…)", flcm.image(url)]`.
 export type FillInput = FillLeaf | FillLeaf[] | StyleInput;
 
-// ---- Effect currency (Figma-domain). A blur's radius is ALREADY the Figma radius — the ×2 CSS-blur
-// factor (see effects.ts) is applied when the effect is built, never here and never in the bridge, so a
-// Figma-radius value can't be double-doubled. A shadow's radius is 1:1 with CSS. ----
-export interface WriteShadow { kind: "shadow"; inner: boolean; color: Rgba; offset: { x: number; y: number }; radius: number; spread: number }
-export interface WriteBlur { kind: "blur"; type: "LAYER_BLUR" | "BACKGROUND_BLUR"; radius: number }
-// Beyond-CSS effects (plugin-typings@1.130.0). No CSS spelling exists, so these are object-form only and
-// carry raw Figma-domain values — no CSS-px scaling (the ×2 blur factor never touches them). radius/offset
-// units are Figma's own. See effects.ts:toFigmaEffects for the plugin-Effect mapping and the live-runtime
-// notes (notably: the running runtime rejects NOISE.blendMode despite the typing listing it).
-export interface WriteGlass { kind: "glass"; lightIntensity: number; lightAngle: number; refraction: number; depth: number; dispersion: number; radius: number }
-export interface WriteNoise { kind: "noise"; noiseType: "MONOTONE" | "DUOTONE" | "MULTITONE"; color: Rgba; noiseSize: number; density: number; secondaryColor?: Rgba; opacity?: number }
-export interface WriteTexture { kind: "texture"; noiseSize: number; radius: number; clipToShape: boolean }
-// A progressive blur of either kind (as WriteBlur's `type`): radius is the END radius; the blur ramps
-// startRadius→radius along the startOffset→endOffset axis (offsets normalized to the node's 0–1 object space).
-export interface WriteProgressiveBlur { kind: "progressiveBlur"; type: "LAYER_BLUR" | "BACKGROUND_BLUR"; startRadius: number; radius: number; startOffset: { x: number; y: number }; endOffset: { x: number; y: number } }
-// An effect list is top-first (CSS order); toFigmaEffects reverses it into Figma's bottom-first storage.
-export type WriteEffect = WriteShadow | WriteBlur | WriteGlass | WriteNoise | WriteTexture | WriteProgressiveBlur;
-
-// Author input shape for CSS-string effects: the { boxShadow, filter, backdropFilter, textShadow } bag.
-// Here (not css.ts) for the same reason as FillInput — the schema sources it without pulling in parsers.
-export type WriteCssEffects = { [K in NestedWord<"cssEffects">]?: string };
+// ---- Effect currency: the codec's CssEffect, top first (CSS order); toFigmaEffects reverses it into
+// Figma's bottom-first storage. A Figma-native effect pasted with `visible: false` lands hidden, so it
+// stays editable in Figma; only a native effect spells one. ----
+export interface WriteHiddenEffect { kind: "hidden"; effect: CssEffect }
+export type WriteEffect = CssEffect | WriteHiddenEffect;
 
 // ---- Text style currency (plugin-domain units). The boundary coerces author CSS ("32px", "-0.02em")
 // into these {value,unit} forms; the bridge applies them with no further work. ----

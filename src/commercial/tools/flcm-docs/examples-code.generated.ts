@@ -353,7 +353,7 @@ return variables.filter((v) => v.collection === "semantic colors");`,
 const logo = { type: "RECTANGLE", width: 120, height: 40, fill: flcm.image("public/logo.png", { scaleMode: "FIT" }) };
 const muted = flcm.image("https://example.com/hero.jpg", { opacity: 0.4, rotation: 90, filters: { saturation: -1 } });`,
   effectForms: `const frosted = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", backdropFilter: "blur(16px)" } };
-const glass = { type: "FRAME", effects: flcm.effects({ shadow: { y: 12, blur: 32, color: "rgba(0,0,0,0.18)" }, glass: { refraction: 0.4 } }) };`,
+const glass = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", glass: { refraction: 0.4 } } };`,
   rawFigma: `const out = await flcm.render(screen);                     // author with flcm
 const live = await figma.getNodeByIdAsync(out.id);         // drop out for document ops
 figma.viewport.scrollAndZoomIntoView([live]);

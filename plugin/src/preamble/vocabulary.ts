@@ -43,7 +43,7 @@ export const WORD_GROUPS = {
   layout: [...CONTAINER_LAYOUT, ...CHILD_LAYOUT],
   childLayout: CHILD_LAYOUT,
   containerLayout: CONTAINER_LAYOUT,
-  text: ["text", "textStyle", "fill", "boldWeight"],
+  text: ["text", "textStyle", "fill", "effects", "boldWeight"],
   textStyle: [
     "style", "fontFamily", "fontWeight", "fontSize", "fontStyle", "lineHeight", "letterSpacing", "textDecoration",
     "textTransform", "fontVariant", "textAlign", "textAlignVertical", "paragraphSpacing", "paragraphIndent", "listSpacing",
@@ -66,7 +66,8 @@ export const WORD_GROUPS = {
   variantEntry: ["component", "variant"],
   variantsOptions: ["name", "description"],
   image: ["scaleMode", "placeholder", "opacity", "rotation", "filters", "blendMode"],
-  effects: ["shadow", "blur", "backgroundBlur", "glass", "noise", "texture", "progressiveBlur", "progressiveBackgroundBlur"],
+  // The bag a read prints (core CSS_EFFECTS_BAG_KEYS): CSS text, then the effects CSS has no word for.
+  effects: ["boxShadow", "textShadow", "filter", "backdropFilter", "glass", "noise", "texture", "progressiveBlur", "progressiveBackgroundBlur"],
 } as const;
 export type WordGroup = keyof typeof WORD_GROUPS;
 export type GroupWord<G extends WordGroup> = (typeof WORD_GROUPS)[G][number];
@@ -81,8 +82,6 @@ export const NESTED_WORDS = {
   corners: ["topLeft", "topRight", "bottomRight", "bottomLeft"],
   constraints: ["x", "y"],
   vectorPath: ["data", "windingRule"],
-  // The string form of `effects` (ir.ts WriteCssEffects): the frozen CSS spellings.
-  cssEffects: ["boxShadow", "filter", "backdropFilter", "textShadow"],
 } as const;
 export type NestedWord<K extends keyof typeof NESTED_WORDS> = (typeof NESTED_WORDS)[K][number];
 
@@ -107,7 +106,6 @@ export const WORD_VALUES = {
   scaleMode: ["FILL", "FIT", "CROP", "TILE"],
   propertyType: ["boolean", "text", "instance_swap", "slot"],
   windingRule: ["NONZERO", "EVENODD", "NONE"],
-  noiseType: ["monotone", "duotone", "multitone"],
 } as const;
 export type WordValue<K extends keyof typeof WORD_VALUES> = (typeof WORD_VALUES)[K][number];
 

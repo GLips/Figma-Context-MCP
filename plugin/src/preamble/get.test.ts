@@ -9,7 +9,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { effects } from "./value-sugar.js";
 import { ARTBOARD_READ_NOTE } from "@framelink/core";
 import { get } from "./read.js";
 import { render } from "./structure.js";
@@ -103,17 +102,16 @@ test("get on an instance carries an honest type and its componentId", async () =
   assert.equal(read.componentId, comp.id);
 });
 
-// Beyond-CSS effects round-trip: what flcm.effects({...}) authors reads back as the same object form
-// (ADR-0002). This drives the whole plugin read path — the adapter's beyond-CSS decode + the core's
-// object-form emission — over the live-ish mock, complementing the core unit pins in core/tests/effects.test.ts.
-test("get reads beyond-CSS effects back as the flcm.effects object form", async () => {
+// Beyond-CSS effects: `{}` takes every default, and the read prints each default back in full, so
+// the printed form is what an author would have had to write. Core's codec tests pin the values.
+test("get reads beyond-CSS effects back as their objects, every default filled in", async () => {
   createFigmaMock();
   await render({
     type: "RECTANGLE",
     key: "pane",
     width: 100,
     height: 100,
-    effects: effects({ glass: true, noise: true, texture: true, progressiveBlur: 24, progressiveBackgroundBlur: 30 }),
+    effects: { glass: {}, noise: {}, texture: {}, progressiveBlur: { endRadius: 24 }, progressiveBackgroundBlur: { endRadius: 30 } },
   });
 
   const { node: read } = await get("pane");
@@ -179,7 +177,7 @@ test("get reads effects top-first and a copy restores Figma's storage order", as
   const { node: read } = await get("src");
   assert.deepEqual(read.effects, {
     boxShadow:
-      "0px 4px 8px 0px #000000, inset 0px 4px 8px 0px #000000, 0px 4px 8px 0px #FF0000",
+      "0px 4px 8px #000000, inset 0px 4px 8px #000000, 0px 4px 8px #FF0000",
     backdropFilter: "blur(16px)",
   });
 

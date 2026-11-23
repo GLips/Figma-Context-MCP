@@ -237,13 +237,15 @@ ${sample("imageFills")}
 - **For a file outside the root**, run \`npx ${CLI_NAME} upload <file>\` from a shell. It reads the file on your side and prints a handle (\`flcm-upload:…\`) to pass as \`src\`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts ${UPLOAD_TTL_MS / 60_000} minutes and works only on the MCP server that issued it, not in a CLI \`execute\` run, which reads files under its own \`--asset-root\` instead.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.`;
 
-export const EFFECTS_INTRO = `Write effects as the CSS you'd already write — a bag of \`{ boxShadow?, textShadow?, filter?, backdropFilter? }\`. \`flcm.effects({...})\` is the second form, and the only way to reach the Figma-native effects CSS has no word for (\`glass\`, \`noise\`, \`texture\`, \`progressiveBlur\`, \`progressiveBackgroundBlur\`).
+export const EFFECTS_INTRO = `\`effects\` is one bag, the same one \`get\` prints: CSS strings for what CSS can say (\`boxShadow\`, \`textShadow\`, \`filter\`, \`backdropFilter\`), and an object for each Figma effect CSS has no word for (\`glass\`, \`noise\`, \`texture\`, \`progressiveBlur\`, \`progressiveBackgroundBlur\`). Both kinds mix in one bag, and a read pastes straight back.
 
 ${sample("effectForms")}
 
-Blur values are written in **CSS px** — you always write the CSS number and we map it to Figma's scale for you.
+\`blur()\` lengths are **CSS px**; flcm maps them to Figma's radius, which is twice the CSS value. A progressive blur's radii are Figma's own numbers, since CSS has no progressive blur.
 
-Stacks are **top first**, as in CSS: the first shadow in \`boxShadow\` (or in a \`shadow\` array) paints on top, and \`get\` reads them back in that order.
+Stacks are **top first**, as in CSS: the first shadow in \`boxShadow\` paints on top, and \`get\` reads them back in that order. Each beyond-CSS object is one effect, so a node carries at most one of each.
+
+A shadow writes in normal blend and is clipped behind its node, as CSS draws it. A read can't show a shadow's blend mode or Figma's "show behind" option, so writing a read back resets both.
 
 **\`glass\` needs a high-frequency backdrop to read as glass.** \`refraction\` and \`dispersion\` bend what is *behind* the pane, so over a flat fill or a smooth gradient there is nothing to bend and the result looks like a plain frosted tint — that's the physics of the scene, not a broken effect. Put busy content behind it (an image, dense text, an icon grid, a sharp-edged shape) and the refraction becomes visible.`;
 
@@ -324,8 +326,9 @@ export const CSS_SUBSET = `Leaf values are CSS-familiar, but only a **documented
 
 ### Effects (CSS strings)
 
-When you pass effects as CSS strings (\`effects: { … }\`):
-- \`boxShadow\` / \`textShadow\`: \`[inset] <x> <y> [<blur>] [<spread>] <color>\`, comma-separated for multiple. Lengths are \`Npx\` or a bare \`0\`; the color is required (\`currentColor\` can't be resolved here).
+The CSS strings in an \`effects\` bag:
+- \`boxShadow\`: \`[inset] <x> <y> [<blur> [<spread>]] <color>\`, comma-separated for multiple. Lengths are \`Npx\` or a bare \`0\`; the color is required (\`currentColor\` can't be resolved here).
+- \`textShadow\` (TEXT only): \`<x> <y> [<blur>] <color>\`. CSS text-shadow has no \`inset\` and no spread, so a text's inner shadows are written in its \`boxShadow\`.
 - \`filter\`: **\`blur(Npx)\` only** — a layer blur. Any other function (\`drop-shadow(...)\`, \`brightness(...)\`) throws.
 - \`backdropFilter\`: **\`blur(Npx)\` only** — a background blur. Figma's background blur has just a radius: \`saturate()\`/\`brightness()\`/\`contrast()\` and other backdrop-filter functions have no equivalent and throw.
 

@@ -216,7 +216,6 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 | `await flcm.measure(target)` | { x, y, width, height, lines?, oneLineWidth? } | Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line. |
 | `await flcm.designTokens(from?)` | { variables, styles, used, libraries }, { variables, styles } or { variables } | With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles. |
 | `flcm.image(url, options?)` | a paint value | Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb. |
-| `flcm.effects(sugar)` | effect values[] | CSS and Figma effect values for an effects prop. |
 | `await flcm.page.current()` | { fileName, page, pages } | Current page and available pages. |
 | `await flcm.page.use(nameOrId)` | { fileName, page, pages } | Switch to an existing page. |
 | `await flcm.page.new(name)` | { created, currentPage, note } | Create a uniquely named page in the background. The current page does not change; write onto the new page with flcm.append(created.id, spec), or flcm.page.use(created.id) to switch. |
@@ -321,7 +320,7 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | `strokeWidth` | number \| "Npx" \| CSS shorthand \| { variable } \| { top, right, bottom, left } | Per-side widths (the shorthand, or { top, right, bottom, left } whose sides may be variables) work on frames, rectangles, components and instances only; other types take one value. |
 | `strokeAlign` | "inside" \| "outside" \| "center" | Default "inside", like a CSS border. |
 | `borderRadius` | number \| "Npx" \| CSS shorthand \| { variable } \| { topLeft, topRight, bottomRight, bottomLeft } | Frames and rectangles only. Corners are circular, so the elliptical "x / y" form is refused. Per-corner { topLeft, topRight, bottomRight, bottomLeft } takes variables per corner. |
-| `effects` | effects value \| { style } | flcm.effects() or a bag of CSS strings (see the values section), or an effect { style }. An effect's own fields don't bind variables. "none" removes all. |
+| `effects` | effects bag \| { style } | The effects bag a read prints: CSS shadows and blurs, plus the effects CSS has no word for (see Effects in the values section). Or an effect { style }. An effect's own fields don't bind variables. "none" removes all. |
 | `rotation` | number (deg) | Applied after layout sizing, about the centre: it turns the box, never resizes it. |
 
 ### FRAME — container props
@@ -361,6 +360,7 @@ FRAME, RECTANGLE and INSTANCE take every prop below; ELLIPSE and path VECTOR tak
 | `text` | string \| run[] | A string with markdown (**bold**, *italic*, ~~strike~~, [text](url); backslash-escape a literal *) or an array of styled runs. Read style tokens like {ts1}…{/ts1} are refused. Under edit it replaces the whole content. flcm loads every font it writes. |
 | `textStyle` | { style?, fontFamily?, fontWeight?, fontSize?, fontStyle?, lineHeight?, letterSpacing?, textDecoration?, textTransform?, fontVariant?, textAlign?, textAlignVertical?, paragraphSpacing?, paragraphIndent?, listSpacing?, hyperlink?, lineClamp? } | The text style base. Runs layer over it. |
 | `fill` | paint \| paint[] \| { style } | The text color. A paint { style } takes the whole slot, and then runs can't set color. "none" removes it. |
+| `effects` | effects bag \| { style } | As on any node, and a text's drop shadows are textShadow; its inner shadows are boxShadow, since text-shadow has no inset. |
 | `boldWeight` | number (100–900) \| name | What `**bold**` in `text` resolves to. Default 700; pass back the value `get` reports so a copy emphasizes like the original. Under edit it only matters beside `text`. |
 
 `text` is a string or array of styled runs. `fill` is its paint. `boldWeight` says what `**` in `text` resolves to. How a text sizes without a fixed `width` is under text width in layout.
@@ -551,8 +551,9 @@ Leaf values are CSS-familiar, but only a **documented subset** is supported. Any
 
 #### Effects (CSS strings)
 
-When you pass effects as CSS strings (`effects: { … }`):
-- `boxShadow` / `textShadow`: `[inset] <x> <y> [<blur>] [<spread>] <color>`, comma-separated for multiple. Lengths are `Npx` or a bare `0`; the color is required (`currentColor` can't be resolved here).
+The CSS strings in an `effects` bag:
+- `boxShadow`: `[inset] <x> <y> [<blur> [<spread>]] <color>`, comma-separated for multiple. Lengths are `Npx` or a bare `0`; the color is required (`currentColor` can't be resolved here).
+- `textShadow` (TEXT only): `<x> <y> [<blur>] <color>`. CSS text-shadow has no `inset` and no spread, so a text's inner shadows are written in its `boxShadow`.
 - `filter`: **`blur(Npx)` only** — a layer blur. Any other function (`drop-shadow(...)`, `brightness(...)`) throws.
 - `backdropFilter`: **`blur(Npx)` only** — a background blur. Figma's background blur has just a radius: `saturate()`/`brightness()`/`contrast()` and other backdrop-filter functions have no equivalent and throw.
 
@@ -628,31 +629,34 @@ An `imageRef` identifies an existing image in this file and can be reused, for e
 
 ### Effects
 
-Write effects as the CSS you'd already write — a bag of `{ boxShadow?, textShadow?, filter?, backdropFilter? }`. `flcm.effects({...})` is the second form, and the only way to reach the Figma-native effects CSS has no word for (`glass`, `noise`, `texture`, `progressiveBlur`, `progressiveBackgroundBlur`).
+`effects` is one bag, the same one `get` prints: CSS strings for what CSS can say (`boxShadow`, `textShadow`, `filter`, `backdropFilter`), and an object for each Figma effect CSS has no word for (`glass`, `noise`, `texture`, `progressiveBlur`, `progressiveBackgroundBlur`). Both kinds mix in one bag, and a read pastes straight back.
 
 ```js
 const frosted = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", backdropFilter: "blur(16px)" } };
-const glass = { type: "FRAME", effects: flcm.effects({ shadow: { y: 12, blur: 32, color: "rgba(0,0,0,0.18)" }, glass: { refraction: 0.4 } }) };
+const glass = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", glass: { refraction: 0.4 } } };
 ```
 
-Blur values are written in **CSS px** — you always write the CSS number and we map it to Figma's scale for you.
+`blur()` lengths are **CSS px**; flcm maps them to Figma's radius, which is twice the CSS value. A progressive blur's radii are Figma's own numbers, since CSS has no progressive blur.
 
-Stacks are **top first**, as in CSS: the first shadow in `boxShadow` (or in a `shadow` array) paints on top, and `get` reads them back in that order.
+Stacks are **top first**, as in CSS: the first shadow in `boxShadow` paints on top, and `get` reads them back in that order. Each beyond-CSS object is one effect, so a node carries at most one of each.
+
+A shadow writes in normal blend and is clipped behind its node, as CSS draws it. A read can't show a shadow's blend mode or Figma's "show behind" option, so writing a read back resets both.
 
 **`glass` needs a high-frequency backdrop to read as glass.** `refraction` and `dispersion` bend what is *behind* the pane, so over a flat fill or a smooth gradient there is nothing to bend and the result looks like a plain frosted tint — that's the physics of the scene, not a broken effect. Put busy content behind it (an image, dense text, an icon grid, a sharp-edged shape) and the refraction becomes visible.
 
-#### flcm.effects fields
+#### effects fields
 
 | Prop | Type | Notes |
 | --- | --- | --- |
-| `shadow` | true \| object \| array | A drop (or inner) shadow. `true` for the default, or { x?, y?, blur?, spread?, color?, inner? }. Defaults: x:0, y:4, blur:8, spread:0, color:"rgba(0,0,0,0.25)". `blur` is 1:1 with CSS. |
-| `blur` | number \| { layer? } | A layer blur (blurs the node itself), in CSS px. |
-| `backgroundBlur` | number \| { background? } | A background blur (frosted glass — blurs what's behind), in CSS px. |
-| `glass` | true \| object | Native glass (refractive frosted pane) — no CSS equivalent, so object form only. `true` for a usable default pane, or { lightIntensity 0–1, lightAngle°, refraction 0–1, depth ≥1, dispersion 0–1, radius (frost px) }. Values are raw Figma units (not CSS-scaled). |
-| `noise` | true \| object | Grain overlay — object form only. `true` for a default monotone grain, or { type: "monotone"\|"duotone"\|"multitone", color, secondaryColor, opacity, noiseSize, density }. Two fields are scoped to one `type` and are REJECTED on any other: `secondaryColor` is **duotone only**, and `opacity` is **multitone only** — on the default monotone grain it fails, so vary `density`/`color` alpha instead. |
-| `texture` | true \| object | Textured surface — object form only. `true` for a default, or { noiseSize, radius, clipToShape }. |
-| `progressiveBlur` | number \| object | A layer blur that ramps across the node — object form only. A number is the end radius; or { startRadius, endRadius, startOffset, endOffset }. Offsets are normalized 0–1 object space (default fade top→bottom: {x:0,y:0}→{x:0,y:1}). Raw Figma radii (not CSS-scaled). |
-| `progressiveBackgroundBlur` | number \| object | A background blur that ramps across the node (blurs what's behind, like `backgroundBlur`) — object form only. Same fields and defaults as `progressiveBlur`. |
+| `boxShadow` | "0px 4px 8px rgba(0, 0, 0, 0.25)" | CSS box-shadow: `[inset] <x> <y> [<blur> [<spread>]] <color>`, comma-separated, first on top. Lengths are px or a bare 0, in any order beside `inset` and the color, which is required. A read omits a 0 spread. |
+| `textShadow` | "0px 1px 2px #000000" | TEXT only. CSS text-shadow: `<x> <y> [<blur>] <color>`, comma-separated, first on top. No inset and no spread: a text's inner shadows are boxShadow. |
+| `filter` | "blur(4px)" | `blur(Npx)`, a layer blur of the node itself, in CSS px. No other filter function. |
+| `backdropFilter` | "blur(16px)" | `blur(Npx)`, a background blur of what's behind the node (frosted glass), in CSS px. No other filter function. |
+| `glass` | { lightIntensity?, lightAngle?, refraction?, depth?, dispersion?, radius? } | Figma's refractive glass pane. lightIntensity 0–1 (default 0.5), lightAngle in degrees (130), refraction 0–1 (0.25), depth ≥ 1 (12), dispersion 0–1 (0.08), radius ≥ 0, its frost in Figma px (4). Omitted fields take the default, so `{}` is a usable pane. |
+| `noise` | { type?, color?, noiseSize?, density?, secondaryColor?, opacity? } | A grain overlay. type "monotone" (default), "duotone" or "multitone"; color (default "rgba(0, 0, 0, 0.4)"); noiseSize ≥ 0 (1); density 0–1 (0.2). `secondaryColor` belongs to duotone only (default "rgba(255, 255, 255, 0.4)") and `opacity` 0–1 to multitone only (0.5); either one on another type is refused. |
+| `texture` | { noiseSize?, radius?, clipToShape? } | A textured surface. noiseSize ≥ 0 (default 3), radius ≥ 0 (6), clipToShape (true). |
+| `progressiveBlur` | { startRadius?, endRadius?, startOffset?, endOffset? } | A layer blur that ramps from startRadius at startOffset to endRadius at endOffset. Radii are Figma px (twice a CSS blur()); offsets are { x, y } in the node's 0–1 box. Defaults: startRadius 0, endRadius 20, startOffset { x: 0, y: 0 }, endOffset { x: 0, y: 1 } (top to bottom). |
+| `progressiveBackgroundBlur` | { startRadius?, endRadius?, startOffset?, endOffset? } | A background blur that ramps, blurring what's behind the node. Same fields and defaults as progressiveBlur. |
 
 ### Variables and styles
 

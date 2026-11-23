@@ -101,7 +101,6 @@ import {
 import { realizeAtWritePoint, type WrittenTogether } from "./write-point.js";
 import type { Obligation, ObligationKind, PatchFieldKey } from "./obligation.js";
 import type { EditOperationPhase } from "./operation-schedule.js";
-import { toFigmaEffects } from "./effects.js";
 import { own, rejectNonDeltaWords as rejectNonDeltaWordsAgainst, assertDeltaNotEmpty } from "./validate.js";
 import { liveFontWords, assertTextEditFontsLoaded, assertTextFontsAvailable, EditFontNeed, FontMap } from "./fonts.js";
 import type { ResolvedTokens } from "./tokens.js";
@@ -168,16 +167,13 @@ function liveBaseStyle(node: TextNode): WriteTextStyle {
   return node.fontName === figma.mixed ? {} : liveFontWords(node.fontName as FontName);
 }
 
-// Compile the delta to a typed patch through create's own parsers, then pre-flight the one compiled
-// form those parsers don't fully close: a raw WriteEffect[] passes normalizeEffects untouched, and an
-// unknown kind would otherwise surface mid-apply as a fake "Figma refused". toFigmaEffects is pure
-// (figma-free), so running it here keeps every vocabulary failure ahead of the first canvas write.
+// Compile the delta to a typed patch through create's own parsers, so every vocabulary failure lands
+// ahead of the first canvas write.
 // Takes the LIVE node (not just its type): text words compile against live facts — font identity
 // enrichment, the runs' base style, and lineClamp's bounded-width gate all read it.
 function compileDeltaPatch(changes: EditDelta, legal: ReadonlySet<string>, node: SceneNode, subject: string): WriteProps {
   const patch: WriteProps = {};
   compileNodeLocalProps(patch, changes, { type: node.type, at: subject, radius: legal.has("borderRadius"), clip: legal.has("clip") });
-  if (patch.effects) toFigmaEffects(patch.effects);
   // Layout words compile through the same helpers every compiler rides — never buildLayout,
   // whose creation default (omitted mode → "none") would turn a gap nudge into an auto-layout kill.
   // A LINE's `width` is LINE's own fixed-only compile, not the sizing-intent one.

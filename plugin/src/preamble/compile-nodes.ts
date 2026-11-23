@@ -24,7 +24,7 @@ import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js"
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
-import { normalizeEffects } from "./value-sugar.js";
+import { normalizeEffects } from "./effects-input.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
 import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag, compileOverrideBag, compileSlotsBag } from "./compile-component-words.js";
 
@@ -33,7 +33,7 @@ import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 import type {
   BaseProps, SizeProps, AppearanceProps, FrameProps, ShapeProps, EllipseProps, LineProps, PathProps, SvgProps,
-  InstanceProps, PadInput, EffectsInput,
+  InstanceProps, PadInput,
 } from "./schema.js";
 
 const CONSTRAINT_KEYS = keySet(NESTED_WORDS.constraints);
@@ -390,7 +390,7 @@ export function compileNodeLocalProps(wn: WriteProps, props: AppearanceProps, op
   if (props.stroke != null) compilePaintSlot(wn, props.stroke, "stroke", at);
   if (props.strokeWidth != null) wn.strokeWeight = compileStrokeWidth(props.strokeWidth, opts.type, at + ".strokeWidth");
   if (props.strokeAlign != null) wn.strokeAlign = compileStrokeAlign(props.strokeAlign, at + ".strokeAlign");
-  if (props.effects != null) compileEffectsSlot(wn, props.effects, at + ".effects");
+  if (props.effects != null) compileEffectsSlot(wn, props.effects, opts.type, at + ".effects");
   if (opts.radius && props.borderRadius != null) wn.borderRadius = compileBorderRadius(props.borderRadius, at + ".borderRadius");
   const clip = (props as FrameProps).clip;
   if (opts.clip && clip != null) { assertScalarType(clip, "boolean", at + ".clip"); wn.clip = clip; }
@@ -468,14 +468,14 @@ export function compilePaintSlot(wn: WriteProps, value: unknown, slot: "fill" | 
 
 // Negative space: an effect's own fields (a shadow's color or radius) don't bind variables — only a
 // whole effect style does.
-function compileEffectsSlot(wn: WriteProps, value: unknown, at: string): void {
+export function compileEffectsSlot(wn: WriteProps, value: unknown, nodeType: string, at: string): void {
   if (isStyleInput(value)) {
     rejectUnknownKeys(value, STYLE_INPUT_KEYS, at, { reference: "values" });
     wn.styles = { ...wn.styles, effect: compileStyleRef(value.style, at, "EFFECT") };
     return;
   }
   refuseTokenInput(value, at, "effects bind an effect style ({ style }), not a variable");
-  wn.effects = value === "none" ? [] : normalizeEffects(value as EffectsInput, at);
+  wn.effects = value === "none" ? [] : normalizeEffects(value, at, nodeType);
 }
 
 // Which side of the edge a border sits on. Lowercase on both sides of the surface (the read shape emits

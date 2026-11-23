@@ -6,7 +6,7 @@ import { warnings } from "./warnings.js";
 // Figma composites a BACKGROUND_BLUR through the layer's OWN paint: the blurred backdrop is masked by
 // wherever the node actually paints. A node with no visible fill paints nowhere, so the blur renders
 // exactly nothing — no error, no warning from the runtime, no pixels. Verified on canvas: a fill-less
-// frame with backgroundBlur over a busy backdrop was invisible; adding rgba(255,255,255,0.14) and
+// frame with a background blur over a busy backdrop was invisible; adding rgba(255,255,255,0.14) and
 // changing nothing else made it frost.
 //
 // GLASS is deliberately NOT covered. It draws its own refractive pane rather than compositing the
@@ -36,7 +36,7 @@ function paintIsVisible(paint: LivePaint): boolean {
 }
 
 const BACKGROUND_BLUR_WITHOUT_FILL =
-  "backgroundBlur renders nothing on a node with no visible fill — Figma composites the blurred backdrop through the node's own paint, so give the node a fill (a near-transparent one like \"rgba(255,255,255,0.08)\" is enough) for the frost to appear.";
+  "a background blur (backdropFilter) renders nothing on a node with no visible fill — Figma composites the blurred backdrop through the node's own paint, so give the node a fill (a near-transparent one like \"rgba(255,255,255,0.08)\" is enough) for the frost to appear.";
 
 /**
  * Warn when the node's FINAL state pairs a background blur with nothing to paint it through. Reads the

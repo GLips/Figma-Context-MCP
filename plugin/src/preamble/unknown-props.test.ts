@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { render, edit, image, effects, find } from "./runtime.js";
+import { render, edit, image, find } from "./runtime.js";
 import { compileTree } from "./compile-tree.js";
 
 const figma = createFigmaMock();
@@ -35,10 +35,6 @@ test("verbs reject an unknown top-level prop, naming it, the verb, and where the
   assert.throws(
     () => image("https://x/y.png", { scale: "FILL" } as never),
     /flcm\.image: opts: unknown prop "scale"/,
-  );
-  assert.throws(
-    () => effects({ dropShadow: true } as never),
-    /flcm\.effects: unknown prop "dropShadow"/,
   );
 });
 
@@ -84,10 +80,7 @@ test("a run delta rejects an unknown key, naming the run index", async () => {
 });
 
 test("the CSS effects bag rejects unknown keys", async () => {
-  // parseCssEffects reads a positive list, so a typo alongside a real CSS key would vanish silently.
-  // The `effects:` prop takes BOTH vocabularies in one bag (a read `effects` carries CSS strings and
-  // native-effect sugar at once), so the reject runs over their union and names `effects` — the place the
-  // author wrote the typo — rather than whichever half the split happened to drop it into.
+  // The codec reads a positive list, so a typo beside a real key would otherwise vanish silently.
   const shadow = "0px 4px 8px rgba(0,0,0,0.25)";
   await assert.rejects(
     render({ type: "FRAME", effects: { boxShadow: shadow, foo: 2 } as never }),
@@ -97,8 +90,8 @@ test("the CSS effects bag rejects unknown keys", async () => {
     render({ type: "RECTANGLE", effects: { filter: "blur(4px)", bar: 1 } as never }),
     /spec\.effects: unknown prop "bar"/,
   );
-  // Both vocabularies in one bag still parse — the shape `get` hands back.
-  await assert.doesNotReject(render({ type: "FRAME", effects: { boxShadow: shadow, blur: 4 } }));
+  // CSS text and a beyond-CSS object in one bag still parse — the shape `get` hands back.
+  await assert.doesNotReject(render({ type: "FRAME", effects: { boxShadow: shadow, glass: {} } }));
 });
 
 test("plural offenders are all named", async () => {
@@ -146,7 +139,6 @@ test("known props on every node type render", async () => {
     render({ type: "VECTOR", svg: '<svg viewBox="0 0 1 1"></svg>', width: 24 }),
   );
   assert.doesNotThrow(() => image("https://x/y.png", { scaleMode: "FIT", placeholder: true }));
-  assert.doesNotThrow(() => effects({ shadow: true, blur: 4, glass: true }));
 });
 
 // A long vocabulary dumped into an error buries the one word the agent needed, so the refusal names

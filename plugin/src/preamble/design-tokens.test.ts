@@ -54,7 +54,7 @@ test("local tokens list in the read's spellings, and a listed reference binds wh
   ]);
   assert.deepEqual(tokens.styles, [
     { reference: { style: "Surface" }, type: "PAINT", value: "#2D4024" },
-    { reference: { style: "Shadow/Card" }, type: "EFFECT", value: { boxShadow: "0px 4px 8px 0px rgba(0, 0, 0, 0.25)" } },
+    { reference: { style: "Shadow/Card" }, type: "EFFECT", value: { boxShadow: "0px 4px 8px rgba(0, 0, 0, 0.25)" } },
     { reference: { style: "Heading/L" }, type: "TEXT", value: { fontFamily: "Inter", fontWeight: 700, fontSize: 32, fontVariantName: "Bold", lineHeight: "40px" } },
   ]);
   assert.deepEqual(tokens.used, { collections: [], styles: [] });

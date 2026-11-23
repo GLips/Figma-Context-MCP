@@ -14,11 +14,11 @@ import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js"
 import { compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { FlcmError } from "./flcm-error.js";
 
-// The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
+// The authoring surface (verb Props) is defined ONCE in schema.ts as zod schemas
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 import type { FrameProps, TextProps, TextRunInput, StyleDeltaInput } from "./schema.js";
-import { mapCssWord, assertScalarType, base, compilePaintSlot, buildLayout, compilePaintWord, locatedParse } from "./compile-nodes.js";
+import { mapCssWord, assertScalarType, base, compileEffectsSlot, compilePaintSlot, buildLayout, compilePaintWord, locatedParse } from "./compile-nodes.js";
 import { compileBindings } from "./compile-component-words.js";
 
 // CSS text-transform / font-variant-caps -> Figma's ONE textCase enum. Two author words, one slot,
@@ -214,6 +214,7 @@ export function compileText(props: Accepted<TextProps>, at: string): BuiltNode {
   compileBindings(wn, props, "TEXT", at);
   // The text's paint is `fill`, like every other node's. "none" is the same removal word edit takes.
   if (props.fill != null) compilePaintSlot(wn, props.fill, "fill", at);
+  if (props.effects != null) compileEffectsSlot(wn, props.effects, "TEXT", at + ".effects");
   const cfg = (props.textStyle ?? {}) as NonNullable<TextProps["textStyle"]>;
   const ts = compileTextStyleWords(cfg, at + ".textStyle");
   if (Object.keys(ts).length) wn.textStyle = ts;

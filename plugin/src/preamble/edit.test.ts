@@ -145,7 +145,7 @@ test('"none" is the removal word: fill/stroke/effects clear with a real write, n
         height: 40,
         fill: "#0000ff",
         stroke: "#000000",
-        effects: { shadow: { blur: 4 } },
+        effects: { boxShadow: "0px 2px 4px rgba(0, 0, 0, 0.25)" },
       },
     ],
   });
