@@ -89,23 +89,19 @@ async function offTreeDefinitions(
     const wanted = offTreeComponentIds([...snapshots, ...definitions], { read: "runtime" })
       .filter((id) => !attempted.has(id));
     if (wanted.length === 0) return definitions;
-    for (const id of wanted) {
-      attempted.add(id);
-      const main = mainComponents.get(id);
-      if (!main) continue;
-      try {
-        definitions.push(
-          await sceneNodeToSnapshot(
-            main,
-            resolveToken,
-            mainComponents,
-            annotationCategories,
-          ),
+    // A round's definitions are read together, then kept in the order they were wanted.
+    const round = await Promise.all(
+      wanted.map((id) => {
+        attempted.add(id);
+        const main = mainComponents.get(id);
+        if (!main) return undefined;
+        return sceneNodeToSnapshot(main, resolveToken, mainComponents, annotationCategories).catch(
+          // The component was deleted mid-read, or the library refused to load it. Donor floor.
+          () => undefined,
         );
-      } catch {
-        // The component was deleted mid-read, or the library refused to load it. Donor floor.
-      }
-    }
+      }),
+    );
+    for (const definition of round) if (definition) definitions.push(definition);
   }
 }
 
