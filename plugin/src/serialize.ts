@@ -176,8 +176,12 @@ export function resolveWireSnapshot(snapshot: WireSnapshot, channel: EgressChann
  * such as the result's egress copy: one the agent's code could still reach may change at a pause.
  */
 export async function serializeForWire(value: unknown, isFigmaNode: IsFigmaNode, channel: EgressChannel, pace?: ThreadPacer): Promise<unknown> {
+  const figma: FigmaAsked = { isFigmaNode, asked: new Map() };
   const snapshot = pace
-    ? await finishWorkPaced(snapshotTree(value, { isFigmaNode, asked: new Map() }, new Set(), pace))
-    : snapshotForWire(value, isFigmaNode);
+    ? await finishWorkPaced(snapshotTree(value, figma, new Set(), pace))
+    : finishWorkNow(snapshotTree(value, figma, new Set(), undefined));
+  // Nothing in it could be a node, so it is already the wire form: a read never holds one, and
+  // resolving a whole-page read would copy it all again.
+  if (figma.asked.size === 0) return snapshot;
   return resolveWireSnapshot(snapshot as WireSnapshot, channel, pace);
 }
