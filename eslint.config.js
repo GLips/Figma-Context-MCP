@@ -39,24 +39,27 @@ const CSS_FUNCTION = "rgba?|hsla?|hwb|okl(ab|ch)|blur|drop-shadow|(linear|radial
 const CSS_VALUE_PARSE_BANS = [
   // A unit straight after a number pattern: `\dpx`, `)px`, `[\d.]+deg`. A bare "rad" (radius) is fine.
   `Literal[regex.pattern=/(\\)|\\]|[+*?}]|\\\\d)(${CSS_UNIT})(?![a-z])/i]`,
-  `Literal[regex.pattern=/(${CSS_FUNCTION}|gradient)\\\\\\(/i]`,
+  // A function name before an escaped paren, optionally quantified: `rgb\(`, `rgba?\(`, `gradient\(`.
+  `Literal[regex.pattern=/(${CSS_FUNCTION}|gradient)[?*+]?\\\\\\(/i]`,
   "CallExpression[callee.name=/^parse(Float|Int)$/]",
   "CallExpression[callee.object.name='Number'][callee.property.name=/^parse(Float|Int)$/]",
   `CallExpression[callee.property.name=/^(split|startsWith|endsWith|indexOf|lastIndexOf|includes|replace|replaceAll)$/] > Literal[value=/^(${CSS_UNIT})$|^(${CSS_FUNCTION})\\(?$/i]`,
 ].map((selector) => ({ selector, message: CSS_VALUE_PARSE_MESSAGE }));
-// A codec type is asserted anywhere inside the target type too: `as CssBox[]`, `as Extract<Css…>`.
-// KindHandlerTable is here because an asserted table skips the exhaustiveness it exists for.
+// The codec types: every Css-prefixed export, plus the branded ones named otherwise.
+const CODEC_TYPE = "/^(Css[A-Z]\\w*|ResolvedCssPaint|GradientHandleGeometry|KindHandlerTable)$/";
+// A codec type is asserted anywhere inside the target type too: `as CssBox[]`, `as Extract<Css…>`,
+// and through a namespace (`as core.CssBox`). Importing one under another name is banned, so a
+// rename cannot hide it from these selectors. KindHandlerTable is here because an asserted table
+// skips the exhaustiveness it exists for.
 const CSS_VALUE_ASSERTION_BANS = [
-  {
-    selector:
-      ":matches(TSAsExpression, TSTypeAssertion) > .typeAnnotation :matches(TSTypeReference[typeName.name=/^(Css[A-Z]\\w*|KindHandlerTable)$/])",
+  ...[
+    ":matches(TSAsExpression, TSTypeAssertion) > .typeAnnotation :matches(TSTypeReference[typeName.name=CODEC], TSTypeReference[typeName.right.name=CODEC])",
+    ":matches(TSAsExpression, TSTypeAssertion) > :matches(TSTypeReference[typeName.name=CODEC], TSTypeReference[typeName.right.name=CODEC]).typeAnnotation",
+    "ImportSpecifier[imported.name=CODEC][local.name!=CODEC]",
+  ].map((selector) => ({
+    selector: selector.replaceAll("CODEC", CODEC_TYPE),
     message: CSS_VALUE_ASSERTION_MESSAGE,
-  },
-  {
-    selector:
-      ":matches(TSAsExpression, TSTypeAssertion) > TSTypeReference.typeAnnotation[typeName.name=/^(Css[A-Z]\\w*|KindHandlerTable)$/]",
-    message: CSS_VALUE_ASSERTION_MESSAGE,
-  },
+  })),
 ];
 const CSS_VALUE_PRIVATE_IMPORTS = [
   // A regex, not a gitignore group: a group never matches a specifier that climbs with "../".

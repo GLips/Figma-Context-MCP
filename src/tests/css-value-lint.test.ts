@@ -53,4 +53,25 @@ describe("the CSS-value lint", () => {
     ];
     for (const [file, expected] of cases) expect(await bansAt(file), file).toEqual(expected.sort());
   });
+
+  it("sees through the spellings that once slipped past it", async () => {
+    const eslint = new ESLint({ cwd: path.resolve(__dirname, "../..") });
+    const evasions = [
+      "const color = /rgba?\\(/;",
+      'import { CssPaint as Paint } from "@framelink/core";',
+      "const paint = value as core.CssPaint;",
+      "const geometry = value as GradientHandleGeometry;",
+    ];
+    const [result] = await eslint.lintText(evasions.join("\n"), {
+      filePath: "core/src/transformers/probe.ts",
+    });
+    const flagged = result.messages
+      .filter(
+        ({ message }) =>
+          message.includes(CSS_VALUE_PARSE_MESSAGE) ||
+          message.includes(CSS_VALUE_ASSERTION_MESSAGE),
+      )
+      .map(({ line }) => line);
+    expect(flagged).toEqual([1, 2, 3, 4]);
+  });
 });
