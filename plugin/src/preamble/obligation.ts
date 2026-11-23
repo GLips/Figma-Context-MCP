@@ -82,6 +82,8 @@ export interface ObligationRequests {
   annotations: readonly { text?: string; categoryId?: string; properties?: readonly string[] }[];
   characters: string;
   textRuns: { runs: readonly TextRunRequest[] };
+  /** The runs' own fills, apart from their other fields: paint lands once the node's box is final. */
+  textRunFills: { runs: readonly TextRunRequest[] };
   fontIdentity: Extract<TextFieldRequest, { field: "fontName" }> & { except: readonly TextRange[] };
   textMetric: Extract<TextFieldRequest, { field: TextMetricField }> & { except: readonly TextRange[] };
   textAlign: string;

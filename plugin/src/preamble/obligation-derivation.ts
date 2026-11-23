@@ -197,7 +197,6 @@ function runFieldRequests(run: WriteTextRun, tokens: ResolvedTokens, fonts: Gate
     if (s.textDecoration) fields.push({ field: "textDecoration", value: DECORATION_NATIVE[s.textDecoration] });
     if (s.textCase) fields.push({ field: "textCase", value: s.textCase });
   }
-  if (run.fills) fields.push({ field: "fills", ...paintStackOf(run.fills, tokens) });
   if (run.hyperlink) fields.push({ field: "hyperlink", url: run.hyperlink });
   return fields;
 }
@@ -263,14 +262,18 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
     derive: (runs, ctx) => {
       const { tokens, fonts } = ctx.gate;
       const ranges = runRanges(runs);
-      const styled: TextRunRequest[] = runs.flatMap((run, i) => {
-        const fields = runFieldRequests(run, tokens, fonts);
+      const ranged = (fieldsOf: (run: WriteTextRun) => TextFieldRequest[]): TextRunRequest[] => runs.flatMap((run, i) => {
+        const fields = fieldsOf(run);
         return fields.length && ranges[i][1] > ranges[i][0] ? [{ start: ranges[i][0], end: ranges[i][1], fields }] : [];
       });
+      const styled = ranged((run) => runFieldRequests(run, tokens, fonts));
+      // Apart from the other run fields: paint is observed and written once the node's box is final.
+      const filled = ranged((run) => (run.fills ? [{ field: "fills", ...paintStackOf(run.fills, tokens) }] : []));
       const path = pathOf(ctx, ["text"]);
       return [
         draft("characters", textOfRuns(runs), path, "text", RUN_FIELDS),
         ...(styled.length ? [draft("textRuns", { runs: styled }, path, "text", RUN_FIELDS)] : []),
+        ...(filled.length ? [draft("textRunFills", { runs: filled }, path, "text", RUN_FIELDS)] : []),
       ];
     },
   },

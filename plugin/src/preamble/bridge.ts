@@ -280,25 +280,43 @@ function stampImageData(node: any, wn: WriteProps): void {
 }
 
 /**
- * Write the node's own fill and stroke stacks, and the image provenance they carry, against the box
- * it has now. Run it only once that box is final: applyPaint queues it on the span, and an edit
- * queues its own write point that calls it.
+ * Write the node's own fill and stroke stacks, its text runs' fills, and the image provenance they
+ * carry, against the box it has now. Run it only once that box is final: applyPaint queues it on the
+ * span, and an edit queues its own write point that calls it.
  */
 export function writeNodePaintStacks(node: any, wn: WriteProps, ctx: ApplyResources): void {
   const box = paintBoxOf(node);
+  const runRanges = wn.runs ? textRunRanges(wn.runs) : [];
+  // paintSitesOf yields the base fill before the run fills, so the runs paint over it.
   // A PRESENT-but-empty stack is the compiled removal word ("none") — write the clear; skipping
   // empties would make removal an unspeakable intent (the ADR-0003 silent no-op).
-  for (const site of paintSitesOf(wn)) if (site.at !== "runFills") node[site.at] = toFigmaPaintStack(site, box, ctx);
+  for (const site of paintSitesOf(wn)) {
+    if (site.at !== "runFills") node[site.at] = toFigmaPaintStack(site, box, ctx);
+    // Figma refuses a zero-width range, and an empty run has no characters to paint.
+    else if (runRanges[site.run][1] > runRanges[site.run][0]) node.setRangeFills(...runRanges[site.run], toFigmaPaintStack(site, box, ctx));
+  }
   stampImageData(node, wn);
   if (wn.fills) ctx.span.paintDiagnostics.add(node);
+}
+
+// Each run's [start, end) in the characters its runs join into.
+function textRunRanges(runs: NonNullable<WriteProps["runs"]>): [number, number][] {
+  let at = 0;
+  return runs.map((run) => [at, (at += run.text.length)]);
 }
 
 // Additive appearance: only fields present on the WriteNode are touched. Property guards skip what a node
 // kind lacks (an ellipse has no cornerRadius). Creation defaults (omitted fill -> transparent) live in
 // the builders, NOT here — so an edit patch through this applier can never turn key-absence into a write.
-// The fill and stroke stacks wait on the span for the node's final box; everything else lands now.
+// The paint stacks wait on the span for the node's final box; everything else lands now.
 export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources, fail?: (cause: unknown) => unknown): void {
-  if (wn.fills || wn.strokes) queuePaintWrite(ctx.span, node, (target) => writeNodePaintStacks(target, wn, ctx), fail);
+  const sites = paintSitesOf(wn);
+  // Live 2026-11-22: under strokesIncludedInLayout an INSIDE stroke's visible paints count toward hug
+  // (50×30 grew to 70×50 at weight 10, the child moved 10,10); a hidden paint didn't count, and an
+  // opacity-0 one did. So the stack lands now, for the settles to size against, and again once the box is final.
+  const strokes = sites.find((site) => site.at === "strokes");
+  if (strokes && node.strokesIncludedInLayout === true) node.strokes = toFigmaPaintStack(strokes, paintBoxOf(node), ctx);
+  if (sites.length) queuePaintWrite(ctx.span, node, (target) => writeNodePaintStacks(target, wn, ctx), fail);
   if (wn.strokeWeight != null) applyStrokeWeight(node, wn.strokeWeight, ctx.tokens);
   if (wn.strokeAlign != null && "strokeAlign" in node) node.strokeAlign = wn.strokeAlign;
   if (wn.borderRadius) applyCornerRadii(node, wn.borderRadius, ctx.tokens);
@@ -356,7 +374,7 @@ function applyCornerRadii(node: any, r: CornerRadii<Bindable>, tokens: ResolvedT
 
 // Each style slot lands its values now, in the sealed span, so everything apply measures after this
 // sees the styled node; the link itself is queued for the lock (async-only under dynamic-page).
-function applyStyleSlots(node: any, wn: WriteProps, ctx: ApplyResources): void {
+export function applyStyleSlots(node: any, wn: WriteProps, ctx: ApplyResources): void {
   const styles = wn.styles;
   if (!styles) return;
   if (styles.fill) {
@@ -1237,12 +1255,12 @@ function buildInstance(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout):
   return inst;
 }
 
-// Layer each rich-text run's style/fills over its slice of the already-set characters via Figma's per-range
+// Layer each rich-text run's style over its slice of the already-set characters via Figma's per-range
 // API. Offsets track the concatenation order the runs were joined in (buildText). A run only carries the
 // fields it overrides, so we touch only those ranges — the rest inherit the node's base style. A run's font
 // resolves STRICTLY (resolveFontStrict): an unloaded run font fails loud rather than silently rendering base.
-function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonly PaintSite[], ctx: ApplyResources, fail?: (cause: unknown) => unknown): void {
-  const runFills = new Map(sites.flatMap((site) => site.at === "runFills" ? [[site.run, site] as const] : []));
+// Run fills are paint: writeNodePaintStacks lays them once the box is final.
+function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, ctx: ApplyResources): void {
   // Read once: a literal run write clears a binding only where the node has one, so plain text
   // pays no extra writes. Runs never overlap, so a binding laid by an earlier run is never in the way.
   const bound = t.boundVariables || {};
@@ -1250,7 +1268,7 @@ function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonl
     if (bound[field]) t.setRangeBoundVariable(start, end, field, null);
   };
   let start = 0;
-  for (const [i, run] of runs.entries()) {
+  for (const run of runs) {
     const end = start + run.text.length;
     if (end > start) {
       const s = run.style;
@@ -1288,11 +1306,6 @@ function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, sites: readonl
         range("paragraphIndent", s.paragraphIndent, () => t.setRangeParagraphIndent(start, end, s.paragraphIndent));
         if (typeof s.listSpacing === "number") t.setRangeListSpacing(start, end, s.listSpacing);
       }
-      // Present-but-empty is the compiled "none" — a real transparent write over the slice, not a skip.
-      // Queued after the base fill, which the caller queued first, so the run paints over it.
-      const fills = runFills.get(i);
-      const from = start;
-      if (fills) queuePaintWrite(ctx.span, t, (text) => text.setRangeFills(from, end, toFigmaPaintStack(fills, paintBoxOf(text), ctx)), fail);
       if (run.hyperlink) t.setRangeHyperlink(start, end, { type: "URL", value: run.hyperlink });
     }
     start = end;
@@ -1316,9 +1329,9 @@ function warnFontDivergences(t: any, where: string, divergences: ReturnType<type
 // not re-write fontName from a default triple; buildText writes the creation default itself when
 // the node names none). Order is load-bearing: font before characters (Figma refuses characters on
 // an unloaded font; the caller preloaded exactly this triple), characters before runs (the setRange
-// offsets address slices of them). Node-level fills are applyPaint's — the caller must run it
-// BEFORE this so range fills queue after, and land over, the base fill.
-export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources, fail?: (cause: unknown) => unknown): void {
+// offsets address slices of them). Fills, the base's and the runs', are paint and land later
+// (writeNodePaintStacks).
+export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources): void {
   const ts = wn.textStyle || {};
   const textStyle = ts.style ? (styleFor(ts.style, ctx.tokens) as TextStyle) : undefined;
   if (ts.style) t.fontName = textStyleFont(ctx.fonts, ts.style);
@@ -1351,7 +1364,7 @@ export function applyTextProps(t: any, wn: WriteProps, ctx: ApplyResources, fail
   // A whole-node link is a range write like a run's — over every character. Guarded on non-empty
   // characters because Figma refuses a zero-width range, and an empty text has nothing to link.
   if (ts.hyperlink && t.characters.length) t.setRangeHyperlink(0, t.characters.length, { type: "URL", value: ts.hyperlink });
-  if (wn.runs) applyRuns(t, wn.runs, paintSitesOf(wn), ctx, fail);
+  if (wn.runs) applyRuns(t, wn.runs, ctx);
   if (textStyle) queueStyleLink(ctx.span, t, "text", textStyle);
 }
 
@@ -1393,7 +1406,7 @@ function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
   if (!wn.textStyle?.style && !namesFontIdentity(wn.textStyle)) t.fontName = resolveFont(ctx.fonts, undefined, undefined, false);
   // An omitted fill keeps createText's seeded black — the text default, unlike a shape's transparent one.
   applyPaint(t, wn, ctx, builtNodeFailure(wn));
-  applyTextProps(t, { ...wn, text: wn.text == null ? "" : wn.text }, ctx, builtNodeFailure(wn));
+  applyTextProps(t, { ...wn, text: wn.text == null ? "" : wn.text }, ctx);
   applyOwnSizing(t, layout, ctx.tokens);
   // TEXT guarantees a bounded width when maxLines is set (the handshake above gave it a
   // wrap), so the truncation always has real lines to bite.

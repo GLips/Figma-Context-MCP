@@ -37,8 +37,9 @@ export interface ApplySpan {
 
 /**
  * One queued paint write. Queue order is write order, so a text's base fill lands before its run
- * fills and a component's paint before an instance's override of it. Paint never moves geometry,
- * which is why it can wait: a stroke's weight, which can, is written where it is met.
+ * fills and a component's paint before an instance's override of it. Paint can wait because it
+ * rarely moves geometry. A stroke's weight can, so it is written where it is met. So can a stroke
+ * stack under `strokesIncludedInLayout` (applyPaint writes it twice).
  */
 export interface PendingPaintWrite {
   node: any;

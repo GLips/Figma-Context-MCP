@@ -54,9 +54,10 @@ import { FlcmError, type FlcmLocation } from "./flcm-error.js";
 //   5. applyEditPlanPhase     the sealed, commit-free span, one phase at a time: appearance, text,
 //                             container, placement, own size, cover, constraints, then what still
 //                             PRODUCES geometry (percent size, aspect ratio, clamp), then what
-//                             CONSUMES it (percent position, pivot). The fill and stroke stacks
-//                             are the exception: their write points wait on the apply span and
-//                             land once every box has settled (apply-span.ts)
+//                             CONSUMES it (percent position, pivot). The paint stacks (fills,
+//                             strokes, a text's run fills) are the exception: their write points
+//                             wait on the apply span and land once every box has settled
+//                             (apply-span.ts), unless a stroke stack can resize its node
 //
 // Every phase is a write point (write-point.ts): the words it serves are observed as the canvas
 // stands then, after every earlier write in the call, and a word the canvas already holds isn't
@@ -89,7 +90,7 @@ import { holdPivot, settlePivot, queuePaintWrite, type ApplySpan } from "./apply
 import {
   applyPaint, applySceneProps, applyAuthorizedRotation, applyLiveContainer, applyLivePlacement, applyLiveOwnSizing, applyLiveCover,
   applyLiveConstraints, trackLiveSizing, settleLiveNodePercentSize, settleLiveNodePercentPosition, resolveLiveLayoutDelta, applyTextProps,
-  applyTextClamp, writeNodePaintStacks, ApplyResources, BatchLayoutDeltas, InstancePlan, BecomesContainer,
+  applyTextClamp, applyStyleSlots, writeNodePaintStacks, ApplyResources, BatchLayoutDeltas, InstancePlan, BecomesContainer,
 } from "./bridge.js";
 import { instanceContextOf, type InstanceContextFacts } from "./identity.js";
 import {
@@ -97,7 +98,7 @@ import {
   type AuthorizedEditPlan, type AuthorizedLiveLayout, type InstanceWriteClassification,
 } from "./instance-write-authorization.js";
 import { realizeAtWritePoint, type WrittenTogether } from "./write-point.js";
-import type { PatchFieldKey } from "./obligation.js";
+import type { Obligation, ObligationKind, PatchFieldKey } from "./obligation.js";
 import type { EditOperationPhase } from "./operation-schedule.js";
 import { toFigmaEffects } from "./effects.js";
 import { own, rejectNonDeltaWords as rejectNonDeltaWordsAgainst, assertDeltaNotEmpty } from "./validate.js";
@@ -538,6 +539,9 @@ const APPEARANCE_PROPS: readonly (keyof WriteProps)[] = [
 const TEXT_PAINT_PROPS: readonly (keyof WriteProps)[] = ["fills", "styles"];
 // The stacks that resolve against the node's final box, so their write point waits on the span.
 const PAINT_STACK_PROPS: readonly (keyof WriteProps)[] = ["fills", "strokes"];
+// A run-styled text's paint words, decided at its queued paint write point, not with its characters.
+const PAINT_OBLIGATION_KINDS: ReadonlySet<ObligationKind> = new Set(["paintStack", "textRunFills", "styleLink"]);
+const isPaintObligation = (obligation: Obligation): boolean => PAINT_OBLIGATION_KINDS.has(obligation.kind);
 const TEXT_PROPS: readonly (keyof WriteProps)[] = ["textStyle", "text", "runs"];
 const CONTAINER_LAYOUT: readonly (keyof WriteLayout)[] = ["mode", "wrap", "gap", "padding", "justifyContent", "alignItems", "gridTemplateColumns", "gridTemplateRows"];
 const PLACEMENT_LAYOUT: readonly (keyof WriteLayout)[] = ["position", "left", "top", "gridColumn", "gridRow", "justifySelf", "alignSelf"];
@@ -606,6 +610,8 @@ interface WritePointOptions {
   context?: readonly PatchFieldKey[];
   /** Fields written whenever present, held or not: a zIndex, which the sibling order settles across the whole parent. */
   always?: readonly PatchFieldKey[];
+  /** The obligations this write point decides; the rest are another write point's (realizeAtWritePoint). */
+  observes?: (obligation: Obligation) => boolean;
 }
 
 /**
@@ -617,7 +623,7 @@ function writePoint(plan: AuthorizedEditPlan, fields: readonly PatchFieldKey[], 
   const present = fields.filter((field) => writable.has(field));
   const always = (options.always ?? []).filter((field) => writable.has(field));
   if (!present.length && !always.length) return null;
-  const decision = realizeAtWritePoint(plan.node, present, options.together);
+  const decision = realizeAtWritePoint(plan.node, present, options.together, options.observes);
   if (!decision.writes.size && !always.length) return null;
   const at = new Set([...decision.writes, ...always]);
   for (const field of options.context ?? []) if (writable.has(field)) at.add(field);
@@ -666,16 +672,17 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
     const fields = runsOnText(plan) ? APPEARANCE_PROPS.filter((key) => !TEXT_PAINT_PROPS.includes(key)) : APPEARANCE_PROPS;
     // The whole write point waits, observation included, so a definition's paint the schedule
     // landed first (also queued) is held, not pinned as an override.
-    const stacks = fields.filter((key) => PAINT_STACK_PROPS.includes(key));
+    // A stroke stack that can resize the node is decided now instead, like its weight (applyPaint).
+    const queued = fields.filter((key) => PAINT_STACK_PROPS.includes(key) && !(key === "strokes" && (node as any).strokesIncludedInLayout === true));
     queuePaintWrite(resources.span, node, (target) => {
-      const paint = writePoint(plan, props(stacks));
+      const paint = writePoint(plan, props(queued));
       if (!paint) return;
       writeNodePaintStacks(target, paint.plan.patch, resources);
       paint.landed();
     }, fail);
-    const at = writePoint(plan, props(fields.filter((key) => !PAINT_STACK_PROPS.includes(key))));
+    const at = writePoint(plan, props(fields.filter((key) => !queued.includes(key))));
     if (!at) return;
-    applyPaint(node, at.plan.patch, resources);
+    applyPaint(node, at.plan.patch, resources, fail);
     applySceneProps(node, at.plan.patch);
     applyAuthorizedRotation(node, at.plan);
     applyAnnotations(node, at.plan.patch.annotations);
@@ -683,20 +690,28 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
   },
   // Before layout, create's own order (buildText: characters, then applyOwnSizing), so the layout
   // words size the reflowed text rather than the text it replaces. Runs over a base style are one
-  // write: a base word written without its runs would flatten them.
+  // write: a base word written without its runs would flatten them. Their paint is a second write
+  // point, queued for the final box like appearance's: the base fill, then the run fills over it.
   text(plan, resources, fail) {
     if (plan.node.type !== "TEXT") return;
     const node = plan.node as TextNode;
     const composite = runsOnText(plan);
-    const fields = props(composite ? [...TEXT_PAINT_PROPS, ...TEXT_PROPS] : TEXT_PROPS);
-    const at = writePoint(plan, fields, { together: composite ? [{ when: fields, write: fields }] : [] });
+    if (composite) {
+      const paintFields = props([...TEXT_PAINT_PROPS, "runs"]);
+      queuePaintWrite(resources.span, node, (target) => {
+        const paint = writePoint(plan, paintFields, { together: [{ when: paintFields, write: paintFields }], observes: isPaintObligation });
+        if (!paint) return;
+        applyStyleSlots(target, paint.plan.patch, resources);
+        writeNodePaintStacks(target, paint.plan.patch, resources);
+        paint.landed();
+      }, fail);
+    }
+    const fields = props(TEXT_PROPS);
+    const at = writePoint(plan, fields, { together: composite ? [{ when: fields, write: fields }] : [], observes: (obligation) => !isPaintObligation(obligation) });
     if (!at) return;
     assertTextFontsAvailable(node, at.plan.patch, plan.subject);
-    // The base paint before the runs, which land over it. Both wait on the span, so the write lands with them.
-    if (composite) applyPaint(node, at.plan.patch, resources, fail);
-    applyTextProps(node, at.plan.patch, resources, fail);
-    if (composite) queuePaintWrite(resources.span, node, () => at.landed());
-    else at.landed();
+    applyTextProps(node, at.plan.patch, resources);
+    at.landed();
   },
   container(plan, resources) {
     const container = layoutKeys(CONTAINER_LAYOUT);

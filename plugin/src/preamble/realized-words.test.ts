@@ -207,6 +207,28 @@ test("a definition edit and an instance restating its old value both land, in ei
   }
 });
 
+test("a definition's run-styled text restated by its instance in one call is held there, not pinned", async () => {
+  for (const order of [0, 1]) {
+    const figma = setup();
+    const main = await live(figma, await flcm.component({
+      type: "FRAME", name: "Tag", width: 100, height: 40, children: [{ type: "TEXT", name: "Label", text: "old" }],
+    } as never));
+    const inst = await live(figma, await flcm.render({ type: "INSTANCE", componentId: main.id, left: 300 } as never));
+    const [mainLabel, instanceLabel] = [named(main, "Label"), named(inst, "Label")];
+    let instanceRangeFills = 0;
+    const setRangeFills = instanceLabel.setRangeFills;
+    instanceLabel.setRangeFills = function (this: any, ...args: unknown[]) {
+      instanceRangeFills++;
+      return setRangeFills.apply(this, args);
+    };
+    const text = ["plain ", ["red", { color: "#ff0000" }]];
+    await flcm.editMany(bothOrders([{ id: mainLabel.id, text }, { id: instanceLabel.id, text }])[order] as never);
+    assert.equal(instanceLabel.characters, "plain red");
+    assert.equal(instanceLabel.getStyledTextSegments(["fills"]).at(-1).fills[0].color.g, 0);
+    assert.equal(instanceRangeFills, 0, "order " + order);
+  }
+});
+
 // ---- the same dependencies through every route that edits a live layer ----
 
 // A free Grand holding Card, whose stretched Wide follows Card's width; and a hugging Row whose

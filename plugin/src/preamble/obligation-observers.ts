@@ -296,6 +296,26 @@ function baseTextObserver<K extends "fontIdentity" | "textMetric">(): Obligation
   };
 }
 
+// Every field of every run holds on each segment the run covers.
+function textRunsObserver<K extends "textRuns" | "textRunFills">(noun: string): ObligationObserver<K, TextFieldReading> {
+  return {
+    read: (node: any, request) => {
+      const segments = segmentsOf(node);
+      const box = paintBoxOf(node);
+      for (const run of request.runs) {
+        for (const field of run.fields) {
+          const miss = segments.find((segment) => overlaps(segment, [run.start, run.end]) && !segmentCarries(segment.style, field, true, box));
+          if (miss) return { holds: false, ended: "characters " + run.start + "–" + run.end + " " + describeSegmentField(miss.style, field) + " where asked " + describeTextFieldRequest(field, box) };
+        }
+      }
+      return { holds: true, ended: "" };
+    },
+    realizes: (reading) => reading.holds,
+    describeRequest: (request) => request.runs.length + " " + noun + (request.runs.length === 1 ? "" : "s"),
+    describeReading: (reading) => reading.ended,
+  };
+}
+
 // ---- sizes and positions ----
 
 interface AxisSizeReading { size: number; sizing: string | undefined; variableId: string | null; parentSize: number | null; flow: boolean }
@@ -385,6 +405,7 @@ interface ObligationReadings {
   annotations: string;
   characters: string;
   textRuns: TextFieldReading;
+  textRunFills: TextFieldReading;
   fontIdentity: TextFieldReading;
   textMetric: TextFieldReading;
   textAlign: string | undefined;
@@ -536,22 +557,8 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
     describeReading: (reading) => reading,
   },
   characters: equalityObserver((node) => node.characters),
-  textRuns: {
-    read: (node: any, request) => {
-      const segments = segmentsOf(node);
-      for (const run of request.runs) {
-        for (const field of run.fields) {
-          const box = paintBoxOf(node);
-          const miss = segments.find((segment) => overlaps(segment, [run.start, run.end]) && !segmentCarries(segment.style, field, true, box));
-          if (miss) return { holds: false, ended: "characters " + run.start + "–" + run.end + " " + describeSegmentField(miss.style, field) + " where asked " + describeTextFieldRequest(field, box) };
-        }
-      }
-      return { holds: true, ended: "" };
-    },
-    realizes: (reading) => reading.holds,
-    describeRequest: (request) => request.runs.length + " styled run" + (request.runs.length === 1 ? "" : "s"),
-    describeReading: (reading) => reading.ended,
-  },
+  textRuns: textRunsObserver<"textRuns">("styled run"),
+  textRunFills: textRunsObserver<"textRunFills">("run fill"),
   fontIdentity: baseTextObserver<"fontIdentity">(),
   textMetric: baseTextObserver<"textMetric">(),
   textAlign: {
