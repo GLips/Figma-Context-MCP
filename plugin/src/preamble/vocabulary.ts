@@ -56,7 +56,7 @@ export const WORD_GROUPS = {
   line: [...PLACEMENT, "stroke", "strokeWidth", "width", "rotation"],
   path: ["vectorPaths", "d", "scale", "fill", "stroke", "strokeWidth", "strokeAlign", "effects", "rotation"],
   svg: ["svg", "fill", "stroke"],
-  instance: ["componentProperties", "overrides", "exposed"],
+  instance: ["componentProperties", "overrides", "slots", "exposed"],
   swap: ["componentId"],
   slotContent: ["children"],
   binding: ["componentPropertyReferences"],
@@ -366,7 +366,7 @@ export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   d: "author", vectorPaths: "author",
   text: "author", textStyle: "author", boldWeight: "author",
   fill: "author", stroke: "author", strokeWidth: "author", strokeAlign: "author", effects: "author", borderRadius: "author",
-  exposed: "author", componentId: "author", componentProperties: "author", componentPropertyReferences: "author", overrides: "author",
+  exposed: "author", componentId: "author", componentProperties: "author", componentPropertyReferences: "author", overrides: "author", slots: "author",
 };
 
 export const LAYOUT_WORD_DISPOSITIONS: { [W in keyof SimplifiedLayout]: W extends GroupWord<"layout"> ? "author" : { refuse: string } } = {

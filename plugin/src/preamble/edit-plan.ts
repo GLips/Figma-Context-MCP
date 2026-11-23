@@ -107,7 +107,7 @@ import type { ResolvedTokens } from "./tokens.js";
 import { compileNodeLocalProps, compileNodeLayout } from "./compile-nodes.js";
 import { compileTextStyleWords, compileTextContent, assertRunColorsBesideFillStyle, assertLineClampCount } from "./compile-text.js";
 import {
-  compileComponentPropertyBag, compileOverrideBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
+  compileComponentPropertyBag, compileOverrideBag, compileSlotsBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
 } from "./compile-component-words.js";
 import { compileSwapTarget } from "./target.js";
 import type { EditDelta } from "./schema.js";
@@ -216,6 +216,14 @@ function takeInstanceEditWords(changes: EditDelta, subject: string): InstanceEdi
     const bag = compileOverrideBag(overrides, subject);
     if (Object.keys(bag).length) {
       words.overrides = bag;
+      named = true;
+    }
+  }
+  const slots = own(changes as Record<string, unknown>, "slots");
+  if (slots != null) {
+    const bag = compileSlotsBag(slots, subject);
+    if (Object.keys(bag).length) {
+      words.slots = bag;
       named = true;
     }
   }
@@ -715,9 +723,13 @@ const EDIT_PLAN_PHASE_APPLIERS: { readonly [P in EditPlanPhase]: (plan: Authoriz
   },
   container(plan, resources) {
     const container = layoutKeys(CONTAINER_LAYOUT);
-    // A new mode re-reads every container word, so they land with it.
+    // A new mode re-reads every container word, so they land with it. A new wrap re-reads only the
+    // gap: wrapping gives a row the row gap it lacked, so a gap the unwrapped row held still writes.
     // The axes ride along unwritten: a grid's fractional tracks are legal only beside a bounded width.
-    landLayout(plan, container, (layout) => applyLiveContainer(layout, resources), { together: [{ when: ["layout:mode"], write: container }], context: AXIS_FIELDS });
+    landLayout(plan, container, (layout) => applyLiveContainer(layout, resources), {
+      together: [{ when: ["layout:mode"], write: container }, { when: ["layout:wrap"], write: layoutKeys(["gap"]) }],
+      context: AXIS_FIELDS,
+    });
   },
   placement(plan, resources) {
     landLayout(plan, [...layoutKeys(PLACEMENT_LAYOUT), ...AXIS_FIELDS], (layout) => applyLivePlacement(layout, resources), { context: ["layout:position"], always: ["layout:zIndex"] });

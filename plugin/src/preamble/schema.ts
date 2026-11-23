@@ -491,19 +491,26 @@ const INSTANCE_FIELDS = fieldsFor(WORD_GROUPS.instance)({
   exposed: prop(z.boolean(), "Expose this nested instance's existing controls in the enclosing instance panel. Writable only inside a component definition; false clears it."),
   componentProperties: prop(
     z.custom<Record<string, ComponentPropertyInput>>(),
-    "Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content is `children` under `overrides`.",
+    "Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content goes under `slots`.",
     "{ [name]: string | boolean | component target }",
   ),
   overrides: prop(
     z.custom<Record<string, OverrideDeltaInput>>(),
-    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a SLOT's path the delta also takes `children`.",
+    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a nested instance's SLOT path the delta also takes `children`.",
     "{ [path]: delta }",
+  ),
+  slots: prop(
+    // Typed node[] on NodeSpec's INSTANCE branch: a NodeSpec here would make NodeSpec its own input.
+    z.custom<Record<string, unknown[]>>(),
+    "Slot content by the slot's property name, as `get` reports it: the same name fills that slot in whichever variant the instance shows. Plain child specs: ids move and edit, omitted ids create, unmentioned content remains.",
+    "{ [slot name]: node[] }",
   ),
 });
 
 // The fill word — the one word that exists ONLY inside an `overrides` entry, and only at a SLOT's
-// path. Read words are write words: `get` republishes a filled slot's content as `children` under
-// the slot's path, and that is exactly the spelling that fills one. Not an edit word on any node
+// path. Read words are write words: `get` republishes a filled NESTED instance's slot content as
+// `children` under that slot's path (its own slots go under `slots`, by name), and that is exactly
+// the spelling that fills one. Not an edit word on any node
 // type (edit-plan's per-type gate never sees it): a SLOT's content is stated whole from the
 // instance, or grown with the structural verbs, and the definition's bound frame grows with `append`.
 const SLOT_CONTENT_FIELDS = fieldsFor(WORD_GROUPS.slotContent)({
@@ -599,6 +606,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   exposed: INSTANCE_FIELDS.exposed,
   componentProperties: INSTANCE_FIELDS.componentProperties,
   overrides: INSTANCE_FIELDS.overrides,
+  slots: INSTANCE_FIELDS.slots,
   ...SWAP_FIELDS,
   // The COMPONENT words. The binding word is the compiler's own statement — which property drives
   // which of this node's fields — restated here rather than reused, because edit alone can UNBIND
@@ -613,7 +621,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
 });
 const EditSchema = z.object(EDIT_FIELDS);
 export type EditDelta = z.infer<typeof EditSchema>;
-type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
+type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "slots" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
 
 // One entry of an flcm.editMany batch — the plain-data node shape the whole surface uses: `id` is
 // live identity (exactly as in a render spec), and every other key is an flcm.edit delta word. A key
@@ -767,7 +775,7 @@ export type NodeSpec =
   | NewNode<"LINE", LineProps>
   | NewNode<"VECTOR", PathProps & { svg?: undefined }>
   | NewNode<"VECTOR", SvgProps & { svg: string }>
-  | NewNode<"INSTANCE", InstanceProps & { componentId: Target }>
+  | NewNode<"INSTANCE", InstanceProps & { componentId: Target; slots?: Record<string, NodeSpec[]> }>
   | ({ id: string; type?: string; children?: NodeSpec[] } & EditDelta)
   | (Omit<ReadNode, "children"> & { children?: NodeSpec[] });
 // What a placement verb returns: the spec copied, with an id on every node — itself a spec, so it

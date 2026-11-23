@@ -93,6 +93,16 @@ export function layoutSamples() {
   return [track, card];
 }
 
+export async function narrowingSamples(flcm: Flcm, row: AuthoredTree) {
+  // sample:start wrapGrid
+  // three cards across a 600 row become two per line in 340: each fills, but no narrower than 148
+  await flcm.editMany([
+    { id: row.id!, width: 340, layout: { wrap: true, gap: 12 } },
+    ...row.children!.map((card) => ({ id: card.id!, width: "fill" as const, minWidth: 148 })),
+  ]);
+  // sample:end
+}
+
 export async function vectorSamples(flcm: Flcm) {
   // sample:start vectorForms
   // d: bare geometry. The node's box IS the path's bounding box.

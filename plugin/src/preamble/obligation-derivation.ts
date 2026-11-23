@@ -338,6 +338,7 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   component: { delegatedTo: "deriveInstanceEditObligations" },
   componentProperties: { delegatedTo: "deriveInstanceEditObligations" },
   overrides: { delegatedTo: "deriveInstanceEditObligations" },
+  slots: { delegatedTo: "deriveInstanceEditObligations" },
   componentPropertyReferences: { delegatedTo: "deriveComponentEditObligations" },
 };
 
