@@ -4,13 +4,14 @@
  */
 // What a plugin link must prove before it is driven, and what pairing may confirm.
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WebSocket } from "ws";
 import { PROTOCOL_VERSION } from "@framelink/plugin/protocol";
 import { PluginBridge } from "~/commercial/plugin-bridge/bridge.js";
 import { LinkCredentialStore } from "~/commercial/plugin-bridge/link-credential.js";
+import { figmaPluginDir } from "~/commercial/plugin-bridge/plugin-folder.js";
 import { Logger } from "~/utils/logger.js";
 import { connectFakePlugin, FakePluginSocket } from "./fixtures/fake-plugin-socket.js";
 import { TEST_DOCUMENT, TEST_DOCUMENT_REPORT } from "./fixtures/write-access.js";
@@ -21,9 +22,10 @@ function create(options: ConstructorParameters<typeof PluginBridge>[0] = {}) {
   bridges.push(bridge);
   return bridge;
 }
-afterEach(() => {
+afterEach(async () => {
   for (const bridge of bridges.splice(0)) bridge.stop();
   vi.restoreAllMocks();
+  await rm(figmaPluginDir(), { recursive: true, force: true });
 });
 
 it("an unpaired link is sent only the setup envelope, and nothing it sends is heard", async () => {
@@ -59,7 +61,8 @@ it("an unpaired link is sent only the setup envelope, and nothing it sends is he
   expect(new Set(socket.frames.map((frame) => frame.type))).toEqual(new Set(["AUTHENTICATE"]));
 });
 
-it("an older plugin is told to close and reopen by HELLO alone and sent nothing else", async () => {
+/** Connect a plugin one protocol behind this server, and resolve its link. */
+async function connectOlderPlugin() {
   vi.spyOn(Logger, "log").mockImplementation(() => {});
   const bridge = create();
   const socket = new FakePluginSocket(false, null);
@@ -68,12 +71,27 @@ it("an older plugin is told to close and reopen by HELLO alone and sent nothing 
       socket.receive({ type: "HELLO_RESULT", id: frame.id, protocolVersion: PROTOCOL_VERSION - 1 });
   };
   bridge.accept(socket as unknown as WebSocket);
+  return { bridge, socket, resolution: await bridge.resolveLink() };
+}
 
-  const resolution = await bridge.resolveLink();
+it("an older plugin is told to close and reopen by HELLO alone and sent nothing else", async () => {
+  await mkdir(figmaPluginDir(), { recursive: true });
+  await writeFile(
+    join(figmaPluginDir(), "version.json"),
+    JSON.stringify({ version: "0.0.0", protocol: PROTOCOL_VERSION, build: "current" }),
+  );
+  const { bridge, socket, resolution } = await connectOlderPlugin();
   expect(resolution).toMatchObject({ kind: "incompatible" });
-  expect(JSON.stringify(resolution)).toContain("close the Framelink plugin and open it again");
+  expect(JSON.stringify(resolution)).toContain("has already updated the plugin's files");
   expect(socket.frames.map((frame) => frame.type)).toEqual(["HELLO"]);
   expect(await bridge.offerPairing()).toEqual({ kind: "none" });
+});
+
+it("an older plugin isn't told reopening helps while the plugin folder holds no matching build", async () => {
+  const { resolution } = await connectOlderPlugin();
+  expect(resolution).toMatchObject({ kind: "incompatible" });
+  expect(JSON.stringify(resolution)).toContain("holds no plugin");
+  expect(JSON.stringify(resolution)).not.toContain("has already updated");
 });
 
 it("a wrong proof closes the link", async () => {

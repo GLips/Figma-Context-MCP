@@ -132,7 +132,7 @@ export function compilePropertyDefinitionEditBag(raw: unknown, subject: string):
 export function compileOverrideBag(raw: unknown, subject: string): Record<string, OverrideDeltaInput> {
   const where = subject + ".overrides";
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new FlcmError("authoring", 'must be an object of deltas by sublayer path, e.g. { "11:9": { text: "Save" } } — got ' + JSON.stringify(raw) + ".", { path: where });
+    throw new FlcmError("authoring", 'must be an object of deltas by layer name path or id path, e.g. { Title: { text: "Save" } } — got ' + JSON.stringify(raw) + ".", { path: where });
   }
   const out: Record<string, OverrideDeltaInput> = {};
   for (const path of Object.keys(raw)) {
@@ -239,21 +239,30 @@ export function mergeLiftedChildEdits(
     if (!explicit || typeof explicit !== "object" || Array.isArray(explicit)) {
       throw new FlcmError("authoring", "must be an object of props to change — got " + showValue(explicit) + ".", { path: at + ".overrides[" + JSON.stringify(path) + "]" });
     }
-    // A copy: the authored bag is merged again by every pass that plans it.
-    const delta = { ...(explicit as Record<string, unknown>) };
-    merged[path] = delta;
-    for (const [word, value] of Object.entries(lifted[path])) {
-      if (Object.prototype.hasOwnProperty.call(delta, word) && !sameAuthoredData(delta[word], value)) {
-        throw new FlcmError(
-          "authoring",
-          second
-            ? "this override and " + second(path) + " name the same sublayer and give different values for " + word + ". Keep one of them."
-            : "this override and the inherited child at that sublayer path give different values for " + word + ". Keep one of them — the child's value, or the override.",
-          { path: at + ".overrides[" + JSON.stringify(path) + "]." + word },
-        );
-      }
-      delta[word] = value;
-    }
+    // A fresh delta: the authored bag is merged again by every pass that plans it.
+    merged[path] = mergeAgreeingOverrideWords(explicit as Record<string, unknown>, lifted[path], (word) => new FlcmError(
+      "authoring",
+      second
+        ? "this override and " + second(path) + " name the same sublayer and give different values for " + word + ". Keep one of them."
+        : "this override and the inherited child at that sublayer path give different values for " + word + ". Keep one of them — the child's value, or the override.",
+      { path: at + ".overrides[" + JSON.stringify(path) + "]." + word },
+    ));
+  }
+  return merged;
+}
+
+/**
+ * Two statements of one sublayer's override as one delta: a word both give with the same value
+ * merges, and a word they give different values is two answers to one question, refused through
+ * `refuse`, which names the two statements. The one rule wherever two keys reach the same layer.
+ */
+export function mergeAgreeingOverrideWords(
+  first: Readonly<Record<string, unknown>>, second: Readonly<Record<string, unknown>>, refuse: (word: string) => FlcmError,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...first };
+  for (const [word, value] of Object.entries(second)) {
+    if (Object.prototype.hasOwnProperty.call(merged, word) && !sameAuthoredData(merged[word], value)) throw refuse(word);
+    merged[word] = value;
   }
   return merged;
 }

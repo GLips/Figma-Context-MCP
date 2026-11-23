@@ -29,7 +29,7 @@ import { instanceContextOf, instanceContextUnder, writeKey } from "./identity.js
 import { assertInstanceRootLayoutMode, mintAuthorizedLiveLayout } from "./instance-write-authorization.js";
 import { layoutModeOf } from "./layout-mode.js";
 import { FlcmError, describeNodeIdentity } from "./flcm-error.js";
-import { assertLiveNodeLandsUnderParent, liveParentAttachFacts, liveListPlacements, attachBuiltChild, attachLiveNode, resettleMovedNode, applyVectorPath, carriedFillAxes } from "./bridge.js";
+import { assertLiveNodeLandsUnderParent, liveParentAttachFacts, liveListPlacements, attachBuiltChild, attachLiveNode, resettleMovedNode, carriedFillAxes } from "./bridge.js";
 import type { RenderCtx, RenderResources } from "./bridge.js";
 import { holdPivot, settlePivot } from "./apply-span.js";
 import { beginMutatingApply } from "./verb-error.js";
@@ -92,7 +92,7 @@ export function gateLiveTrees(trees: readonly LoadedLiveTree[], resources: Rende
   const shapes: EditEntryShape[] = [];
   const holder: { landing?: LiveTreeLanding } = {};
   entries.forEach(({ entry, dependencies }, index) => {
-    const { ref, node, key, refs, pathData, targets, current, intoNewNode } = entry;
+    const { ref, node, key, refs, targets, current, intoNewNode } = entry;
     const { changes } = entry;
     const carried = moved.has(ref) ? carriedFillAxes(node, changes) : undefined;
     const at = ref.sourcePath;
@@ -135,7 +135,7 @@ export function gateLiveTrees(trees: readonly LoadedLiveTree[], resources: Rende
     };
     const owed = obligationsOnTarget([
       ...(plan ? deriveEditObligations(plan, instance, resources, liveObligationSite(node)) : []),
-      ...deriveLiveEntryObligations(key as string | undefined, pathData, refs),
+      ...deriveLiveEntryObligations(key as string | undefined, refs),
     ], { node }, at);
     gateCallObligations({
       obligations: owed,
@@ -150,9 +150,8 @@ export function gateLiveTrees(trees: readonly LoadedLiveTree[], resources: Rende
     }, at);
     attachUnder(ref.children ?? [], { entry: index, layer: node.id, phase: "after-binding" });
     for (const o of instance?.overrides ?? []) if (o.slotContent) attachUnder(o.slotContent, { entry: index, layer: liveSublayerId(node.id, o.path), phase: "slot-content" });
-    const vector = pathData !== undefined && node.type === "VECTOR";
     shapes.push({
-      node, patch: plan?.patch, unwritten: new Set(realizeOnly?.keys() ?? []), instance, component, vectorPath: vector, afterBinding: true, tag: at, obligations: owed,
+      node, patch: plan?.patch, unwritten: new Set(realizeOnly?.keys() ?? []), instance, component, afterBinding: true, tag: at, obligations: owed,
       turned: !!plan && !plan.instanceWords && !!((node as { rotation?: number }).rotation || plan.patch.rotation),
     });
     nodes.set(ref, { node, component: instance?.becomes ?? current, layout: plan?.patch.layout, refs, shows, place(parent, place, ctx) {
@@ -167,7 +166,7 @@ export function gateLiveTrees(trees: readonly LoadedLiveTree[], resources: Rende
         // Recorded once it sits where it lands: what its words oblige reads that parent.
         recordObligations(obligationsOnTarget([
           ...(plan ? deriveEditObligations(plan, instance, ctx, liveObligationSite(node)) : []),
-          ...deriveLiveEntryObligations(key as string | undefined, pathData, refs),
+          ...deriveLiveEntryObligations(key as string | undefined, refs),
           ...deriveParentageObligations(parent),
         ], { node }, at));
         // After the attach: the plan's layout words resolve against the parent the node now sits in.
@@ -183,12 +182,6 @@ export function gateLiveTrees(trees: readonly LoadedLiveTree[], resources: Rende
         }
         landAttachedLiveNode(holder.landing!, index, {
           node, fail, plan: authorized, instance, component, site: { path: at }, tag: at,
-          vectorPath: !vector ? undefined : () => {
-            const at = realizeAtWritePoint(node, ["prop:vector"]);
-            if (!at.writes.size) return;
-            applyVectorPath(node, pathData!, words);
-            at.landed();
-          },
           afterBinding() {
             const keyed = key === undefined ? undefined : realizeAtWritePoint(node, ["prop:key"]);
             if (keyed?.writes.size) { writeKey(node, key as string); keyed.landed(); }

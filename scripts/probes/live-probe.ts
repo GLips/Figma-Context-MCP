@@ -62,12 +62,8 @@ export interface LiveProbe {
   /**
    * Run code in the probe's document, under its own targeting and execution id, in a fresh session
    * unless one is given. A plugin refusal throws; it means nothing ran. A sandbox error is returned.
-   * `preamble` replaces this checkout's, for a probe comparing two builds of flcm (the read gate).
    */
-  execute(
-    code: string,
-    options?: { session?: ProbeSession; preamble?: string },
-  ): Promise<ExecuteCodeResult>;
+  execute(code: string, options?: { session?: ProbeSession }): Promise<ExecuteCodeResult>;
   /** `execute`, failing the probe on a sandbox error: the run's result, as the probe's code shaped it. */
   evaluate<T>(code: string): Promise<T>;
   /**
@@ -190,10 +186,9 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
     session: ProbeSession,
     signal: AbortSignal,
     targeting: { waitMs: number; pairing: "offer" | "refuse" },
-    runPreamble = preamble,
   ): Promise<ExecuteCodeResult> {
     const targeted = await target(session.create ? null : session.handle, signal, targeting);
-    const run = { type: "EXECUTE_CODE", code, preamble: runPreamble, intent, session } as const;
+    const run = { type: "EXECUTE_CODE", code, preamble, intent, session } as const;
     signal.throwIfAborted();
     // Set before sending: a Ctrl-C while the run is out must still say what to delete by hand.
     const wroteBefore = mayHaveWritten;
@@ -224,14 +219,8 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
   const probe: LiveProbe = {
     log,
     nodeName: (label) => `${cleanupPrefix} ${label}`,
-    execute: (code, { session = { handle: mintSessionHandle(), create: true }, preamble } = {}) =>
-      submit(
-        code,
-        session,
-        interrupted.signal,
-        { waitMs: PROBE_GRANT_WAIT_MS, pairing: "offer" },
-        preamble,
-      ),
+    execute: (code, { session = { handle: mintSessionHandle(), create: true } } = {}) =>
+      submit(code, session, interrupted.signal, { waitMs: PROBE_GRANT_WAIT_MS, pairing: "offer" }),
     async evaluate<T>(code: string) {
       const reply = await probe.execute(code);
       if (reply.errors) fail(`the probe script errored in the sandbox:\n${reply.errors}`);

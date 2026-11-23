@@ -85,6 +85,21 @@ export interface VariableModeRef {
   word: string;
 }
 export type TokenRef = VariableRef | StyleRef | VariableModeRef;
+
+/** Which axes a frame scrolls on; an absent axis is one the write leaves as it stands. */
+export interface ScrollAxes { x?: boolean; y?: boolean }
+type FigmaOverflowDirection = "NONE" | "HORIZONTAL" | "VERTICAL" | "BOTH";
+
+export function scrollAxesOf(direction: FigmaOverflowDirection | undefined): Required<ScrollAxes> {
+  return { x: direction === "HORIZONTAL" || direction === "BOTH", y: direction === "VERTICAL" || direction === "BOTH" };
+}
+
+/** The direction `scrolls` lands as over a node now scrolling `live`. */
+export function overflowDirectionFor(scrolls: ScrollAxes, live: FigmaOverflowDirection | undefined): FigmaOverflowDirection {
+  const held = scrollAxesOf(live);
+  const x = scrolls.x ?? held.x, y = scrolls.y ?? held.y;
+  return x && y ? "BOTH" : x ? "HORIZONTAL" : y ? "VERTICAL" : "NONE";
+}
 // A leaf a variable can stand in for: the literal, or the variable bound in its place.
 export type Bindable<T = number> = T | VariableRef;
 
@@ -375,9 +390,19 @@ export interface WriteLayout {
 //              Sizing words apply to the canvas; fills/strokes repaint the vectors INSIDE it.
 // Both arms are normalized at compile time (path data is already Figma's absolute M/L/C/Q/Z subset
 // by the time it reaches the bridge), so the render side never re-parses author input.
-export type WriteVectorSource =
-  | { kind: "path"; paths: Readonly<NonNullable<SimplifiedNode["vectorPaths"]>>; scale?: number }
-  | { kind: "svg"; markup: string };
+export type WriteVectorSource = PathVectorSource | { kind: "svg"; markup: string };
+/** The path arm, which an edit of a live path also carries: with no `scale` there, the vector keeps its box. */
+export type PathVectorSource = { kind: "path"; paths: Readonly<NonNullable<SimplifiedNode["vectorPaths"]>>; scale?: number };
+
+/**
+ * One export preset in Figma's own shape. Only a raster carries a constraint; the platform options
+ * (contentsOnly, useAbsoluteBounds, colorProfile, svg*) are never written, so Figma's defaults hold.
+ */
+export interface WriteExportSetting {
+  format: "JPG" | "PNG" | "SVG" | "PDF";
+  constraint?: { type: "SCALE" | "WIDTH" | "HEIGHT"; value: number };
+  suffix: string;
+}
 
 // A WriteNode's props without the `type` discriminant — the shape edit's partial delta compiles to
 // (a delta nudges an existing node, so it never carries a createable type), and what the prop
@@ -417,12 +442,15 @@ export interface WriteProps {
   blendMode?: WriteBlendMode; // author `blend` (CSS mix-blend-mode → Figma BlendMode); applied in buildNode (shared: every node has one)
   borderRadius?: CornerRadii<Bindable>;
   clip?: boolean;     // clipsContent
+  // overflowDirection, per axis: an axis left out keeps the live node's, so the bridge merges.
+  scrolls?: ScrollAxes;
   rotation?: number;  // degrees (write-add; read does not surface it)
   // On every SceneNode, like blendMode — part of the shared vocabulary edit allows even on node
   // types flcm can't create (GROUP/INSTANCE/…). The read side never surfaces either: find/get
   // cover the RENDERED document, so a hidden node is invisible to reads by design.
   visible?: boolean;
   locked?: boolean;
+  exportSettings?: WriteExportSetting[];
   layout?: WriteLayout;
   children?: WriteChild[];
   // INSTANCE only — the three component words, carried RAW rather than compiled. A component

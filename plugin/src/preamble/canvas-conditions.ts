@@ -12,7 +12,8 @@ import { warnings, type ClippedCrop, type ConditionRule } from "./warnings.js";
 import { describePageRootOverlap, takeLandedPageRoots } from "./page-root-landing.js";
 import { describeFailure } from "./flcm-error.js";
 import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
-import { printCssPx } from "@framelink/core";
+import { isSublayerId, printCssPx } from "@framelink/core";
+import { scrollAxesOf } from "./ir.js";
 
 /** Rules that only read the canvas: cheap enough to re-judge once more at the run's end. The text
  *  rules measure on a scratch copy, which needs an undo step of its own, so they are only pruned. */
@@ -63,17 +64,22 @@ function projectedBox(container: Box, child: Box): { left: number; top: number; 
 
 interface Offender { child: SceneNode; axis: "x" | "y"; amount: number; hidden: boolean }
 
+// Content past the edge on an axis the frame scrolls on AND clips is reached by scrolling, so it never
+// offends. A scrolling frame that doesn't clip still paints its overflow outside its box on the canvas.
 function offendersOf(container: SceneNode & ChildrenMixin): Offender[] {
+  const clips = (container as FrameNode).clipsContent === true;
+  const axes = scrollAxesOf((container as FrameNode).overflowDirection);
+  const scrolls = { x: clips && axes.x, y: clips && axes.y };
   const offenders: Offender[] = [];
   for (const child of container.children) {
     if (child.visible === false) continue;
     const box = projectedBox(container as unknown as Box, child as unknown as Box);
     if (!box) continue;
-    const x = Math.max(0, -box.left, box.right - container.width);
-    const y = Math.max(0, -box.top, box.bottom - container.height);
+    const x = scrolls.x ? 0 : Math.max(0, -box.left, box.right - container.width);
+    const y = scrolls.y ? 0 : Math.max(0, -box.top, box.bottom - container.height);
     const amount = Math.max(x, y);
     if (amount <= TOLERANCE) continue;
-    const hidden = box.right <= 0 || box.left >= container.width || box.bottom <= 0 || box.top >= container.height;
+    const hidden = !scrolls.x && (box.right <= 0 || box.left >= container.width) || !scrolls.y && (box.bottom <= 0 || box.top >= container.height);
     offenders.push({ child, axis: x >= y ? "x" : "y", amount, hidden });
   }
   return offenders.sort((a, b) => b.amount - a.amount);
@@ -84,12 +90,21 @@ const px = printCssPx;
 const andMore = (count: number): string => (count > 1 ? " and " + (count - 1) + " more" : "");
 
 /**
+ * Whether a container's children are its main component's, not the author's: an instance, or a layer
+ * inside one. Overflow there is the component's design (often a bleed under a clipping parent), which
+ * the author can neither see nor fix from the instance. A slot's children are the author's.
+ */
+function laidOutByItsComponent(container: SceneNode): boolean {
+  return container.type === "INSTANCE" || (isSublayerId(container.id) && container.type !== "SLOT");
+}
+
+/**
  * One container's overflow. Unclipped overflow paints outside the parent and a child a clipping
  * parent hides entirely can't be seen at all: each gets its own line. A partial crop is usually a
  * deliberate bleed, so crops speak in the summary only through the run's one fold line.
  */
 function judgeOverflow(container: SceneNode): void {
-  if (!("children" in container) || !shown(container) || !onCanvas(container)) {
+  if (!("children" in container) || !shown(container) || !onCanvas(container) || laidOutByItsComponent(container)) {
     warnings.setCondition("overflow", container, null);
     return;
   }

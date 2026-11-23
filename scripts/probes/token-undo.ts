@@ -16,7 +16,13 @@
 // Runbook: open the Framelink plugin in a SCRATCH file (the probe pops undo steps), then
 // `pnpm probe:token-undo`, and click Allow. Record the verdict below.
 //
-// Live verdict: not yet run.
+// Live verdict (2026-11-23, "Framelink"): UNDO COVERS TOKENS. One triggerUndo after a seal took back
+//   creating a collection, a variable and a paint style; editing a value, a variable's name, a mode's
+//   name and a style's description; removing a variable and a style; and a whole defineDesignTokens
+//   call. So the lock's rollback undoes a failed call, removals included.
+//   NEW VARIABLE VALUES: COLOR white {r:1,g:1,b:1,a:1}, FLOAT 0, STRING "String value", BOOLEAN false,
+//   in every mode; a mode added later holds the type's default too, not the default mode's value.
+//   A removed variable still resolves through getVariableByIdAsync; only the local list drops it.
 
 import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 
@@ -24,7 +30,8 @@ import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 const HELPERS = `
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 const undoOnce = async () => { figma.commitUndo(); figma.triggerUndo(); await tick(150); };
-const variableAlive = async (id) => !!(await figma.variables.getVariableByIdAsync(id));
+// A removed variable still resolves by id (live, 2026-11-23), so liveness is membership in the local list.
+const variableAlive = async (id) => (await figma.variables.getLocalVariablesAsync()).some((v) => v.id === id);
 const collectionAlive = async (id) => !!(await figma.variables.getVariableCollectionByIdAsync(id));
 const styleAlive = async (id) => !!(await figma.getStyleByIdAsync(id));
 const cleanup = async () => {

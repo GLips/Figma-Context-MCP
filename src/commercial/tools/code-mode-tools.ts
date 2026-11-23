@@ -522,11 +522,21 @@ function registerCodeModeTools(
               const { message, cause } = error as Error;
               // The server never widens what it reads (no roots, no path grants). An agent working
               // outside the root is sent to routes that already work; the CLI reads on the agent's
-              // side. Its path is absolute because the CLI resolves against the shell's cwd.
+              // side. Its path is absolute because the CLI resolves against the shell's cwd, and it
+              // carries this call's targeting so the run lands where this one would have.
               const remedy =
                 cause instanceof OutsideAssetRootError
-                  ? `send the script inline as code, or, with shell access, run ` +
-                    `\`npx ${CLI_NAME} execute ${shellQuoted(resolvePath(cause.assetRoot, scriptPath))} --intent ${shellQuoted(callIntent.intent)}\`, ` +
+                  ? `copy the script into ${cause.assetRoot} (the asset root, the user's own ` +
+                    `setting) and pass its new path, send it inline as code, or, with shell ` +
+                    `access, run \`${[
+                      `npx ${CLI_NAME} execute`,
+                      shellQuoted(resolvePath(cause.assetRoot, scriptPath)),
+                      "--intent",
+                      shellQuoted(callIntent.intent),
+                      ...(targetDocument ? ["--document", targetDocument] : []),
+                      ...(targetFileKey ? ["--file-key", targetFileKey] : []),
+                      ...(targetSession ? ["--session", targetSession] : []),
+                    ].join(" ")}\`, ` +
                     `which reads the file on your side with your own permissions (a human allows ` +
                     `this project in the Figma plugin)`
                   : "correct scriptPath, or send the script inline as code";

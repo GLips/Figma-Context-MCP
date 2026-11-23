@@ -34,12 +34,12 @@ const CONTAINER_LAYOUT = [...CONTAINER_ALIASES, "mode", "gridTemplateColumns", "
 // takes beside a node (flcm.image opts, flcm.component options, …) are groups of their own.
 export const WORD_GROUPS = {
   annotation: ["annotations"],
-  shared: ["name", "key", "opacity", "mixBlendMode", "visible", "locked"],
+  shared: ["name", "key", "opacity", "mixBlendMode", "visible", "locked", "exportSettings"],
   size: [...PLACEMENT, ...BOUND_WORDS, "width", "height", "aspectRatio"],
   placement: PLACEMENT,
   appearance: ["fill", "stroke", "strokeWidth", "strokeAlign", "borderRadius", "effects", "rotation"],
   ellipse: ["fill", "stroke", "strokeWidth", "strokeAlign", "effects", "rotation"],
-  frame: [...CONTAINER_ALIASES, "layout", "clip", "clipsContent", "variableModes"],
+  frame: [...CONTAINER_ALIASES, "layout", "clip", "clipsContent", "overflow", "overflowX", "overflowY", "variableModes"],
   layout: [...CONTAINER_LAYOUT, ...CHILD_LAYOUT],
   childLayout: CHILD_LAYOUT,
   containerLayout: CONTAINER_LAYOUT,
@@ -82,6 +82,7 @@ export const NESTED_WORDS = {
   corners: ["topLeft", "topRight", "bottomRight", "bottomLeft"],
   constraints: ["x", "y"],
   vectorPath: ["data", "windingRule"],
+  exportSetting: ["format", "scale", "width", "height", "suffix"],
 } as const;
 export type NestedWord<K extends keyof typeof NESTED_WORDS> = (typeof NESTED_WORDS)[K][number];
 
@@ -97,6 +98,7 @@ export const WORD_VALUES = {
   constraintX: ["left", "center", "right", "stretch", "scale", "none"],
   constraintY: ["top", "center", "bottom", "stretch", "scale", "none"],
   strokeAlign: ["inside", "outside", "center"],
+  overflow: ["auto", "visible"],
   fontStyle: ["italic", "normal"],
   textDecoration: ["underline", "line-through", "none"],
   textAlign: ["left", "center", "right", "justify"],
@@ -106,6 +108,7 @@ export const WORD_VALUES = {
   scaleMode: ["FILL", "FIT", "CROP", "TILE"],
   propertyType: ["boolean", "text", "instance_swap", "slot"],
   windingRule: ["NONZERO", "EVENODD", "NONE"],
+  exportFormat: ["jpg", "png", "svg", "pdf"],
 } as const;
 export type WordValue<K extends keyof typeof WORD_VALUES> = (typeof WORD_VALUES)[K][number];
 
@@ -152,9 +155,6 @@ export const SVG_WORD_GROUPS = ["annotation", "shared", "size", "svg", "binding"
 // The words a create row has and edit refuses, each with why. The reference prints these reasons.
 export const CREATE_ONLY_WORDS = {
   key: "it is how later calls address the node, and re-keying could mint a duplicate address; set it in the render that creates the node, or rename the node with `name`",
-  d: "path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values)",
-  vectorPaths: "path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values)",
-  scale: "path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values)",
   svg: "imported markup becomes a frame of vectors; to change the art, `replace` the node with a new svg VECTOR",
 } as const;
 type CreateOnlyWord = keyof typeof CREATE_ONLY_WORDS;
@@ -352,8 +352,8 @@ export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   comments: "record",
   template: { refuse: "this is a compressed template reference; read the expanded node with flcm.get" },
   strokeDashes: { refuse: "flcm strokes are solid and have no dash pattern" },
-  name: "author", locked: "author", visible: "author", opacity: "author", mixBlendMode: "author",
-  annotations: "author", variableModes: "author", clip: "author", constraints: "author", layout: "author",
+  name: "author", locked: "author", visible: "author", opacity: "author", mixBlendMode: "author", exportSettings: "author",
+  annotations: "author", variableModes: "author", clip: "author", overflow: "author", overflowX: "author", overflowY: "author", constraints: "author", layout: "author",
   minWidth: "author", maxWidth: "author", minHeight: "author", maxHeight: "author",
   width: "author", height: "author", aspectRatio: "author", position: "author", left: "author", top: "author", rotation: "author",
   d: "author", vectorPaths: "author",
@@ -370,7 +370,6 @@ export const LAYOUT_WORD_DISPOSITIONS: { [W in keyof SimplifiedLayout]: W extend
   alignItems: "author",
   alignSelf: "author", // The read word is grid-only; flow stretch is an input alias for fill.
   wrap: "author",
-  overflowScroll: { refuse: "scroll behavior (Figma's overflowDirection) has no flcm property" },
   gridTemplateColumns: "author",
   gridTemplateRows: "author",
   gridColumn: "author",

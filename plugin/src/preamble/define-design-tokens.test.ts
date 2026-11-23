@@ -141,31 +141,28 @@ test("a refused definition writes nothing, even the parts before the refusal", a
   assert.equal(y.valuesByMode[Object.keys(y.valuesByMode)[0]], 1);
 });
 
-test("a write Figma refuses partway undoes the call's earlier writes", async () => {
+// Figma's undo holds token writes, removals included, so the lock's rollback takes back a failed call
+// (scripts/probes/token-undo.ts). The mock records undo rather than replaying it.
+test("a write Figma refuses partway rolls the whole call back as one undo step, and names the limit", async () => {
   const figma = setup();
-  const { "color/bg": bg } = seedVariables({ collection: "Theme", modes: ["Light"], variables: [{ name: "color/bg", type: "COLOR", values: { Light: { r: 1, g: 1, b: 1, a: 1 } } }] });
+  seedVariables({ collection: "Theme", modes: ["Light"], variables: [{ name: "color/bg", type: "COLOR", values: { Light: { r: 1, g: 1, b: 1, a: 1 } } }] });
   setVariableModeLimit(1);
+  figma.undoLog.length = 0;
 
   await assert.rejects(
     flcm.defineDesignTokens({
-      collections: [{ name: "Spacing" }, { name: "Theme", rename: "Colors", modes: ["Light", "Dark"] }],
+      collections: [{ name: "Theme", rename: "Colors", modes: ["Light", "Dark"] }],
       variables: [{ reference: { variable: "color/bg" }, collection: "Colors", values: { Light: "#000000", Dark: "#000000" } }],
     }),
-    /plan allows 1 mode per collection/,
+    /plan allows 1 mode per collection.*Nothing from this call was kept\./s,
   );
+  assert.deepEqual(figma.undoLog, ["commit", "commit", "trigger"]);
 
-  const collections = await figma.variables.getLocalVariableCollectionsAsync();
-  assert.deepEqual(collections.map((c: any) => [c.name, c.modes.map((m: any) => m.name)]), [["Theme", ["Light"]]]);
-  assert.deepEqual(bg.valuesByMode[collections[0].defaultModeId], { r: 1, g: 1, b: 1, a: 1 });
-
-  // Once a removal has landed, a later one Figma refuses keeps the call's writes and names what was removed.
-  const old = seedStyle({ type: "PAINT", name: "Old", paints: [] });
-  const stuck = seedStyle({ type: "PAINT", name: "Stuck", paints: [] });
-  stuck.remove = () => { throw new Error("in remove: the style is locked"); };
+  // Adding a mode gives every variable Figma's default there, so one the call defines must say its value.
+  setup();
+  seedVariables({ collection: "Theme", modes: ["Light"], variables: [{ name: "color/bg", type: "COLOR", values: { Light: { r: 1, g: 1, b: 1, a: 1 } } }] });
   await assert.rejects(
-    flcm.defineDesignTokens({ variables: [{ reference: { variable: "color/bg" }, collection: "Theme", values: "#000000" }], remove: [{ style: "Old" }, { style: "Stuck" }] }),
-    (err: Error) => /the style is locked/.test(err.message) && /Its other writes were kept, and so was this removal: \{"style":"Old"\}/.test(err.message) && !/Nothing from this call was kept/.test(err.message),
+    flcm.defineDesignTokens({ collections: [{ name: "Theme", modes: ["Light", "Dark"] }], variables: [{ reference: { variable: "color/bg" }, collection: "Theme", values: { Light: "#000000" } }] }),
+    /this call adds "Dark" to "Theme", so "color\/bg" needs a value there too/,
   );
-  assert.deepEqual(bg.valuesByMode[collections[0].defaultModeId], { r: 0, g: 0, b: 0, a: 1 });
-  assert.equal(await figma.getStyleByIdAsync(old.id), null);
 });

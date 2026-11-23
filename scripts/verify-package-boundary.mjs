@@ -48,11 +48,15 @@ const SHIPPED_PLUGIN_FILES = ["manifest.json", "code.js", "ui.html", "version.js
  */
 export function assertShippedPlugin(contents, pkg) {
   const folder = "package/dist/figma-plugin/";
-  const { version } = JSON.parse(contents.get(`${folder}version.json`) ?? "{}");
+  const { version, protocol, build } = JSON.parse(contents.get(`${folder}version.json`) ?? "{}");
   if (version !== pkg.version)
     throw new Error(
       `Shipped Figma plugin is version ${version}, but the package is ${pkg.version}.`,
     );
+  // The install compares protocol and build too; a folder missing either reads as unreadable and
+  // would replace whatever the user has installed.
+  if (typeof protocol !== "number" || typeof build !== "string")
+    throw new Error("Shipped Figma plugin version.json lacks its protocol or build stamp.");
   const manifest = JSON.parse(contents.get(`${folder}manifest.json`) ?? "{}");
   for (const file of [manifest.main, manifest.ui])
     if (!contents.has(folder + file))

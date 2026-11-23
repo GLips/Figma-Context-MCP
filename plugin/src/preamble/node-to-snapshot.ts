@@ -29,7 +29,7 @@ import {
   type SceneFields,
 } from "./scene-fields.js";
 import { isReadableSceneNode, readableChildren, readableName } from "./scene-readability.js";
-import { isCoordinateTransparentType, rotateIntoParentFrame, type PlacementContext } from "@framelink/core";
+import { isCoordinateTransparentType, rotateIntoParentFrame, snapshotExportSettings, type PlacementContext } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
 import { handlesFromTransform } from "./gradient-transform.js";
 import type {
@@ -39,6 +39,7 @@ import type {
   SnapshotBackgroundBlurEffect,
   SnapshotBlurShape,
   SnapshotEffect,
+  SnapshotExportSetting,
   SnapshotImageFilters,
   SnapshotLayerBlurEffect,
   SnapshotPaint,
@@ -193,6 +194,7 @@ export interface SceneNodeLike {
   readonly annotations?: readonly SceneAnnotation[];
   /** Collection id → mode id, for the collections this node sets itself. */
   readonly explicitVariableModes?: { readonly [collectionId: string]: string };
+  readonly exportSettings?: readonly SnapshotExportSetting[];
   readonly id: string;
   readonly name: string;
   readonly type: string;
@@ -556,9 +558,11 @@ async function sceneSubtreeToSnapshot(
   // A page's own mode is left out on purpose (variable-modes.ts); a mode on a frame awaits its names.
   const modes = type !== "PAGE" && fields.explicitVariableModes && Object.keys(fields.explicitVariableModes).length
     ? await decodeVariableModes(fields.explicitVariableModes, resolveToken) : undefined;
-  const snapshot: NodeSnapshot = {
+  const snapshot: NodeSnapshot = withoutAbsentFields({
     annotations: decodeAnnotations(fields.annotations, annotationCategories),
     variableModes: modes,
+    // A page's presets are left out with its modes: a page is never a write's node.
+    exportSettings: type === "PAGE" ? undefined : snapshotExportSettings(fields.exportSettings),
     id: node.id,
     name,
     type: type === "POLYGON" ? "REGULAR_POLYGON" : type,
@@ -663,10 +667,23 @@ async function sceneSubtreeToSnapshot(
     // same distinction; collapsing `[]` to `undefined` here would split the two producers.
     children: hasChildList && !stopHere ? children : undefined,
     depthCutCounts: stopHere ? countBelow(node, listed, limit.countDescendants) : undefined,
-  };
+  });
   const variables = variableRefsOf(snapshot);
   if (variables.length) await nameVariables(variables, resolveToken);
   return snapshot;
+}
+
+/**
+ * The snapshot without the fields its node lacks. An `undefined` key is invisible to JSON but not
+ * to the sandbox: the read's egress capture walks it and a session store counts it, and across a
+ * 40,000-node page the literal above leaves about thirty on every node.
+ */
+function withoutAbsentFields<T extends object>(fields: T): T {
+  // Copied, not deleted in place: QuickJS keeps a deleted key's slot, and measured on a 7,500-node
+  // page the copy holds 4 MB less.
+  const present: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) if (value !== undefined) present[key] = value;
+  return present as T;
 }
 
 /**

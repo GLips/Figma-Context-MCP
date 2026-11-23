@@ -25,7 +25,6 @@ import { deriveBuiltNodeObligations, deriveBuiltStretchObligations, deriveConcur
 import { recordObligations } from "./obligation.js";
 import { compileBindingBag } from "./compile-component-words.js";
 import { bindableFieldsOf } from "./vocabulary.js";
-import { normalizePathData, normalizeVectorPaths } from "./path.js";
 import type { EditDelta } from "./schema.js";
 import { resolveInstanceMains, type InstanceMains } from "./operation-schedule.js";
 import { liveSublayerId } from "@framelink/core";
@@ -235,27 +234,15 @@ export async function loadLiveTree(tree: WriteNode, intoNewNode = liveChildrenOf
     const at = ref.sourcePath;
     const site = { node: { type: node.type, name: node.name, id: node.id } };
     try {
-      const { key, d, vectorPaths, componentPropertyReferences, ...delta } = ref.authoring;
+      const { key, componentPropertyReferences, ...delta } = ref.authoring;
       const refs = componentPropertyReferences === undefined ? undefined : compileBindingBag(componentPropertyReferences, bindableFieldsOf(node.type), node.type, at);
-      let pathData: VectorPaths | undefined;
-      if (d !== undefined) {
-        if (node.type !== "VECTOR") throw new FlcmError("authoring", "d sets a VECTOR's geometry, and this layer is a " + node.type + ". Drop d.", { ...site, path: at + ".d" });
-        if (typeof d !== "string" || !d.trim()) throw new FlcmError("authoring", "d must be a non-empty SVG path string — got " + showValue(d) + ".", { ...site, path: at + ".d" });
-        try { pathData = [{ data: normalizePathData(d), windingRule: "NONZERO" }]; }
-        catch (cause) { throw locateFailure(cause, { ...site, path: at + ".d" }); }
-      }
-      if (vectorPaths !== undefined) {
-        if (node.type !== "VECTOR") throw new FlcmError("authoring", "vectorPaths sets a VECTOR's geometry, and this layer is a " + node.type + ". Drop vectorPaths.", { ...site, path: at + ".vectorPaths" });
-        if (d !== undefined) throw new FlcmError("authoring", "vectorPaths and d both set the geometry. Give one of them.", { ...site, path: at + ".vectorPaths" });
-        pathData = normalizeVectorPaths(vectorPaths, at + ".vectorPaths");
-      }
       if (key !== undefined && typeof key !== "string") throw new FlcmError("authoring", "key must be a string — got " + showValue(key) + ".", { ...site, path: at + ".key" });
       const changes = delta as EditDelta;
       const hint = Object.keys(delta).some(k => delta[k] !== undefined) ? compileEditPlan(node, changes, at) : undefined;
       const targets = createResolvedTargets();
       const current = node.type === "INSTANCE" ? await resolveInstanceEditTargets(node, hint?.instanceWords ?? {}, targets) : null;
       const instance = hint?.instanceWords ? planInstanceEdit(node, hint.instanceWords, current, { targets }, at) : undefined;
-      entries.set(ref, { ref, node, changes, key, refs, pathData, hint, targets, current, instance, intoNewNode: intoNewNode.has(ref) });
+      entries.set(ref, { ref, node, changes, key, refs, hint, targets, current, instance, intoNewNode: intoNewNode.has(ref) });
     } catch (cause) { throw locateFailure(cause, { ...site, path: at }); }
   }
   const prepared = [...entries.values()];
@@ -263,7 +250,7 @@ export async function loadLiveTree(tree: WriteNode, intoNewNode = liveChildrenOf
   const capture = (tokens: ResolvedTokens) => {
     dependencies = captureReadDependencies(prepared.flatMap((e) => [
       ...(e.hint ? deriveConcurrentEditObligations(e.hint, e.instance, tokens, liveObligationSite(e.node), e.ref.sourcePath) : []),
-      ...obligationsOnTarget(deriveLiveEntryObligations(e.key as string | undefined, e.pathData, e.refs), { node: e.node }, e.ref.sourcePath),
+      ...obligationsOnTarget(deriveLiveEntryObligations(e.key as string | undefined, e.refs), { node: e.node }, e.ref.sourcePath),
     ]));
   };
   const loaded = prepared.length
@@ -283,7 +270,7 @@ export interface LoadedLiveEntry {
   ref: LiveRef; node: SceneNode;
   /** Every edit word it states. */
   changes: EditDelta;
-  key: unknown; pathData?: VectorPaths;
+  key: unknown;
   /** The binding bag the author stated, compiled against the live node's type. */
   refs?: ComponentPropertyBinding;
   hint: EditPlan | undefined;

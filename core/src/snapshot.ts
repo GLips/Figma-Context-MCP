@@ -443,6 +443,17 @@ export interface SnapshotVariableMode {
   modeName?: string;
 }
 
+/**
+ * One export preset on a node, as both producers store it (Figma's `exportSettings`), less the
+ * platform options a read doesn't carry (contentsOnly, useAbsoluteBounds, colorProfile, svg*).
+ * Defaults are absent: `constraint` only on a raster sized other than 1×, `suffix` only when set.
+ */
+export interface SnapshotExportSetting {
+  format: "JPG" | "PNG" | "SVG" | "PDF";
+  constraint?: { type: "SCALE" | "WIDTH" | "HEIGHT"; value: number };
+  suffix?: string;
+}
+
 export interface SnapshotAnnotation {
   text?: string;
   category?: string;
@@ -467,6 +478,8 @@ export interface NodeSnapshot {
   annotations?: SnapshotAnnotation[];
   /** The modes this node sets itself, never the ones it inherits. Absent when it sets none. */
   variableModes?: SnapshotVariableMode[];
+  /** The node's export presets, in their panel order. Absent or empty when it has none. */
+  exportSettings?: SnapshotExportSetting[];
   /** Unresolved comment threads assigned to this node (see comment-pin.ts). Plugin reads only. */
   comments?: number;
   id: string;

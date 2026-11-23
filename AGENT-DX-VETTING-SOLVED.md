@@ -302,6 +302,38 @@ This is server-only, but it is part of the first-run experience.
 
 **Confidence:** medium; the benefit is inferred, not measured · **Size:** S (breaking) · **Sources:** PD §15
 
+### A-16. Named reference sections don't carry the mental model: likely fixed by a different route ⚪ `[HUMAN REVIEWED]`
+
+**Verdict (Graham, 2026-11-23): close as fixed by a different route.** `mental-model` is a named section listed first, and a blank call is refused with the menu; agents fetch it unprompted.
+
+**Tickets:** none (closed without a ticket)
+
+**Status:** likely fixed by a different route. `43bd428`'s message names this as the chosen fix: "mental-model is a named section and blank calls are refused with the section list, so the identity/copy/session rules reach section callers instead of only the full dump." The tool description repeats the pointer. The note's own proposal, prepending a compressed model to every section, was not built. I've kept the entry in A, rather than B, only because that residual is a live alternative.
+
+**Problem:** The rules on identity, copying and what `session` is for reached only a no-argument caller, and a working agent names specific sections.
+
+**Fix (note):** Put a compressed mental model at the head of every section response.
+**Fix (mine):** Close this unless a later drive shows agents skipping `mental-model`. GTD2's agent fetched it unprompted.
+
+**Confidence:** medium-high that the chosen route suffices · **Size:** XS · **Sources:** CS §1, CS §23
+
+### A-19. Audits and scans silently skip what they can't read 🟡
+
+**Verdict (Graham, 2026-11-23): close.** flcm's reads throw on an unreadable node rather than skip it, and the cited `catch {}` falls back to a marked instance body. `flcm.audit` is deferred until a session asks again.
+
+**Tickets:** none (closed without a ticket)
+
+**Status:** open. There is no "N unreadable" count anywhere. One silent `catch {}` drops unreadable component definitions (`read.ts:222`).
+
+**Problem:** An audit reported "zero FIT remaining" while 36 nodes had been skipped. A skipped node must never look like a clean one.
+
+**Fix (note):**
+
+- Any read, find or audit path reports an explicit unreadable count.
+- Optionally add `flcm.audit(node)`: children past their parent's bounds, text wider than its box, fill nodes collapsed below a threshold.
+
+**Confidence:** medium. Most slot unreadability is fixed, so this may be rare now · **Size:** S (count) / M (audit) · **Sources:** NOTES §26.2b, NOTES §23, mobile §11, mobile §2, T3, T18
+
 ### A-20. Promoting an existing design: no worked example, and the invented-default and clone-fill traps remain 🟡 `[HUMAN REVIEWED]`
 
 **Verdict (Graham, 2026-10-10): approve both fixes, with no worked example.**
@@ -333,6 +365,20 @@ This is server-only, but it is part of the first-run experience.
 - The `flcm.library` grid helper (NOTES §9.3) stays ⚪.
 
 **Confidence:** medium · **Size:** S · **Sources:** NOTES §6, NOTES §7, NOTES §8, NOTES §9, T8, T22
+
+### A-22. A VECTOR can't be read back into authoring input 🟡 `[HUMAN REVIEWED]`
+
+**Verdict (Graham, 2026-11-23): close as fixed by `b1e0335`.** In-call reads carry `d`/`vectorPaths` that paste back into `render`/`append`.
+
+**Tickets:** none (closed without a ticket)
+
+**Status:** open. I saw no read→author path for VECTOR, and `flcm.md:78` says REST reads can't supply paths.
+
+**Problem:** Every icon was re-emitted from the agent's own context on every version. What is already in the file can't be reused through flcm.
+
+**Fix (note):** Make VECTOR readable as `d`/`svg` input on the plugin read path.
+
+**Confidence:** medium; fidelity may have changed this since · **Size:** M · **Sources:** PD §3.2, PD §18 #5
 
 ### A-23. Instance sublayer residuals 🟡
 
@@ -410,6 +456,19 @@ This is server-only, but it is part of the first-run experience.
 **Fix (note):** Alias it, or make neither of them top-level.
 
 **Confidence:** high · **Size:** XS · **Sources:** CS §17
+
+### A-33. LINE's read emits `strokeAlign`, but its write refuses it 🟡
+
+**Verdict (Graham, 2026-11-23): close as fixed by `e96b8cc`.** LINE no longer emits `strokeAlign`, so its read re-authors.
+
+**Tickets:** none (closed without a ticket)
+
+**Status:** open. `LINE_KEYS` lacks `strokeAlign` (`flcm.ts:84`). The omission looks deliberate: `9211b62` made `strokeAlign` an authoring word on "frame/rect/ellipse/path and edit" only. The read side was never narrowed to match, which is what GTD2 reproduced when re-authoring a read spec failed.
+
+**Fix (note):** Accept it on write, or stop emitting it for LINE. Either way, a read must re-author.
+**Fix (mine, given `9211b62`):** Stop emitting it for LINE, where inside/outside has no meaning, rather than widen the write.
+
+**Confidence:** high · **Size:** XS · **Sources:** GTD2 §4
 
 ### A-39. Content-review workflow: wrong tiles, stale labels and names ⚪
 
@@ -493,3 +552,97 @@ This is server-only, but it is part of the first-run experience.
 **Outcome:** Every live probe now ends through one harness (`scripts/probes/live-probe.ts`). It names each probe's nodes with a prefix unique to the run and, however the probe ends, sweeps them in a separate run and commits the removal; if it can't, it prints the prefix to delete by hand. The original incident's cause stays unknown. The guess that the process exited before the plugin's cleanup landed is refuted: the plugin replies only after the run's own `finally` has finished. The `editMany` miss is closed by the call finalizer: a write that doesn't land now fails the call and rolls it back.
 
 **Confidence:** low · **Size:** XS · **Sources:** GTD1 §9, SE §9
+
+## N. Entries from the 10-16 to 10-22 notes
+
+Solved or closed entries from section N of `AGENT-DX-VETTING.md`.
+
+### N-1. Override keys by layer-name path 🟡
+
+**Tickets:** fig-194 (shipped)
+
+**Status:** open. Override keys are id paths, and each variant has its own (`flcm.md:923`). A-18 (fig-161, in progress) switches slot content to slot names, but leaves other overrides alone.
+
+**Problem:** Stamping 24 screens out of fresh component sets took at least ten raw `findOne(n => n.name === …)` passes inside instances. Each pass had to load its own fonts and skipped flcm's checks. One hack packed row content into layer names (`"Ing|Garlic|Fructans"`) and fixed it up after the render. The author knows the layer names, because they wrote them minutes earlier.
+
+**Fix (note):** Accept a name path (`"Copy/Title"`) as an override key, resolved against the selected variant. Refuse a path that matches more than one layer, and list the matching id paths. Id paths keep working.
+**Fix (mine):** Follow fig-161 and reuse its slot-name resolver. Graham chose names for slots because slot names are unique; layer names aren't, so the refusal on ambiguity is what makes names safe here.
+
+**Confidence:** high on frequency · **Size:** M · **Sources:** AP §1, PD §4, triage 28
+
+**Outcome:** override keys accept a layer-name path, resolved against the selected variant; an ambiguous path is refused with its matches. Merged into `data-trees-phases-0-2`.
+
+### N-3. `flcm.variants` silently merges text properties whose binders disagree 🔴
+
+**Tickets:** none (built on `adx/small-fixes`, awaiting Graham's review)
+
+**Status:** open. I checked the code: `variants` (`component.ts:568-617`) calls `combineAsVariants` with no check that binders agree. `component` and `editMany` already refuse binders that disagree (A-20, fig-116).
+
+**Problem:** Five Verdict Card components each bound `Title` and `Body` to text properties with their own copy. The set merged the five bindings into one property, which took the first entry's default. As a result, four variants silently showed the wrong copy, and nothing was warned. The same thing happened to a Text Field set's `Value` property. The only sign was a screenshot (AP #35, #36).
+
+**Fix (note):** Before the merge, apply the refusal `component` already gives. Name each entry's value and offer two ways out: make the values agree, or drop the property and give each variant its own text through overrides. This also stops agents overusing text properties at the moment they do it.
+
+**Confidence:** high · **Size:** S · **Sources:** AP §2, triage 10
+
+**Outcome:** `flcm.variants` refuses binders that disagree before the merge, naming each entry's value, as `component` does.
+
+### N-5. `scriptPath` can't reach the calling project 🟡
+
+**Tickets:** none (closed without change)
+
+**Status:** partly.
+
+- The asset root defaults to the server's working directory (`src/config.ts:292-298`). One HTTP server serves every project, so a client project's file is always outside it.
+- The refusal's fallback, `npx figma-developer-mcp execute`, isn't in the published 0.13.2. It ships at launch, so that half fixes itself.
+
+**Problem:** The documented way to send a long script failed twice for a project outside the server's folder.
+
+**Fix (note):** Resolve `scriptPath` against the calling project's root too, or let a project add its root when it pairs.
+**Fix (mine):** This is a trust-boundary decision for you. A cheaper option is to say in the refusal that the CLI `execute` reads any path, which fig-119 partly did.
+
+**Confidence:** medium · **Size:** S · **Sources:** AP §3.1, fig-100, fig-119
+
+**Outcome:** no change. The asset root stays a read boundary for `scriptPath` and `flcm.image` (Codex agreed); the refusal points at the CLI `execute`, which reads any path.
+
+### N-6. Overflow warnings descend into component internals 🟡: fold into fig-163
+
+**Tickets:** fig-163 (shipped)
+
+**Status:** open. fig-163 (A-13) is reworking warnings now.
+
+**Problem:** Every render that placed a `Photo/*` instance warned about overflow inside the designer's component, under a parent that clips. The author couldn't fix it and couldn't see it. These lines were most of the session's console output.
+
+**Fix (note):** Don't check overflow below an instance's own sublayers; at most report it on the main component. A clipped crop is already folded into one line by the fig-163 verdict.
+**Fix (mine):** Send this to fig-163's planner as one more rule for the condition checks, not as a separate ticket.
+
+**Confidence:** high · **Size:** XS within fig-163 · **Sources:** AP §4, triage 12, triage 18
+
+**Outcome:** folded into fig-163's diagnostics rework; overflow checks no longer descend into an instance's sublayers.
+
+### N-9. `overflow` as the CSS word for scrolling 🟡
+
+**Tickets:** none (built on `adx/small-fixes`, awaiting Graham's review)
+
+**Status:** open. `overflowDirection` has no flcm word, and reads don't show it.
+
+**Problem:** Each scrolling sheet needed a raw `overflowDirection = "VERTICAL"`. While a sheet wasn't scrolling yet, every result sheet warned that its content overflowed.
+
+**Fix (note):** Map `overflow: "auto"` and `overflowY: "scroll"` onto `overflowDirection`, readable through `get`. Overflow warnings (fig-163) then skip a frame that scrolls.
+
+**Confidence:** high · **Size:** S · **Sources:** AP §4, AP §6 (8)
+
+**Outcome:** `overflow: "auto"` maps onto `overflowDirection` and reads back through `get`; `"scroll"` is refused with a pointer to `"auto"`. Overflow warnings skip a frame that both scrolls and clips.
+
+### N-10. An `exportSettings` prop 🟡
+
+**Tickets:** none (built on `adx/small-fixes`, awaiting Graham's review)
+
+**Status:** open. No node type has an export word (`flcm.md` has none).
+
+**Problem:** Every image block needed a JPG/PNG 3× preset, so every fork wrote `exportSettings` raw. Two forks copied Figma's typings and hit `Cannot set useAbsoluteBounds … not type text`. Once a fork needed one raw step, it wrote the whole script raw and lost flcm's guards (SC §2.1: three of five forks used no flcm verb at all).
+
+**Fix (note):** `exportSettings: [{ format: "jpg", scale: 3 }]`. It reads and round-trips without the platform's extra fields.
+
+**Confidence:** high · **Size:** S · **Sources:** SC §3, SC §2.1
+
+**Outcome:** an `exportSettings` prop that reads and round-trips without the platform's extra fields.

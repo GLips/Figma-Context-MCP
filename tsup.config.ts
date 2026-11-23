@@ -3,7 +3,7 @@ import type { Plugin } from "esbuild";
 // @ts-expect-error — plain .mjs generator with no declarations; this config is outside tsconfig's `include`.
 import { buildSandboxPreambleModule } from "./plugin/src/preamble/index.mjs";
 // @ts-expect-error — plain .mjs build script with no declarations.
-import { buildShippedFigmaPlugin } from "./plugin/build.mjs";
+import { buildFigmaPluginBundles, buildShippedFigmaPlugin } from "./plugin/build.mjs";
 // @ts-expect-error — shared build helper is plain .mjs.
 import { copyDistributionLicenses, licenseBanner } from "./scripts/distribution-licenses.mjs";
 
@@ -81,11 +81,12 @@ export default defineConfig({
           }
           copyDistributionLicenses(process.cwd(), "dist");
           // The package carries the Figma plugin, built from this checkout with this version, for
-          // the server to install (src/commercial/plugin-bridge/plugin-folder.ts). Not in dev: the
-          // dev server would install unreleased code under the release's number into the real
-          // folder, where the release itself would then count it current. Dev imports
-          // plugin/manifest.json instead.
-          if (!isDev) await buildShippedFigmaPlugin("dist/figma-plugin");
+          // the server to install (src/commercial/plugin-bridge/plugin-folder.ts). Dev builds it on
+          // every rebuild too, so the dev server installs the current code into the real folder;
+          // its build hash differs from the release's, so a release server replaces it in turn.
+          // Dev also refreshes plugin/dist, for a plugin imported from plugin/manifest.json.
+          await buildShippedFigmaPlugin("dist/figma-plugin");
+          if (isDev) await buildFigmaPluginBundles("plugin/dist");
         });
       },
     } satisfies Plugin,

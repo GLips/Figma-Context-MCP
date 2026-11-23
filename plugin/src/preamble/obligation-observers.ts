@@ -17,6 +17,8 @@ import { unrotatedCornerOf } from "./pivot.js";
 import { normalizePathData } from "./path.js";
 import { AXES, layoutModeOf, type Axis } from "./layout-mode.js";
 import { readKey } from "./identity.js";
+import { describeExportSettings } from "./export-settings.js";
+import { scrollAxesOf, type ScrollAxes } from "./ir.js";
 import { fontHonoursWords } from "./fonts.js";
 import { toFigmaPaint, boundSolidPlaceholder, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import type { ApplySpan, StyleSlot } from "./apply-span.js";
@@ -374,7 +376,7 @@ function declaredPropertiesAround(node: any): Set<string> {
 }
 
 // Path data compared up to the box it is drawn in: Figma re-scales a path's coordinates whenever its
-// box is resized, and a redrawn path keeps the box it had (bridge applyVectorPath).
+// box is resized, and a redrawn path keeps its box or takes a scaled one (bridge writeLivePathGeometry).
 function boxNormalizedPath(data: string): string {
   const normalized = normalizePathData(data);
   const numbers = normalized.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
@@ -399,6 +401,7 @@ interface ObligationReadings {
   blendMode: string | undefined;
   visible: boolean;
   locked: boolean;
+  exportSettings: string;
   pluginKey: string;
   opacity: BindableReading;
   paintStack: { holds: boolean; ended: string };
@@ -409,6 +412,7 @@ interface ObligationReadings {
   effects: { held: string; styleId: string };
   rotation: number;
   clip: boolean | undefined;
+  scrolls: Required<ScrollAxes>;
   annotations: string;
   variableModes: Readonly<Record<string, string>>;
   characters: string;
@@ -490,6 +494,12 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
   blendMode: equalityObserver((node) => node.blendMode, (held, asked) => held === asked || (asked === "NORMAL" && held === "PASS_THROUGH")),
   visible: equalityObserver((node) => node.visible),
   locked: equalityObserver((node) => node.locked),
+  exportSettings: {
+    read: (node: any) => describeExportSettings(node.exportSettings ?? []),
+    realizes: (held, asked) => held === describeExportSettings(asked),
+    describeRequest: (request) => describeExportSettings(request),
+    describeReading: (reading) => reading,
+  },
   pluginKey: equalityObserver((node) => readKey(node)),
   opacity: bindableObserver("opacity", 1),
   paintStack: {
@@ -555,6 +565,13 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
     describeReading: (reading) => String(pixelRound(reading)),
   },
   clip: equalityObserver((node) => node.clipsContent),
+  // Only the axes the call named: one it left out may scroll or not.
+  scrolls: {
+    read: (node: any) => scrollAxesOf(node.overflowDirection),
+    realizes: (held, asked) => (asked.x === undefined || asked.x === held.x) && (asked.y === undefined || asked.y === held.y),
+    describeRequest: (request) => JSON.stringify(request),
+    describeReading: (reading) => JSON.stringify(reading),
+  },
   annotations: {
     read: (node: any) => stableStringify((node.annotations ?? []).map((a: any) => ({
       text: a.labelMarkdown ?? a.label ?? undefined,
