@@ -495,6 +495,14 @@ function overrideEntriesOf(route: OverrideRoute, words: { overrides?: Record<str
       entries.set(path, { key, path, sublayer, delta, where, contentAt });
       continue;
     }
+    // Compiled content carries the key it was written under, so two lists never compare equal:
+    // one slot's content stated twice is refused as that, not as a disagreement.
+    if (own(stated.delta, SLOT_CONTENT_WORD) !== undefined && own(delta, SLOT_CONTENT_WORD) !== undefined) {
+      throw new FlcmError("authoring",
+        JSON.stringify(stated.key) + " and " + JSON.stringify(key) + " name the same slot (" + JSON.stringify(path) + ") and both state its content. State it once.",
+        { path: contentAt, node: siteOf(route) },
+      );
+    }
     const merged = mergeAgreeingOverrideWords(stated.delta, delta, (word) => new FlcmError("authoring",
       JSON.stringify(stated.key) + " and " + JSON.stringify(key) + " name the same layer (" + JSON.stringify(path) + ") and give different values for " + word + ". Keep one of them.",
       { path: where + "." + word, node: siteOf(route) },
@@ -527,7 +535,11 @@ function variantLabel(component: any): string {
   return set ? set.name + " (" + component.name + ")" : component.name;
 }
 
-// A key an id-shaped string is an id path, as a read prints it; any other key is a name path.
+// Each listed match searches for its own unique name path, so a key hitting every cell of a big
+// table lists a few rather than spending the call on all of them.
+const MATCHES_SHOWN = 6;
+
+// An id-shaped key is an id path, as a read prints it; any other key is a name path.
 function resolveOverrideKey(route: OverrideRoute, key: string, where: string): { path: string; sublayer: any } {
   if (isNodeIdShaped(key)) return { path: key, sublayer: sublayerOrRefuse(route, key, where) };
   const tree = route.layers();
@@ -536,7 +548,8 @@ function resolveOverrideKey(route: OverrideRoute, key: string, where: string): {
   const label = variantLabel(route.variant);
   if (hits.length > 1) {
     throw new FlcmError("authoring",
-      JSON.stringify(key) + " matches " + hits.length + " layers in " + label + ": " + hits.map((l) => layerKeySentence(tree, l)).join(", ") + ". Use one of these keys.",
+      JSON.stringify(key) + " matches " + hits.length + " layers in " + label + ": " + hits.slice(0, MATCHES_SHOWN).map((l) => layerKeySentence(tree, l)).join(", ") +
+        (hits.length > MATCHES_SHOWN ? ", and " + (hits.length - MATCHES_SHOWN) + " more" : "") + ". Use one of these keys.",
       { path: where, node: siteOf(route) },
     );
   }

@@ -39,11 +39,10 @@ const copy = () => ({ type: "FRAME", name: "Copy", layout: { mode: "column" }, c
   { type: "TEXT", name: "Title", text: "Title" }, { type: "TEXT", name: "Body", text: "Body" },
   { type: "INSTANCE", componentId: badge.id, name: "Badge" },
 ] });
+// Each keeps its sweepable name until the set holds it, so a failure before then leaks nothing.
 const variant = async (variantName, children, left) => {
   const frame = await flcm.render({ type: "FRAME", name: name(variantName), left, layout: { mode: "column", gap: 8, padding: 12 }, children });
-  const component = figma.createComponentFromNode(await live(frame));
-  component.name = variantName;
-  return component;
+  return figma.createComponentFromNode(await live(frame));
 };
 const take = await variant("Verdict=Take", [
   { type: "FRAME", name: "Header", layout: { mode: "row" }, children: [{ type: "TEXT", name: "Title", text: "Header" }] },
@@ -52,6 +51,8 @@ const take = await variant("Verdict=Take", [
 ], 0);
 const calm = await variant("Verdict=Calm", [copy()], 300);
 const set = figma.combineAsVariants([take, calm], figma.currentPage);
+take.name = "Verdict=Take";
+calm.name = "Verdict=Calm";
 set.name = name("Verdict Card");
 check("the variants share no Title id", named(take, ["Copy", "Title"]).id === named(calm, ["Copy", "Title"]).id, false);
 
