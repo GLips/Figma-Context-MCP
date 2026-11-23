@@ -20,6 +20,7 @@ import {
   type SceneTokenResolver,
 } from "./node-to-snapshot.js";
 import { readSceneFieldsOf, sceneChildLayoutOf, type SceneFieldName } from "./scene-fields.js";
+import type { ThreadPacer } from "../thread-pacer.js";
 import type { CommentCounts, SceneReadRoot } from "./scene-read.js";
 
 /** What a slim hit reads, each only where its type declares it and its parent applies it. */
@@ -45,18 +46,20 @@ export async function readSlimLayouts(
   hits: readonly SceneReadRoot[],
   resolveToken: SceneTokenResolver,
   comments: CommentCounts,
+  pace?: ThreadPacer,
 ): Promise<SimplifiedNode[]> {
   const placements = new Map<string, PlacementContext>();
   const byParent = new Map<string, PlacementContext>();
   const snapshots: NodeSnapshot[] = [];
   for (const { node, parent } of hits) {
+    for (let pause = pace?.due(); pause; pause = pace?.due()) await pause;
     snapshots.push(await slimSnapshot(node, parent, resolveToken, comments));
     if (!parent) continue;
     let placement = byParent.get(parent.id);
     if (!placement) byParent.set(parent.id, (placement = scenePlacement(parent)));
     placements.set(node.id, placement);
   }
-  return (await simplify(snapshots, { placements })).nodes;
+  return (await simplify(snapshots, { placements, scheduler: pace?.due })).nodes;
 }
 
 async function slimSnapshot(

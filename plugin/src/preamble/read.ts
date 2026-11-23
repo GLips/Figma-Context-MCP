@@ -20,6 +20,8 @@ import { isReadableSceneNode, readableChildren } from "./scene-readability.js";
 import { warnings } from "./warnings.js";
 import { judgeVariantBindingGaps } from "./canvas-conditions.js";
 import { mapInBatches } from "./batches.js";
+import { createThreadPacer, type ThreadPacer } from "../thread-pacer.js";
+import { untilCancelled } from "./host.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
 import { uniquelyNamedModes } from "./variable-modes.js";
@@ -60,6 +62,7 @@ function liveTokenResolver(): SceneTokenResolver {
 async function simplifyScene(
   nodes: readonly (PageNode | SceneNode)[],
   unreadable: UnreadableSink,
+  pace: ThreadPacer,
   categories?: ReadonlyMap<string, string>,
   depth?: number,
 ): Promise<import("@framelink/core").SimplifyResult> {
@@ -73,18 +76,38 @@ async function simplifyScene(
     depth,
     countDescendants: (node) => (nativeSceneNode(node as SceneNode) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: [] }).length,
     timings,
+    pace,
   });
-  await timeSceneReadPhase("register", timings, () => {
-    for (const node of full.nodes) registerNode(node);
-    for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
+  await timeSceneReadPhase("register", timings, async () => {
+    const trees = [...full.nodes, ...Object.values(full.components).flatMap((entry) => entry.children ?? [])];
+    for (const node of childrenFirst(trees)) {
+      for (let pause = pace.due(); pause; pause = pace.due()) await pause;
+      registerRead(node, () => projectNames(projectReadNode(node, full)));
+    }
     registerRead(full.components, () => project(full).components);
   });
-  recordSceneReadPhases(nodes.length, timings);
+  recordSceneReadPhases(nodes.length, timings, pace.stats());
   return full;
-  function registerNode(node: SimplifiedNode): void {
-    registerRead(node, () => projectNames(projectReadNode(node, full)));
-    for (const child of node.children ?? []) registerNode(child);
+}
+
+/**
+ * Every node of `trees`, each after all of its descendants. Registering captures a node's whole
+ * subtree unless its descendants were captured already, so children first keeps every registration
+ * to the node's own fields, a stretch a pause can split.
+ */
+function childrenFirst(trees: readonly SimplifiedNode[]): SimplifiedNode[] {
+  const parentsFirst: SimplifiedNode[] = [];
+  const stack = [...trees];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    parentsFirst.push(node);
+    if (node.children) stack.push(...node.children);
   }
+  return parentsFirst.reverse();
+}
+
+// A read stops at its next pause once its run is cancelled: a pause is when the CANCEL can arrive.
+function readPacer(verb: string): ThreadPacer {
+  return createThreadPacer((pause) => untilCancelled(`flcm.${verb}`, pause));
 }
 
 // A page's parent is the document, which gives a read no context.
@@ -142,7 +165,7 @@ export async function get(target: Target, options?: GetOptions): Promise<GetResu
   const depth = readGetDepth(options);
   const node = await resolveTarget(target);
   const unreadable: UnreadableSink = new Set();
-  const full = await simplifyScene([node], unreadable, undefined, depth);
+  const full = await simplifyScene([node], unreadable, readPacer("get"), undefined, depth);
   reportUnreadable("get", unreadable);
   judgeVariantBindingGaps(node);
   const { nodes, components } = full;
@@ -233,7 +256,7 @@ function projectSlim(node: SceneNode, simplified: SimplifiedNode, categories: Re
 }
 
 // Each hit read alone, under its live parent. Empty stays empty without reading anything.
-async function projectHits(hits: readonly SceneNode[], unreadable: UnreadableSink): Promise<SlimHandle[]> {
+async function projectHits(hits: readonly SceneNode[], unreadable: UnreadableSink, pace: ThreadPacer): Promise<SlimHandle[]> {
   const readable = hits.filter((hit) => {
     if (isReadableSceneNode(hit)) return true;
     unreadable.add(hit.id);
@@ -241,14 +264,23 @@ async function projectHits(hits: readonly SceneNode[], unreadable: UnreadableSin
   });
   if (!readable.length) return [];
   const categories = await readAnnotationCategoryNames();
-  const layouts = await readSlimLayouts(readable.map(inContext), liveTokenResolver(), await readCommentCounts());
-  return readable.map((hit, i) => projectSlim(hit, layouts[i], categories));
+  const layouts = await readSlimLayouts(readable.map(inContext), liveTokenResolver(), await readCommentCounts(), pace);
+  return projectSlims(readable.map((hit, i) => [hit, layouts[i]]), categories, pace);
+}
+
+async function projectSlims(read: readonly [SceneNode, SimplifiedNode][], categories: ReadonlyMap<string, string>, pace: ThreadPacer): Promise<SlimHandle[]> {
+  const slims: SlimHandle[] = [];
+  for (const [hit, simplified] of read) {
+    for (let pause = pace.due(); pause; pause = pace.due()) await pause;
+    slims.push(projectSlim(hit, simplified, categories));
+  }
+  return slims;
 }
 
 // The predicate path of find. Each candidate is handed its full read shape, as `get` would give it. Only
 // the outermost candidates are read, each with its subtree under its own parent, in one read sharing
 // one pass over component definitions; a nested candidate's shape is its node inside that read.
-async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: ReadPredicate, unreadable: UnreadableSink): Promise<SlimHandle[]> {
+async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: ReadPredicate, unreadable: UnreadableSink, pace: ThreadPacer): Promise<SlimHandle[]> {
   if (hits.length > FIND_MATERIALIZE_CAP) {
     throw new FlcmError(
       "authoring",
@@ -258,12 +290,12 @@ async function filterByPredicate(hits: SceneNode[], root: ScanRoot, predicate: R
   }
   if (!hits.length) return [];
   const categories = await readAnnotationCategoryNames();
-  const { nodes } = await simplifyScene(outermost(hits, root), unreadable, categories);
+  const { nodes } = await simplifyScene(outermost(hits, root), unreadable, pace, categories);
   const read = readHits(hits, indexById(nodes), unreadable);
   // Awaited because an async predicate's Promise is always truthy. Batched, so a predicate that calls flcm
   // per candidate doesn't open thousands of reads at once.
-  const verdicts = await mapInBatches(read, ([, simplified]) => callAgentCode(predicate, simplified));
-  return read.filter((_, i) => verdicts[i]).map(([hit, simplified]) => projectSlim(hit, simplified, categories));
+  const verdicts = await mapInBatches(read, ([, simplified]) => callAgentCode(predicate, simplified), pace);
+  return projectSlims(read.filter((_, i) => verdicts[i]), categories, pace);
 }
 
 // The candidates with no candidate above them, up to the scan root.
@@ -335,17 +367,20 @@ export async function find(query: FindQuery = {}, predicate?: ReadPredicate): Pr
     );
   }
   const root = await resolveScanRoot(query.within);
+  const pace = readPacer("find");
   // findAllWithCriteria, not findAll(callback): Figma's own walk crashes the whole search when a
   // callback reads a node it lists but cannot read. Collecting first lets each node be checked.
+  // One native call, so it holds the thread whole: about 0.4 s on a 40,000-node page.
   const unreadable: UnreadableSink = new Set();
   // A key facet narrows natively, so Figma never hands over the rest of a large page.
   const candidates = query.key ? keyedDescendants(root) : root.findAllWithCriteria({ types: [] });
-  const hits = candidates.filter((node) => {
-    if (isReadableSceneNode(node)) return matchesQuery(node, query);
-    unreadable.add(node.id);
-    return false;
-  });
-  const result = predicate ? await filterByPredicate(hits, root, predicate, unreadable) : await projectHits(hits, unreadable);
+  const hits: SceneNode[] = [];
+  for (const node of candidates) {
+    for (let pause = pace.due(); pause; pause = pace.due()) await pause;
+    if (!isReadableSceneNode(node)) unreadable.add(node.id);
+    else if (matchesQuery(node, query)) hits.push(node);
+  }
+  const result = predicate ? await filterByPredicate(hits, root, predicate, unreadable, pace) : await projectHits(hits, unreadable, pace);
   reportUnreadable("find", unreadable);
   return result;
 }
@@ -376,7 +411,7 @@ export async function selection(): Promise<SlimHandle[]> {
   invalidateSceneAccess();
   const selected = figma.currentPage.selection;
   const unreadable: UnreadableSink = new Set();
-  const result = await projectHits(selected, unreadable);
+  const result = await projectHits(selected, unreadable, readPacer("selection"));
   reportUnreadable("selection", unreadable);
   return result;
 }

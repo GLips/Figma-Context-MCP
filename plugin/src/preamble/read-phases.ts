@@ -12,6 +12,8 @@
  * which a live probe reads and clears.
  */
 
+import type { ThreadPaceStats } from "../thread-pacer.js";
+
 /** A plugin read's phases, in order. `register` is the read verbs' own step after the core. */
 export type SceneReadPhase = "snapshot" | "definitions" | "comments" | "simplify" | "register";
 
@@ -36,8 +38,8 @@ export async function timeSceneReadPhase<T>(
   }
 }
 
-/** One read's entry on `globalThis.__flcmReadPhases`. */
-export interface SceneReadPhaseEntry extends SceneReadTimings {
+/** One read's entry on `globalThis.__flcmReadPhases`, with how it shared Figma's thread (thread-pacer.ts). */
+export interface SceneReadPhaseEntry extends SceneReadTimings, ThreadPaceStats {
   roots: number;
 }
 
@@ -48,9 +50,9 @@ export interface SceneReadPhaseEntry extends SceneReadTimings {
 const READ_PHASES_KEPT = 100;
 
 /** Append one finished read's split for a probe to collect, keeping only the latest entries. */
-export function recordSceneReadPhases(roots: number, timings: SceneReadTimings): void {
+export function recordSceneReadPhases(roots: number, timings: SceneReadTimings, pace: ThreadPaceStats): void {
   const global = globalThis as { __flcmReadPhases?: SceneReadPhaseEntry[] };
   const entries = (global.__flcmReadPhases ??= []);
-  entries.push({ roots, ...timings });
+  entries.push({ roots, ...timings, ...pace });
   if (entries.length > READ_PHASES_KEPT) entries.splice(0, entries.length - READ_PHASES_KEPT);
 }

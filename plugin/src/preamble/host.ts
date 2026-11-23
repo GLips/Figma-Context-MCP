@@ -221,9 +221,10 @@ export function isThenable(value: unknown): value is PromiseLike<unknown> {
 
 /**
  * `call`, unless the run is cancelled while it is pending: then a run-ended error naming
- * `operation`. The cancel listener goes once either settles, so settled calls leave none behind.
+ * `operation`, a Figma call or a read paused for Figma. The cancel listener goes once either
+ * settles, so settled calls leave none behind.
  */
-export function untilCancelled<T>(operation: `figma.${string}`, call: PromiseLike<T>): Promise<T> {
+export function untilCancelled<T>(operation: `figma.${string}` | `flcm.${string}`, call: PromiseLike<T>): Promise<T> {
   const host = currentHost();
   if (!host) return Promise.resolve(call);
   return new Promise<T>((resolve, reject) => {

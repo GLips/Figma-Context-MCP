@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import type { ThreadPacer } from "../thread-pacer.js";
 import { snapshotGridTracks } from "./grid-tracks.js";
 // node-to-snapshot — the plugin adapter to `NodeSnapshot` (Invariant 2), the counterpart of the REST
 // adapter (src/adapters/rest/decode/node-to-snapshot.ts). It decodes plugin-native forms DIRECTLY onto the
@@ -423,6 +424,8 @@ export interface SceneSnapshotOptions {
   /** The node's live parent, when it should keep the sizing and position it has there. */
   parent?: SceneNodeLike;
   limit?: SceneReadLimit;
+  /** Asked before each node, so a long walk hands Figma its thread back (thread-pacer.ts). */
+  pace?: ThreadPacer;
 }
 
 /** The walk's shared state, the same object for every node of one walk. */
@@ -431,6 +434,7 @@ interface SceneWalk {
   mainComponents?: MainComponentSink;
   annotationCategories: ReadonlyMap<string, string>;
   unreadable?: UnreadableSink;
+  pace?: ThreadPacer;
 }
 
 /**
@@ -441,10 +445,10 @@ interface SceneWalk {
 export async function sceneNodeToSnapshot(
   node: SceneNodeLike,
   resolveToken: SceneTokenResolver,
-  { mainComponents, annotationCategories = new Map(), unreadable, parent, limit = READ_EVERYTHING }: SceneSnapshotOptions = {},
+  { mainComponents, annotationCategories = new Map(), unreadable, parent, limit = READ_EVERYTHING, pace }: SceneSnapshotOptions = {},
 ): Promise<NodeSnapshot> {
   const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
-  return sceneSubtreeToSnapshot(node, node.name, space, limit, { resolveToken, mainComponents, annotationCategories, unreadable });
+  return sceneSubtreeToSnapshot(node, node.name, space, limit, { resolveToken, mainComponents, annotationCategories, unreadable, pace });
 }
 
 /**
@@ -538,6 +542,8 @@ async function sceneSubtreeToSnapshot(
   walk: SceneWalk,
 ): Promise<NodeSnapshot> {
   const { resolveToken, mainComponents, annotationCategories, unreadable } = walk;
+  // Before this node's reads: a pending pause holds every sibling branch here, so the thread goes free.
+  for (let pause = walk.pace?.due(); pause; pause = walk.pace?.due()) await pause;
   // Every property below comes out of `fields`, read once; only the on-demand ones (scene-fields.ts)
   // go back to the node, behind the value that asks for them.
   const type = node.type;
@@ -565,6 +571,8 @@ async function sceneSubtreeToSnapshot(
     else readable.push(sceneSubtreeToSnapshot(child, childName, childSpace, childLimit, walk));
   }
   const children = await Promise.all(readable);
+  // Again before decoding this node: a parent's decode runs as its children settle, after every check above.
+  for (let pause = walk.pace?.due(); pause; pause = walk.pace?.due()) await pause;
 
   const { width, height, strokeWeight, cornerRadius, layoutMode } = fields;
   const styleIds = styleSlotIds(fields);
