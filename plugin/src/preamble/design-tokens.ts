@@ -29,7 +29,7 @@ import { mapInBatches } from "./batches.js";
 import { liveFontWords } from "./fonts.js";
 import { decodeSceneEffect, decodeScenePaints, decodeSegmentStyle } from "./node-to-snapshot.js";
 import {
-  foldPaintStack, formatSolidColor, pixelRound, simplifyEffectStack, simplifyLiteralTextStyle,
+  cssColorFromSnapshot, foldPaintStack, pixelRound, printCssColor, UNIT_CSS_BOX, simplifyEffectStack, simplifyLiteralTextStyle,
   styleReference, variableReference,
 } from "@framelink/core";
 import type { SnapshotTokenRef } from "@framelink/core/snapshot";
@@ -291,7 +291,7 @@ class VariableDescriber {
     if (typeof raw === "string" || typeof raw === "boolean") return raw;
     if ("type" in raw && raw.type === "VARIABLE_ALIAS") return variableReference(await this.ref(raw.id));
     const { r, g, b } = raw as RGB;
-    return formatSolidColor({ r, g, b, a: "a" in raw ? raw.a : 1 });
+    return printCssColor(cssColorFromSnapshot({ r, g, b, a: "a" in raw ? raw.a : 1 }));
   }
 }
 
@@ -314,7 +314,7 @@ async function styleValue(style: ListedStyle, variables: VariableDescriber): Pro
     for (const paint of paints) {
       if (paint.type === "SOLID" && paint.colorVariable) paint.colorVariable = await variables.ref(paint.colorVariable.id);
     }
-    return foldPaintStack(paints);
+    return foldPaintStack(paints, UNIT_CSS_BOX);
   }
   if (style.type === "EFFECT") {
     const effects = simplifyEffectStack(style.effects.map((e) => decodeSceneEffect(e)), false);

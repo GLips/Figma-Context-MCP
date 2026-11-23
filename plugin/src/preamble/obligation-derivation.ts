@@ -127,7 +127,7 @@ function spelledWord(ctx: DerivationContext, word: string): string {
 // Only the variable is resolved here: the native paint needs the box the paint lands on, which only
 // observing the canvas knows.
 function obligedPaintOf(paint: WritePaint, tokens: ResolvedTokens): ObligedPaint {
-  if (paint.kind !== "solid" || !paint.colorVariable) return paint;
+  if (paint.kind !== "boundSolid") return paint;
   const { colorVariable, ...literal } = paint;
   return { ...literal, variableId: variableFor(colorVariable, tokens).id };
 }

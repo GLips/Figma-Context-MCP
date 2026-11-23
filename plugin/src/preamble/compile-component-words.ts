@@ -16,7 +16,7 @@ import { rejectUnknownKeys, rejectNonDeltaWords, own, words } from "./validate.j
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 
-// The authoring surface (verb Props + gradient/effects sugar) is defined ONCE in schema.ts as zod schemas
+// The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 

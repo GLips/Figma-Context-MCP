@@ -352,7 +352,7 @@ const SECTION_CONTENT: Record<FlcmReferenceSection, SectionContent> = {
     body: () =>
       `\`flcm\` exposes exactly these. Nothing else is on the \`flcm\` object.\n\n${verbTable()}\n\n` +
       "Nodes are data with type FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, VECTOR or INSTANCE. " +
-      "gradient, image and effects produce reusable values for props.\n\n" +
+      "image and effects produce reusable values for props.\n\n" +
       `### Children and composition\n\n${CHILDREN}\n\n` +
       `### render(), keys & handles\n\n${RENDER_KEYS}\n\n` +
       `### Tree shape — placing, moving, removing\n\n${STRUCTURE_INTRO}\n\n${STRUCTURE_RULES}\n\n` +
@@ -399,10 +399,10 @@ const SECTION_CONTENT: Record<FlcmReferenceSection, SectionContent> = {
   values: {
     title: "Values — colors, gradients, images, effects, tokens, vector art",
     blurb:
-      "the CSS subset, paint and flcm.gradient, flcm.image, flcm.effects, variable and style references, and svg/path vector art",
+      "the CSS subset (colors, gradients), paint stacks, flcm.image, flcm.effects, variable and style references, and svg/path vector art",
     body: () =>
       `### The CSS subset\n\n${demoteHeadings(CSS_SUBSET)}\n\n` +
-      `### Paint & gradients\n\n${PAINT_INTRO}\n\n#### flcm.gradient fields\n\n${propTable(FIELD_GROUPS.gradient)}\n\n` +
+      `### Paint\n\n${PAINT_INTRO}\n\n` +
       `### Images\n\n${IMAGE_INTRO}\n\n${IMAGE_REF_REUSE}\n\n#### flcm.image opts\n\n${propTable(FIELD_GROUPS.image)}\n\n` +
       `### Effects\n\n${EFFECTS_INTRO}\n\n#### flcm.effects fields\n\n${propTable(FIELD_GROUPS.effects)}\n\n` +
       `### Variables and styles\n\n${TOKENS}\n\n` +

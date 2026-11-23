@@ -91,11 +91,16 @@ export function takeLandedPageRoots(): any[] {
   return roots;
 }
 
-/** `from` was replaced by `to` mid-verb (createComponentFromNode). */
+/**
+ * `from` was replaced by `to` mid-verb (createComponentFromNode). An authored root from any verb of
+ * the run is judged afresh: a condition an earlier verb raised stays on `from`, which the run's end prunes.
+ */
 export function retargetLandedPageRoot(from: { id: string }, to: any): void {
-  if (landed.delete(from.id)) landed.set(to.id, to);
+  landed.delete(from.id);
   const subject = subjects.get(from.id);
-  if (subject !== undefined) subjects.set(to.id, subject);
+  if (subject === undefined) return;
+  subjects.set(to.id, subject);
+  landed.set(to.id, to);
 }
 
 /**

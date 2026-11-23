@@ -33,6 +33,7 @@ import type { WriteAnnotation } from "./annotations.js";
 import type {
   SimplifiedComponentEntry, SimplifiedDimension, SimplifiedLayout, SimplifiedNode,
   SimplifiedEffects, SimplifiedFill, SimplifiedTextStyle, StyleReference, VariableReference,
+  CssBlendMode, CssPaint, FigmaBlendModeName, PrintedCssGradientLeaf, PrintedCssSolidLeaf,
 } from "@framelink/core";
 
 // The node types createable through the plugin API, enumerated explicitly. Not every figma-mcp/REST
@@ -88,19 +89,14 @@ export interface StyleInput { style: TokenIdentityInput; value?: unknown }
 // uncovered text words it keeps.
 interface WriteStyles { fill?: StyleRef; stroke?: StyleRef; effect?: StyleRef }
 
-interface Rgb { r: number; g: number; b: number }
+// An effect's colour, until the effects codec (fig-188 S2) gives effects CssColor.
 export interface Rgba { r: number; g: number; b: number; a: number }
 
-// ---- Paint currency (Figma-domain). A solid carries its alpha on `opacity` (Figma stores paint alpha
-// there, not in the color). A gradient carries the computed 2x3 transform and stops — the angle→matrix
-// math is already done (paint.ts), so the bridge maps straight to a plugin Paint. Every kind may carry a
-// per-paint `blendMode`; absent means NORMAL. ----
-// `colorVariable` binds the color; `color` is then only the placeholder the bind replaces.
-export interface WriteSolid { kind: "solid"; color: Rgb; opacity: number; blendMode?: WriteBlendMode; colorVariable?: VariableRef }
-export type GradientType = "GRADIENT_LINEAR" | "GRADIENT_RADIAL" | "GRADIENT_ANGULAR" | "GRADIENT_DIAMOND";
-export type Transform = [[number, number, number], [number, number, number]];
-export interface GradientStop { position: number; color: Rgba }
-export interface WriteGradient { kind: "gradient"; type: GradientType; transform: Transform; stops: GradientStop[]; blendMode?: WriteBlendMode }
+// ---- Paint currency. A literal solid or gradient is the codec's CssPaint: a CSS gradient stays CSS
+// until the paint flush resolves it against its node's final box (paint.ts). A bound solid is
+// plugin-only: the bind writes the variable's value, so it carries no colour. `blendMode` on these
+// is the Figma enum; absent means NORMAL. ----
+export interface WriteBoundSolid { kind: "boundSolid"; colorVariable: VariableRef; opacity: number; blendMode?: WriteBlendMode }
 
 // ---- Image paint currency. Unlike solid/gradient, an image paint is NOT self-contained: turning it into a
 // plugin ImagePaint needs the raster BYTES, and the sandbox never touches the network (manifest
@@ -139,7 +135,12 @@ export interface WriteImageHash extends WriteImageAdjustments {
   scalingFactor?: number;
 }
 export type WriteImage = WriteImageUrl | WriteImageHash;
-export type WritePaint = WriteSolid | WriteGradient | WriteImage;
+/**
+ * A Figma-native paint pasted with `visible: false`. It lands hidden, so it stays editable in Figma.
+ * Only a native paint spells one, so it never names a url image (nothing to prefetch).
+ */
+export interface WriteHiddenPaint { kind: "hidden"; paint: CssPaint | WriteBoundSolid | WriteImageHash }
+export type WritePaint = CssPaint | WriteBoundSolid | WriteImage | WriteHiddenPaint;
 
 // A node's (or run's) paint for ONE slot: an ordered stack, TOP FIRST — index 0 paints over index 1 —
 // which is CSS order and exactly the order a read emits, so a `get` result pastes straight back. A
@@ -166,14 +167,14 @@ export function paintSitesOf(props: WriteProps): PaintSite[] {
   return sites;
 }
 
-// ---- Author input shapes for a fill/stroke leaf. An author passes a CSS color/gradient string, the
-// read-form { type, gradient } / { type: "SOLID", color, blendMode } objects, OR an already-typed
-// WritePaint (what flcm.gradient() returns). `blendMode` on a read-form leaf is a CSS blend keyword.
-// These live here (the figma-free type hub) rather than in css.ts so the schema module can source them
-// via `import type` without dragging css.ts's parsers — and their Figma-typings — into a typecheck. ----
-export interface WriteGradientFill { type: GradientType; gradient: string; blendMode?: string }
-// The read's spelling of a solid that doesn't blend normally — a normal solid is a bare color string.
-interface ReadSolidFill { type: "SOLID"; color: string; blendMode?: string }
+// ---- Author input shapes for a fill/stroke leaf: a CSS color/gradient string, the read-form
+// { type, gradient } / { type: "SOLID", color, blendMode } objects, a variable, a read image fill, or
+// what flcm.image() returns. `blendMode` on a read-form leaf is a CSS blend keyword. They live here
+// (the figma-free type hub) so the schema can source them without the parsers. ----
+// Both are the codec's printed leaves, taken as input: a blend may also be written as normal (or
+// omitted on a solid), which the read never prints.
+export type WriteGradientFill = Omit<PrintedCssGradientLeaf, "blendMode"> & { blendMode?: CssBlendMode };
+type ReadSolidFill = Omit<PrintedCssSolidLeaf, "blendMode"> & { blendMode?: CssBlendMode };
 // The read shape's image-fill leaf. Named here (rather than sniffed inline at the parser) so the
 // normalizer can type what it hands back; the extra read-only keys it carries (css hints,
 // imageDownloadArguments) are irrelevant to the parse and deliberately unnamed.
@@ -183,10 +184,10 @@ export interface ReadImageFill {
 }
 // A solid whose color is a variable — the read's spelling when a bound solid carries its own opacity or blend.
 interface BoundSolidFill { type: "SOLID"; color: VariableInput; opacity?: number; blendMode?: string }
-export type FillLeaf = string | WriteGradientFill | ReadSolidFill | BoundSolidFill | ReadImageFill | VariableInput | WritePaint;
+export type FillLeaf = string | WriteGradientFill | ReadSolidFill | BoundSolidFill | ReadImageFill | VariableInput | WriteImageUrl;
 // A paint slot takes one leaf, or an ARRAY of them — a paint stack, top first, the same order a read
 // emits (WritePaintStack). The composite this exists for is a photograph under a legibility scrim:
-// `fill: [flcm.gradient({...}), flcm.image(url)]`.
+// `fill: ["linear-gradient(…)", flcm.image(url)]`.
 export type FillInput = FillLeaf | FillLeaf[] | StyleInput;
 
 // ---- Effect currency (Figma-domain). A blur's radius is ALREADY the Figma radius — the ×2 CSS-blur
@@ -315,14 +316,9 @@ export interface CornerRadii<T = number> { topLeft: T; topRight: T; bottomRight:
 export type ConstraintX = WordValue<"constraintX">;
 export type ConstraintY = WordValue<"constraintY">;
 
-// ---- Blend mode (node `mixBlendMode`, paint `blendMode`). The CSS mix-blend-mode names normalize to
-// Figma's BlendMode enum at the css.ts boundary; this is the resolved Figma-domain currency. A SUBSET of
-// Figma's BlendMode — only the CSS-reachable modes (LINEAR_BURN/LINEAR_DODGE are CSS plus-darker/
-// plus-lighter) — so PASS_THROUGH (frame-grouping only) is deliberately absent.
-export type WriteBlendMode =
-  | "NORMAL" | "DARKEN" | "MULTIPLY" | "LINEAR_BURN" | "COLOR_BURN" | "LIGHTEN" | "SCREEN"
-  | "LINEAR_DODGE" | "COLOR_DODGE" | "OVERLAY" | "SOFT_LIGHT" | "HARD_LIGHT" | "DIFFERENCE"
-  | "EXCLUSION" | "HUE" | "SATURATION" | "COLOR" | "LUMINOSITY";
+// ---- Blend mode (node `mixBlendMode`, image and bound-solid paint `blendMode`): the Figma enum a CSS
+// mix-blend-mode keyword maps to. PASS_THROUGH (frame-grouping only) has no keyword, so it is absent. ----
+export type WriteBlendMode = FigmaBlendModeName;
 
 export interface WriteLayout {
   bounds?: Partial<Record<"minWidth" | "maxWidth" | "minHeight" | "maxHeight", Bindable | "none">>;

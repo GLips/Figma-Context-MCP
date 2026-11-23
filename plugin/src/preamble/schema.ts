@@ -36,7 +36,7 @@ import {
 } from "./vocabulary.js";
 export { INPUT_ALIASES };
 import type {
-  FillInput, WriteCssEffects, WritePaint, WriteEffect, Handle,
+  FillInput, WriteCssEffects, WriteImageUrl, WriteEffect, Handle,
   ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetOptions, GetResult, ReadNode,
   PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput,
   ComponentPropertyDefinitionEdits, ComponentPropertyBindingEdit,
@@ -61,13 +61,6 @@ type GapInput = number | string | VariableInput | { [K in NestedWord<"gap">]: Bi
 type SidesInput = { [K in NestedWord<"sides">]: BindableLength };
 type CornersInput = { [K in NestedWord<"corners">]: BindableLength };
 
-export type GradientStopInput = string | { color: string; pos?: number; position?: number };
-export type GradientSugar = {
-  type?: (typeof WORD_VALUES.gradientType)[number];
-  stops?: GradientStopInput[];
-  angle?: number;
-  at?: { x?: number; y?: number };
-};
 export type ShadowSugar =
   | true
   | { x?: number; y?: number; blur?: number; spread?: number; color?: string; inner?: boolean };
@@ -271,7 +264,7 @@ const PLACEMENT_FIELDS = fieldsFor(WORD_GROUPS.placement)({
 });
 
 const APPEARANCE_FIELDS = fieldsFor(WORD_GROUPS.appearance)({
-  fill: color('A CSS color or gradient string, flcm.gradient() or flcm.image(), a color { variable }, or an array stacked top first (see the values section). A paint { style } takes the whole slot. "none" removes it.', "paint | paint[] | { style }"),
+  fill: color('A CSS color or gradient string, flcm.image(), a color { variable }, or an array stacked top first (see the values section). A paint { style } takes the whole slot. "none" removes it.', "paint | paint[] | { style }"),
   stroke: color('Border paint, or a stack. A paint { style } takes the whole slot. "none" removes it.', "paint | paint[] | { style }"),
   strokeWidth: prop(
     z.union([z.number(), z.string(), variable, z.custom<SidesInput>()]),
@@ -712,18 +705,7 @@ const IMAGE_FIELDS = fieldsFor(WORD_GROUPS.image)({
 const ImageSchema = z.object(IMAGE_FIELDS);
 export type ImageOpts = z.infer<typeof ImageSchema>;
 
-// ---- gradient() / effects() sugar, documented as their own field tables. ----
-const GRADIENT_FIELDS = fieldsFor(WORD_GROUPS.gradient)({
-  type: prop(z.enum(WORD_VALUES.gradientType), 'Gradient type. Default "linear".'),
-  stops: prop(
-    z.custom<GradientStopInput[]>(),
-    'Color stops. Each is a color string ("#0B1020") or { color, pos } where pos is a percentage. With no pos, stops spread evenly. Required, non-empty.',
-    "array of color strings or { color, pos }",
-  ),
-  angle: prop(z.number(), "Linear only. Degrees; 180 = top→bottom (default).", "number (deg)"),
-  at: prop(z.object(fieldsFor(NESTED_WORDS.gradientAt)({ x: z.number().optional(), y: z.number().optional() })), "Radial only — the center, in percent. Default { x: 50, y: 50 }.", "{ x?, y? } percent"),
-});
-
+// ---- effects() sugar, documented as its own field table. ----
 const EFFECTS_FIELDS = fieldsFor(WORD_GROUPS.effects)({
   shadow: prop(
     z.custom<ShadowSugar | ShadowSugar[]>(),
@@ -795,11 +777,9 @@ export interface Flcm {
   // axes become the set's own `variant` properties — the ones INSTANCE's `componentProperties`
   // then select by.
   variants(entries: VariantEntryInput[], options: VariantsOptions): Promise<Handle>;
-  gradient(sugar: GradientSugar): WritePaint;
-  gradient(type: "linear" | "radial", stops: GradientStopInput[], angle?: number): WritePaint;
-  // A raster image fill value — like flcm.gradient, a paint you pass to any node's `fill`. The bytes are
-  // fetched server-side (the sandbox reaches nothing); an unfetchable/blocked/invalid url fails loud.
-  image(url: string, opts?: ImageOpts): WritePaint;
+  // A raster image fill value — a paint you pass to any node's `fill`. The bytes are fetched
+  // server-side (the sandbox reaches nothing); an unfetchable/blocked/invalid url fails loud.
+  image(url: string, opts?: ImageOpts): WriteImageUrl;
   effects(sugar: EffectsSugar): WriteEffect[];
   render(tree: NodeSpec): Promise<AuthoredTree>;
   // Nudge an existing node: apply a partial delta (same vocabulary as create — node-local props in
@@ -898,7 +878,6 @@ export const VERBS: VerbDoc[] = [
   {"category": "read", "signature": "await flcm.selection()", "builds": "slim handles[]", "args": "The current selection."},
   {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height, lines?, oneLineWidth? }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line."},
   {"category": "read", "signature": "await flcm.designTokens(from?)", "builds": "{ variables, styles, used, libraries }, { variables, styles } or { variables }", "args": "With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles."},
-  {"category": "value", "signature": "flcm.gradient(sugar)", "builds": "a paint value", "args": "{ type: linear or radial, stops, angle?, at? }. Also accepts (type, stops, angle?)."},
   {"category": "value", "signature": "flcm.image(url, options?)", "builds": "a paint value", "args": "Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb."},
   {"category": "value", "signature": "flcm.effects(sugar)", "builds": "effect values[]", "args": "CSS and Figma effect values for an effects prop."},
   {"category": "page", "signature": "await flcm.page.current()", "builds": "{ fileName, page, pages }", "args": "Current page and available pages."},
@@ -955,7 +934,6 @@ export const FIELD_GROUPS = {
   variantEntry: VARIANT_ENTRY_FIELDS,
   variantsOptions: VARIANTS_FIELDS,
   image: IMAGE_FIELDS,
-  gradient: GRADIENT_FIELDS,
   effects: EFFECTS_FIELDS,
 } as const satisfies Record<WordGroup | "edit", Record<string, z.ZodType>>;
 

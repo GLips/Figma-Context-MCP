@@ -19,7 +19,7 @@ import { buildFlexGap, convertAlignItems, convertJustifyContent } from "./layout
 import { buildGridChildPositioning, gridFacts, type GridFacts } from "./layout/grid.js";
 import { bindNumber, bindParts } from "./bound-values.js";
 import { variableReference } from "../tokens.js";
-import { resolveNodeCssBox } from "../css-values/box.js";
+import { resolveNodeCssBox } from "../css-values/index.js";
 import type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";
 
 export type { NodeGeometry, SimplifiedDimension, SimplifiedLayout } from "./layout/common.js";

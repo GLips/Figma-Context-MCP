@@ -1,0 +1,63 @@
+{
+  "name": "Gradient Geometry",
+  "nodes": [
+    {
+      "id": "40:1",
+      "name": "Linear 45deg wide",
+      "type": "RECTANGLE",
+      "width": 400,
+      "height": 100,
+      "fill": {
+        "type": "GRADIENT_LINEAR",
+        "gradient": "linear-gradient(45deg, #FF9933 0%, rgba(51, 26, 153, 0) 100%)"
+      }
+    },
+    {
+      "id": "40:2",
+      "name": "Radial Figma default wide",
+      "type": "RECTANGLE",
+      "width": 200,
+      "height": 100,
+      "fill": {
+        "type": "GRADIENT_RADIAL",
+        "gradient": "radial-gradient(ellipse 50% 50% at 50% 50%, #FF9933 0%, rgba(51, 26, 153, 0) 100%)"
+      }
+    },
+    {
+      "id": "40:3",
+      "name": "Radial circle glow",
+      "type": "RECTANGLE",
+      "width": 900,
+      "height": 900,
+      "fill": {
+        "type": "GRADIENT_RADIAL",
+        "gradient": "radial-gradient(ellipse 70.71% 70.71% at 50% 50%, #FF9933 0%, rgba(51, 26, 153, 0) 100%)"
+      }
+    },
+    {
+      "id": "40:4",
+      "name": "Diamond wide",
+      "type": "RECTANGLE",
+      "width": 400,
+      "height": 200,
+      "fill": {
+        "type": "GRADIENT_DIAMOND",
+        "gradient": "radial-gradient(ellipse 50% 50% at 50% 50%, #FF9933 0%, rgba(51, 26, 153, 0) 100%)"
+      }
+    },
+    {
+      "id": "40:5",
+      "name": "Angular rotated",
+      "type": "RECTANGLE",
+      "width": 200,
+      "height": 200,
+      "fill": {
+        "type": "GRADIENT_ANGULAR",
+        "gradient": "conic-gradient(from 0deg at 50% 50%, #FF9933 0%, rgba(51, 26, 153, 0) 100%)"
+      }
+    }
+  ],
+  "components": {},
+  "styles": {},
+  "templates": {}
+}

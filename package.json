@@ -56,6 +56,7 @@
     "probe:commit-undo": "tsx scripts/probes/commit-undo.ts",
     "probe:grid": "tsx scripts/probes/grid.ts",
     "probe:line-fill": "tsx scripts/probes/line-fill.ts",
+    "probe:css-gradients": "tsx scripts/probes/css-gradients.ts",
     "probe:constraints-stretch": "tsx scripts/probes/constraints-stretch.ts",
     "probe:queued-writes": "tsx scripts/probes/queued-writes.ts",
     "probe:vector": "tsx scripts/probes/vector.ts",

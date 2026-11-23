@@ -26,7 +26,7 @@ export function parseGridTracks(raw: string, path: string): GridTrack[] {
     }
     if (token === "auto" || token === "fit-content(100%)") { tracks.push({ type: "HUG" }); continue; }
     const px = parseCssPxLength(token);
-    if (px !== undefined && px >= 0 && Number.isFinite(px)) { tracks.push({ type: "FIXED", value: px }); continue; }
+    if (px !== undefined && px >= 0) { tracks.push({ type: "FIXED", value: px }); continue; }
     const normalized = /^minmax\(\s*0(?:px)?\s*,\s*(\d+(?:\.\d+)?fr)\s*\)$/.exec(token)?.[1] ?? token;
     const flex = /^(\d+(?:\.\d+)?)fr$/.exec(normalized);
     if (!flex || !(Number(flex[1]) > 0) || !Number.isFinite(Number(flex[1]))) throw new FlcmError("authoring", "unsupported grid track " + JSON.stringify(token) + "; use Npx, Nfr, auto, fit-content(100%), repeat(N, tracks), or minmax(0, Nfr).", { path });

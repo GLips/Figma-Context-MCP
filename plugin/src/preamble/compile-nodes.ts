@@ -19,8 +19,8 @@ import {
   WriteType, Bindable, CornerRadii, isTokenRef,
 } from "./ir.js";
 import { assertLayoutRealizableForType, assertGridSizing } from "./layout-legality.js";
-import { shadow } from "./effects.js";
-import { parseFill, parseBlendMode, boxShorthand, cornerRadii, length, isPercent, percent } from "./css.js";
+import { boxShorthand, cornerRadii, length, isPercent, percent } from "./css.js";
+import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js";
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
 import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
@@ -28,7 +28,7 @@ import { normalizeEffects } from "./value-sugar.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
 import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag, compileOverrideBag, compileSlotsBag } from "./compile-component-words.js";
 
-// The authoring surface (verb Props + gradient/effects sugar) is defined ONCE in schema.ts as zod schemas
+// The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 import type {
@@ -366,7 +366,7 @@ export function base(wn: WriteProps, props: BaseProps & { annotations?: unknown 
   }
   if (props.opacity != null) wn.opacity = compileBindable(props.opacity, at + ".opacity", "FLOAT", (v: unknown) => { assertScalarType(v, "number", at + ".opacity"); return v as number; });
   const blend = props.mixBlendMode;
-  if (blend != null) wn.blendMode = locatedParse(() => parseBlendMode(blend), at + ".mixBlendMode");
+  if (blend != null) wn.blendMode = locatedParse(() => parseFigmaBlendMode(blend), at + ".mixBlendMode");
   if (props.visible != null) { assertScalarType(props.visible, "boolean", at + ".visible"); wn.visible = props.visible; }
   if (props.locked != null) { assertScalarType(props.locked, "boolean", at + ".locked"); wn.locked = props.locked; }
 }
@@ -497,7 +497,7 @@ function compileStrokeAlign(value: unknown, at: string): "INSIDE" | "OUTSIDE" | 
 // THE paint-word compile, shared by every compiler and edit's deltas so values and rejections
 // can't drift between verbs. Every paint word produces a STACK (ir.ts WritePaintStack), top first —
 // one paint is the one-element case, and an ARRAY is the stack read and write share: a photo under a
-// legibility scrim is `[flcm.gradient({...}), flcm.image(url)]`, the first entry on top, which is the
+// legibility scrim is `["linear-gradient(…)", flcm.image(url)]`, the first entry on top, which is the
 // order `get` returns so a read pastes straight back.
 //
 // "none" is the removal word (CSS's own absence spelling): an EMPTY stack is the compiled "clear this"
@@ -506,13 +506,22 @@ function compileStrokeAlign(value: unknown, at: string): "INSIDE" | "OUTSIDE" | 
 //
 // A bad entry inside a stack is named by index in the AUTHORED order, so the refusal points at the
 // entry as written rather than at wherever it lands in Figma's own (reversed) storage order.
+//
+// An array is classified whole first: one made only of Figma-native paint objects is a pasted Figma
+// `fills` array, stored bottom first, so it is reversed into top-first order. Mixing the two kinds
+// leaves no order to trust, so it is refused.
 export function compilePaintWord(value: NonNullable<AppearanceProps["fill"]>, at: string): WritePaintStack {
   if (value === "none") return [];
   if (isStyleInput(value)) {
     throw new FlcmError("authoring", "a paint style is a node's whole fill or stroke — write it as the node's `fill: { style }` / `stroke: { style }`, never as a run's color or an imported SVG's paint.", { path: at });
   }
-  if (Array.isArray(value)) return value.map((leaf, i) => locatedParse(() => parseFill(leaf, at + "[" + i + "]"), at + "[" + i + "]"));
-  return [locatedParse(() => parseFill(value, at), at)];
+  if (!Array.isArray(value)) return [locatedParse(() => parseFill(value, at), at)];
+  const native = value.map(isNativePaint);
+  if (native.some(Boolean) && !native.every(Boolean)) {
+    throw new FlcmError("authoring", "mixes Figma paint objects (entries " + native.flatMap((n, i) => (n ? [i] : [])).join(", ") + ") with flcm paints, so the stack has no one order. Write every entry as an flcm paint, top first.", { path: at });
+  }
+  const stack = value.map((leaf, i) => locatedParse(() => parseFill(leaf, at + "[" + i + "]"), at + "[" + i + "]"));
+  return native.length && native[0] ? stack.reverse() : stack;
 }
 
 function compileFrame(props: Accepted<FrameProps>, at: string): BuiltNode {

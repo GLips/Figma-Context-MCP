@@ -180,7 +180,7 @@ test("get reads effects top-first and a copy restores Figma's storage order", as
   const { node: read } = await get("src");
   assert.deepEqual(read.effects, {
     boxShadow:
-      "0px 4px 8px 0px rgba(0, 0, 0, 1), inset 0px 4px 8px 0px rgba(0, 0, 0, 1), 0px 4px 8px 0px rgba(255, 0, 0, 1)",
+      "0px 4px 8px 0px #000000, inset 0px 4px 8px 0px #000000, 0px 4px 8px 0px #FF0000",
     backdropFilter: "blur(16px)",
   });
 

@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { render, edit, gradient, image, effects, find } from "./runtime.js";
+import { render, edit, image, effects, find } from "./runtime.js";
 import { compileTree } from "./compile-tree.js";
 
 const figma = createFigmaMock();
@@ -31,10 +31,6 @@ test("verbs reject an unknown top-level prop, naming it, the verb, and where the
   await assert.rejects(
     render({ type: "VECTOR", d: "M0 0 L1 1", borderRadius: 2 }),
     /spec: a VECTOR doesn't take the prop "borderRadius"; drop it\. Every prop a VECTOR takes/,
-  );
-  assert.throws(
-    () => gradient({ type: "linear", stops: ["#000", "#fff"], colors: [] } as never),
-    /flcm\.gradient: unknown prop "colors" — the props here are /,
   );
   assert.throws(
     () => image("https://x/y.png", { scale: "FILL" } as never),
@@ -149,9 +145,6 @@ test("known props on every node type render", async () => {
   await assert.doesNotReject(
     render({ type: "VECTOR", svg: '<svg viewBox="0 0 1 1"></svg>', width: 24 }),
   );
-  assert.doesNotThrow(() =>
-    gradient({ type: "radial", stops: ["#000", "#fff"], at: { x: 50, y: 50 } }),
-  );
   assert.doesNotThrow(() => image("https://x/y.png", { scaleMode: "FIT", placeholder: true }));
   assert.doesNotThrow(() => effects({ shadow: true, blur: 4, glass: true }));
 });
@@ -170,10 +163,10 @@ test("a misspelled prop gets its closest word, not the whole vocabulary, at crea
   await assert.rejects(edit("typo", { fil: "#fff" } as never), misspelled);
 });
 
-test("a short closed set is listed in full, since it is the whole answer", () => {
-  assert.throws(
-    () => gradient({ type: "linear", stops: ["#000", "#fff"], angel: 90 } as never),
-    /flcm\.gradient: unknown prop "angel" — did you mean "angle"\? The props here are "type", "stops", "angle", "at"\./,
+test("a short closed set is listed in full, since it is the whole answer", async () => {
+  await assert.rejects(
+    render({ type: "RECTANGLE", fill: { type: "GRADIENT_LINEAR", gradient: "linear-gradient(#000, #fff)", blend: "multiply" } } as never),
+    /spec\.fill: unknown prop "blend" — did you mean "blendMode"\? The props here are "type", "gradient", "blendMode"\./,
   );
 });
 

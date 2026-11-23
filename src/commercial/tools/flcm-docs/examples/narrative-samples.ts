@@ -123,20 +123,21 @@ export async function vectorSamples(flcm: Flcm) {
 export function paintSamples(flcm: Flcm) {
   // sample:start paintForms
   const background: NodeSpec = { type: "FRAME", fill: "linear-gradient(180deg, #0B1020 0%, #131A2E 100%)" };
-  const sameBackground: NodeSpec = { type: "FRAME", fill: flcm.gradient({ stops: ["#0B1020", "#131A2E"], angle: 180 }) };
-  const positional = flcm.gradient("linear", ["#0B1020", "#131A2E"], 180); // (type, stops, angle?)
+  const glow: NodeSpec = { type: "ELLIPSE", width: 900, height: 900, fill: "radial-gradient(circle, #F0A63A 0%, #F0A63A00 70%)" };
+  const sweep: NodeSpec = { type: "ELLIPSE", width: 120, height: 120, fill: "conic-gradient(from 90deg, tomato, gold, tomato)" };
+  const diamond: NodeSpec = { type: "RECTANGLE", width: 400, height: 200, fill: { type: "GRADIENT_DIAMOND", gradient: "radial-gradient(ellipse 50% 50% at 50% 50%, white, navy)" } };
   // sample:end
 
   // sample:start paintStack
   const hero: NodeSpec = {
     type: "RECTANGLE", width: 390, height: 260,
     fill: [
-      flcm.gradient({ stops: ["rgba(0,0,0,0)", "rgba(0,0,0,0.65)"], angle: 180 }), // the scrim, on top
-      flcm.image("https://example.com/photo.jpg"),                                 // the photo, beneath
+      "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.65) 100%)", // the scrim, on top
+      flcm.image("https://example.com/photo.jpg"),                        // the photo, beneath
     ],
   };
   // sample:end
-  return [background, sameBackground, positional, hero];
+  return [background, glow, sweep, diamond, hero];
 }
 
 export async function tokenSamples(flcm: Flcm, card: string) {

@@ -2,27 +2,27 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// value-sugar — the public value verbs (flcm.gradient, flcm.image, flcm.effects) and the effects
+// value-sugar — the public value verbs (flcm.image, flcm.effects) and the effects
 // sugar the `effects` word accepts. Each returns a plain typed value an author passes as a word.
 
 import { keySet, wordsOf, WORD_GROUPS, NESTED_WORDS, WORD_VALUES } from "./vocabulary.js";
-import { WritePaint, GradientStop, WriteEffect, WriteCssEffects } from "./ir.js";
-import { linearGradient, radialGradient } from "./paint.js";
+import { WriteImageUrl, WriteEffect, WriteCssEffects } from "./ir.js";
 import { layerBlurFromCssPx, backgroundBlurFromCssPx, shadow, glass, noise, texture, progressiveBlur } from "./effects.js";
-import { parseColor, parseImageAdjustments, parseCssEffects, length, percent } from "./css.js";
+import { parseCssEffects, length, percent } from "./css.js";
+import { parseImageAdjustments } from "./paint-input.js";
+import { parseCssColor } from "@framelink/core";
 import { rejectUnknownKeys, words } from "./validate.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
 
-// The authoring surface (verb Props + gradient/effects sugar) is defined ONCE in schema.ts as zod schemas
+// The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
 // erased by esbuild and never reaches the sandbox bundle. Change a prop by editing the schema, not here.
 import type {
-  ImageOpts, EffectsInput, GradientSugar, GradientStopInput, EffectsSugar, ShadowSugar, BlurSugar, GlassSugar,
+  ImageOpts, EffectsInput, EffectsSugar, ShadowSugar, BlurSugar, GlassSugar,
   NoiseSugar, TextureSugar, ProgressiveBlurSugar,
 } from "./schema.js";
 
 const IMAGE_KEYS = wordsOf(["image"]);
-const GRADIENT_KEYS = wordsOf(["gradient"]);
 const EFFECTS_KEYS = wordsOf(["effects"]);
 // The CSS-effects bag (WriteCssEffects) — the string form of `effects`, routed to parseCssEffects. This
 // ONE list drives both the is-this-CSS detection and the reject (normalizeEffects).
@@ -32,49 +32,8 @@ const CSS_EFFECTS_KEYS = keySet(NESTED_WORDS.cssEffects);
 // gate instead of by `effects` (which is where the author wrote it).
 const EFFECTS_INPUT_KEYS = keySet(WORD_GROUPS.effects, NESTED_WORDS.cssEffects);
 
-// ---- gradient() sugar: a structured bag -> typed WritePaint (no string round-trip). The transform math
-// lives in paint.ts, shared with css.ts's gradient-string parser, so sugar and hand-written CSS agree.
-// GradientSugar / GradientStopInput are defined in schema.ts (the authoring-surface source). ----
-
-function gradient(a: GradientSugar | "linear" | "radial", b?: GradientStopInput[], c?: number): WritePaint {
-  // Only the object form carries author-supplied keys to check; the positional form builds a closed bag.
-  if (a && typeof a === "object") rejectUnknownKeys(a, GRADIENT_KEYS, "flcm.gradient", { reference: "values" });
-  const sugar: GradientSugar = a && typeof a === "object" ? a : { type: a, stops: b, angle: c };
-  const stops = gradientStops(sugar.stops);
-  const type = sugar.type || "linear";
-  if (type === "linear") return linearGradient(typeof sugar.angle === "number" ? sugar.angle : 180, stops);
-  if (type === "radial") {
-    const x = sugar.at && sugar.at.x != null ? sugar.at.x : 50;
-    const y = sugar.at && sugar.at.y != null ? sugar.at.y : 50;
-    return radialGradient("GRADIENT_RADIAL", x, y, stops);
-  }
-  throw new FlcmError("authoring", 'must be "linear" or "radial" — got ' + JSON.stringify(sugar.type) + ".", { path: "type" });
-}
-
-// stops: ['#000','#fff'] | [{ color, pos }] -> typed stops, even spread when pos is omitted.
-function gradientStops(stops: GradientStopInput[] | undefined): GradientStop[] {
-  if (!Array.isArray(stops) || !stops.length) {
-    throw new FlcmError("authoring", 'must be a non-empty array of colors, e.g. ["#000","#fff"] — got ' + JSON.stringify(stops) + ".", { path: "stops" });
-  }
-  const n = stops.length;
-  return stops.map((st, i) => {
-    const raw = typeof st === "string" ? { color: st } : st;
-    try {
-      return { position: stopPercent(raw, i, n) / 100, color: parseColor(raw.color) };
-    } catch (cause) { throw locateFailure(cause, { path: "stops[" + i + "]" }); }
-  });
-}
-
-// A stop's percent position: explicit `pos`/`position`, else an even spread across the run.
-function stopPercent(raw: { pos?: number; position?: number }, i: number, n: number): number {
-  if (typeof raw.pos === "number") return raw.pos;
-  if (typeof raw.position === "number") return raw.position;
-  return n > 1 ? (i / (n - 1)) * 100 : 0;
-}
-
-// ---- image() paint compiler: a source + intent -> an image WritePaint (a fill value, like
-// flcm.gradient). The source is an https url or a local file path (CSS url() takes both; the server
-// confines paths to its asset root). The sandbox NEVER touches network or disk — the paint carries only the
+// ---- image() paint compiler: a source + intent -> an image paint (a fill value). The source is an
+// https url or a local file path (CSS url() takes both; the server confines paths to its asset root). The sandbox NEVER touches network or disk — the paint carries only the
 // source string; the trusted server loads + validates the bytes and the bridge resolves them to a plugin
 // ImagePaint at render (keyed by source). `placeholder` marks a stand-in so a later read can tell it from a
 // real asset (bridge persists it on the node). Fails loud on a non-string/empty source or a scaleMode
@@ -82,7 +41,7 @@ function stopPercent(raw: { pos?: number; position?: number }, i: number, n: num
 
 const IMAGE_SCALE_MODES: ReadonlySet<string> = new Set(WORD_VALUES.scaleMode);
 
-function image(url: unknown, opts: ImageOpts = {}): WritePaint {
+function image(url: unknown, opts: ImageOpts = {}): WriteImageUrl {
   if (typeof url !== "string" || !url.trim()) {
     throw new FlcmError(
       "authoring",
@@ -146,10 +105,10 @@ function sugarNoise(n: NoiseSugar): WriteEffect {
   const type = s.type || "monotone";
   return noise({
     noiseType: type,
-    color: parseColor(s.color || "rgba(0,0,0,0.4)"),
+    color: parseCssColor(s.color || "rgba(0,0,0,0.4)"),
     noiseSize: s.noiseSize != null ? s.noiseSize : 1,
     density: s.density != null ? s.density : 0.2,
-    secondaryColor: s.secondaryColor != null ? parseColor(s.secondaryColor) : type === "duotone" ? parseColor("rgba(255,255,255,0.4)") : undefined,
+    secondaryColor: s.secondaryColor != null ? parseCssColor(s.secondaryColor) : type === "duotone" ? parseCssColor("rgba(255,255,255,0.4)") : undefined,
     opacity: s.opacity != null ? s.opacity : type === "multitone" ? 0.5 : undefined,
   });
 }
@@ -180,7 +139,7 @@ function sugarShadows(input: ShadowSugar | ShadowSugar[]): WriteEffect[] {
     const s = raw === true || raw == null ? {} : raw;
     return shadow({
       inner: !!s.inner,
-      color: parseColor(s.color || "rgba(0,0,0,0.25)"),
+      color: parseCssColor(s.color || "rgba(0,0,0,0.25)"),
       x: s.x || 0,
       y: s.y != null ? s.y : 4,
       radius: s.blur != null ? s.blur : 8, // CSS box-shadow blur, 1:1 with the Figma radius
@@ -222,4 +181,4 @@ export function normalizeEffects(v: EffectsInput, at: string): WriteEffect[] {
   return out;
 }
 
-export { gradient, image, effects };
+export { image, effects };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CssValueError, parseCssPxLength } from "../../src/index.js";
+import { CssValueError, parseCssPxLength } from "../../src/css-values/index.js";
 import { parseCssComponentValues } from "../../src/css-values/lexer.js";
 
 describe("the CSS value lexer", () => {

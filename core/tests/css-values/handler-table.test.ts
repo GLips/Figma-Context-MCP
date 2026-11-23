@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dispatchByKind, type KindHandlerTable } from "../../src/index.js";
+import { dispatchByKind, type KindHandlerTable } from "../../src/css-values/index.js";
 
 type Shape = { kind: "circle"; r: number } | { kind: "square"; side: number };
 

@@ -31,6 +31,7 @@ import {
 import { isReadableSceneNode, readableChildren, readableName } from "./scene-readability.js";
 import { isCoordinateTransparentType, rotateIntoParentFrame, type PlacementContext } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
+import { handlesFromTransform } from "./gradient-transform.js";
 import type {
   DepthCutCounts,
   NodeSnapshot,
@@ -87,7 +88,7 @@ interface SceneSolidPaint {
 
 interface SceneGradientPaint {
   type: "GRADIENT_LINEAR" | "GRADIENT_RADIAL" | "GRADIENT_ANGULAR" | "GRADIENT_DIAMOND";
-  /** Normalized object space → gradient space (see handlesFromTransform). */
+  /** Normalized object space → gradient space (see gradient-transform.ts). */
   gradientTransform: SceneTransform;
   gradientStops: ReadonlyArray<{ position: number; color: SnapshotColor }>;
   opacity?: number;
@@ -701,7 +702,7 @@ export function decodeScenePaints(
  * multiplies them, which is also how it treats REST's split. A paint kind outside the union is
  * dropped, mirroring the REST decoder's boundary rule for a runtime newer than the pinned typings.
  */
-function decodeScenePaint(paint: ScenePaint): SnapshotPaint | undefined {
+export function decodeScenePaint(paint: ScenePaint): SnapshotPaint | undefined {
   switch (paint.type) {
     case "SOLID":
       return {
@@ -759,44 +760,6 @@ function decodeScenePaint(paint: ScenePaint): SnapshotPaint | undefined {
     default:
       return undefined;
   }
-}
-
-/**
- * Plugin `gradientTransform` → REST-style handle positions, the snapshot's normalized gradient form.
- *
- * The transform maps normalized object space into gradient space, where each gradient type has
- * canonical handle homes: a linear runs x 0→1 along the centerline (start (0,.5), end (1,.5), width
- * point (0,1)); radial/angular/diamond center at (.5,.5) with the radius handle at (1,.5) and the
- * width handle at (.5,1). The object-space handles are those points pulled back through the INVERSE
- * transform — the same convention the community figma-plugin-helpers extractors use. A singular
- * transform has no defined pull-back; the canonical points themselves are returned, which the core's
- * degenerate-gradient path (zero-length line) renders benignly.
- */
-function handlesFromTransform(
-  type: SceneGradientPaint["type"],
-  transform: SceneTransform,
-): SnapshotVector[] {
-  const probes: SnapshotVector[] =
-    type === "GRADIENT_LINEAR"
-      ? [
-          { x: 0, y: 0.5 },
-          { x: 1, y: 0.5 },
-          { x: 0, y: 1 },
-        ]
-      : [
-          { x: 0.5, y: 0.5 },
-          { x: 1, y: 0.5 },
-          { x: 0.5, y: 1 },
-        ];
-
-  const [[a, b, tx], [c, d, ty]] = transform;
-  const det = a * d - b * c;
-  if (det === 0) return probes;
-
-  return probes.map(({ x, y }) => ({
-    x: (d * (x - tx) - b * (y - ty)) / det,
-    y: (-c * (x - tx) + a * (y - ty)) / det,
-  }));
 }
 
 function toSnapshotTransform(transform: SceneTransform): SnapshotTransform {

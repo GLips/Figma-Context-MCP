@@ -66,7 +66,6 @@ export const WORD_GROUPS = {
   variantEntry: ["component", "variant"],
   variantsOptions: ["name", "description"],
   image: ["scaleMode", "placeholder", "opacity", "rotation", "filters", "blendMode"],
-  gradient: ["type", "stops", "angle", "at"],
   effects: ["shadow", "blur", "backgroundBlur", "glass", "noise", "texture", "progressiveBlur", "progressiveBackgroundBlur"],
 } as const;
 export type WordGroup = keyof typeof WORD_GROUPS;
@@ -82,7 +81,6 @@ export const NESTED_WORDS = {
   corners: ["topLeft", "topRight", "bottomRight", "bottomLeft"],
   constraints: ["x", "y"],
   vectorPath: ["data", "windingRule"],
-  gradientAt: ["x", "y"],
   // The string form of `effects` (ir.ts WriteCssEffects): the frozen CSS spellings.
   cssEffects: ["boxShadow", "filter", "backdropFilter", "textShadow"],
 } as const;
@@ -107,7 +105,6 @@ export const WORD_VALUES = {
   textTransform: ["uppercase", "lowercase", "capitalize", "none"],
   fontVariant: ["small-caps", "all-small-caps"],
   scaleMode: ["FILL", "FIT", "CROP", "TILE"],
-  gradientType: ["linear", "radial"],
   propertyType: ["boolean", "text", "instance_swap", "slot"],
   windingRule: ["NONZERO", "EVENODD", "NONE"],
   noiseType: ["monotone", "duotone", "multitone"],

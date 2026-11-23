@@ -16,6 +16,7 @@ import {
   type VariableReference,
 } from "../tokens.js";
 import { foldPaintStack, type SimplifiedFill } from "./style.js";
+import { resolveNodeCssBox, type CssBox } from "../css-values/index.js";
 
 /**
  * Canonical text-style vocabulary (see docs/canonical-vocabulary.md). Used both
@@ -421,6 +422,8 @@ export function buildFormattedText(node: NodeSnapshot): BuildFormattedTextResult
   }
 
   const baseStyle = text.style;
+  // A run's gradient lies on its text node's box.
+  const box = resolveNodeCssBox(node);
 
   // boldWeight is detected once across every run in every line — `**` maps
   // to a single canonical weight for the whole text node, not per-line.
@@ -448,7 +451,7 @@ export function buildFormattedText(node: NodeSnapshot): BuildFormattedTextResult
     const depth = text.lineIndentations[i] ?? 0;
     pushPlain(listState.advance(type, depth));
     for (const run of perLineRuns[i]) {
-      const classification = classifyRun(run.delta, baseStyle, boldWeight);
+      const classification = classifyRun(run.delta, baseStyle, boldWeight, box);
       const rendered = renderRunMarkdown(run.text, classification);
       if (classification.refDelta) {
         segments.push([rendered, classification.refDelta]);
@@ -562,6 +565,7 @@ function classifyRun(
   delta: SnapshotTextStyle,
   baseStyle: SnapshotTextStyle,
   boldWeight: number | undefined,
+  box: CssBox,
 ): Classification {
   const c: Classification = { isBold: false, isItalic: false, isStrike: false };
   const refDelta: SimplifiedTextStyle = {};
@@ -637,7 +641,7 @@ function classifyRun(
         break;
       }
       case "fills": {
-        const color = foldPaintStack(value as SnapshotPaint[]);
+        const color = foldPaintStack(value as SnapshotPaint[], box);
         if (color !== undefined) {
           refDelta.color = color;
         }

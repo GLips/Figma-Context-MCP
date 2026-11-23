@@ -48,7 +48,7 @@ import {
   assertLayoutRealizableForType, assertGridSizing, assertPercentResolvable, assertSizingResolvesAgainstParentFrame, ParentFlowFacts,
   assertTextFillHeightInFlow, assertLineSizingInFlow, assertLineFillUnrotated,
 } from "./layout-legality.js";
-import { toFigmaPaint, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
+import { toFigmaPaint, boundSolidPlaceholder, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
 import { toFigmaEffects } from "./effects.js";
 import { resolveFont, resolveFontStrict, fontDivergences, textStyleFont, FontMap } from "./fonts.js";
 import { writeKey, identityOf, type InstanceContextFacts } from "./identity.js";
@@ -219,10 +219,11 @@ function stampKey(node: any, wn: BuiltNode, ctx: RenderCtx): void {
 // call, so it lives HERE in the bridge, not in the figma-free paint.ts. Every other paint maps purely.
 function paintOf(paint: WritePaint, box: PaintBox, ctx: RenderResources): Paint {
   if (paint.kind === "image") return imagePaint(paint, ctx);
+  if (paint.kind === "hidden") return { ...paintOf(paint.paint, box, ctx), visible: false };
   // A bound solid is bound on the PAINT, before the stack is assigned: a literal paint written over a
   // bound one drops the binding, so the bound paint has to be the one that lands.
-  if (paint.kind === "solid" && paint.colorVariable) {
-    return figma.variables.setBoundVariableForPaint(toFigmaPaint(paint, box) as SolidPaint, "color", variableFor(paint.colorVariable, ctx.tokens));
+  if (paint.kind === "boundSolid") {
+    return figma.variables.setBoundVariableForPaint(boundSolidPlaceholder(paint), "color", variableFor(paint.colorVariable, ctx.tokens));
   }
   return toFigmaPaint(paint, box);
 }
@@ -1618,7 +1619,7 @@ function buildCompiledNode(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedBuil
 // so it lands through applyAuthorizedRotation instead, even when `wn` still carries it.
 export function applySceneProps(node: any, wn: Omit<WriteProps, "rotation">): void {
   if (typeof wn.name === "string") node.name = wn.name;
-  // The value is already the Figma enum (parseBlendMode mapped the CSS spelling at the boundary).
+  // The value is already the Figma enum (parseFigmaBlendMode mapped the CSS spelling at the boundary).
   // The `in` guard: a SliceNode has no blendMode (no MinimalBlendMixin).
   if (typeof wn.blendMode === "string" && "blendMode" in node) node.blendMode = wn.blendMode;
   if (typeof wn.visible === "boolean") node.visible = wn.visible;

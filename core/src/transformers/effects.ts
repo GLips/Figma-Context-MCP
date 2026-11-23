@@ -1,5 +1,5 @@
 import type { NodeSnapshot, SnapshotColor, SnapshotEffect, SnapshotVector } from "../snapshot.js";
-import { formatRGBAColor, formatSolidColor } from "./style.js";
+import { cssColorFromSnapshot, printCssColor } from "../css-values/index.js";
 import { isVisible, pixelRound } from "../utils.js";
 
 /** Object form of the beyond-CSS effects — read == create (each mirrors its flcm.effects sugar). */
@@ -194,11 +194,12 @@ const NOISE_TYPE: Record<SnapshotNoiseEffect["noiseType"], SimplifiedNoise["type
 function simplifyNoise(e: SnapshotNoiseEffect): SimplifiedNoise {
   const noise: SimplifiedNoise = {
     type: NOISE_TYPE[e.noiseType],
-    color: formatSolidColor(e.color),
+    color: printCssColor(cssColorFromSnapshot(e.color)),
     noiseSize: e.noiseSize,
     density: e.density,
   };
-  if (e.secondaryColor) noise.secondaryColor = formatSolidColor(e.secondaryColor);
+  if (e.secondaryColor)
+    noise.secondaryColor = printCssColor(cssColorFromSnapshot(e.secondaryColor));
   if (e.opacity != null) noise.opacity = e.opacity;
   return noise;
 }
@@ -220,7 +221,7 @@ function simplifyShadow(effect: SnapshotShadowEffect) {
   const inset = effect.type === "INNER_SHADOW" ? "inset " : "";
   const { x, y } = effect.offset;
   const [dx, dy, blur, spread] = [x, y, effect.radius, effect.spread ?? 0].map(pixelRound);
-  return `${inset}${dx}px ${dy}px ${blur}px ${spread}px ${formatRGBAColor(effect.color)}`;
+  return `${inset}${dx}px ${dy}px ${blur}px ${spread}px ${printCssColor(cssColorFromSnapshot(effect.color))}`;
 }
 
 function simplifyBlur(effect: SnapshotEffect) {

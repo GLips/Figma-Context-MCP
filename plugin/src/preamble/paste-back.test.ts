@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { createFigmaMock, seedStyle, seedVariables } from "../../harness/figma-mock.mjs";
 import { stableStringify } from "@framelink/core";
 import * as flcm from "./runtime.js";
-import { installIdleFlcmHost, overTheWire, restatableWords } from "./test-support/paste-back.js";
+import { installIdleFlcmHost, overTheWire, restatableWords, PAINT_ROUND_TRIP_FIXTURES } from "./test-support/paste-back.js";
 
 async function chipOnHolder() {
   const figma = createFigmaMock();
@@ -193,6 +193,55 @@ test("a pasted read changes nothing semantic, and a deliberate change lands with
   assert.equal(card.boundVariables.width, undefined);
   assert.equal(card.width, 240);
 });
+
+// What a paint draws, sampled across its box: raw matrices overstate a difference (a linear's
+// second row and its stop spacing trade off against each other), so the comparison is of colours.
+const GRADIENT_T: Record<string, (x: number, y: number) => number> = {
+  GRADIENT_LINEAR: (x) => x,
+  GRADIENT_RADIAL: (x, y) => Math.hypot(x - 0.5, y - 0.5) / 0.5,
+  GRADIENT_DIAMOND: (x, y) => (Math.abs(x - 0.5) + Math.abs(y - 0.5)) / 0.5,
+  GRADIENT_ANGULAR: (x, y) => (((Math.atan2(y - 0.5, x - 0.5) / (2 * Math.PI)) % 1) + 1) % 1,
+};
+
+function colourAt(paint: any, x: number, y: number): number[] {
+  const opacity = paint.opacity ?? 1;
+  if (paint.type === "SOLID") return [paint.color.r, paint.color.g, paint.color.b, opacity];
+  const [[a, b, tx], [c, d, ty]] = paint.gradientTransform;
+  const t = GRADIENT_T[paint.type](a * x + b * y + tx, c * x + d * y + ty);
+  const stops = paint.gradientStops;
+  const rgba = (s: any) => [s.color.r, s.color.g, s.color.b, s.color.a];
+  const next = stops.findIndex((s: any) => s.position >= t);
+  if (next <= 0) return [...rgba(stops[next === 0 ? 0 : stops.length - 1])].map((v, i) => (i === 3 ? v * opacity : v));
+  const [lo, hi] = [stops[next - 1], stops[next]];
+  const f = hi.position === lo.position ? 1 : (t - lo.position) / (hi.position - lo.position);
+  return rgba(lo).map((v, i) => (v + (rgba(hi)[i] - v) * f) * (i === 3 ? opacity : 1));
+}
+
+// Off the half-way lines, where an angular's seam can fall.
+const SAMPLES = [0.13, 0.31, 0.47, 0.71, 0.89];
+const paintedField = (paint: any): number[] => SAMPLES.flatMap((x) => SAMPLES.flatMap((y) => colourAt(paint, x, y)));
+
+// A gradient is written against its box and read back against the same box, so a read pasted onto
+// a node of that size prints the same string and paints the same field: no radial doubles, no
+// angle drifts on a wide box.
+for (const fixture of PAINT_ROUND_TRIP_FIXTURES) {
+  test(`${fixture.name}: a read pasted back prints and paints the same`, async () => {
+    const figma = createFigmaMock();
+    installIdleFlcmHost();
+    const live = (target: { id: string }) => figma.getNodeByIdAsync(target.id) as Promise<any>;
+    const { type, width, height } = fixture;
+    const seeded = await flcm.render({ type, width, height, ...(fixture.native ? {} : { fill: fixture.fill as never }) });
+    if (fixture.native) (await live(seeded)).fills = fixture.fill;
+    const first = await overTheWire(figma, (await flcm.get(seeded)).node);
+    const pasted = await flcm.render({ type, width, height, fill: first.fill });
+    const second = await overTheWire(figma, (await flcm.get(pasted)).node);
+    assert.deepEqual(second.fill, first.fill);
+    const fields = async (target: { id: string }) => (await live(target)).fills.map(paintedField);
+    const [held, repasted] = [await fields(seeded), await fields(pasted)];
+    assert.equal(repasted.length, held.length);
+    held.forEach((field: number[], i: number) => field.forEach((n, k) => assert.ok(Math.abs(n - repasted[i][k]) < 2 / 255, `paint ${i} value ${k}: ${n} vs ${repasted[i][k]}`)));
+  });
+}
 
 test("a clamped text reads back its lineClamp, and the read renders a text clamped the same", async () => {
   const figma = createFigmaMock();

@@ -1652,6 +1652,120 @@ const depthCut = fileResponse(
   } as unknown as Partial<GetFileResponse>,
 );
 
+// ---------------------------------------------------------------------------
+// 40. Gradient geometry — handles on boxes that aren't square, where CSS's
+//     gradient line, radial extents and Figma's handle homes part ways: 45deg on
+//     a 4:1 box, Figma's default radial and diamond on 2:1 boxes, a circle glow
+//     reaching farthest-corner, and an angular starting at the top.
+// ---------------------------------------------------------------------------
+const gradientGeometry = fileResponse("Gradient Geometry", [
+  node({
+    id: "40:1",
+    name: "Linear 45deg wide",
+    type: "RECTANGLE",
+    absoluteBoundingBox: { x: 0, y: 0, width: 400, height: 100 },
+    fills: [
+      {
+        type: "GRADIENT_LINEAR",
+        visible: true,
+        gradientHandlePositions: [
+          { x: 0.1875, y: 1.75 },
+          { x: 0.8125, y: -0.75 },
+          { x: 0.308768, y: 2.235071 },
+        ],
+        gradientStops: [
+          { position: 0, color: { r: 1, g: 0.6, b: 0.2, a: 1 } },
+          { position: 1, color: { r: 0.2, g: 0.1, b: 0.6, a: 0 } },
+        ],
+      },
+    ],
+  }),
+  node({
+    id: "40:2",
+    name: "Radial Figma default wide",
+    type: "RECTANGLE",
+    absoluteBoundingBox: { x: 0, y: 120, width: 200, height: 100 },
+    fills: [
+      {
+        type: "GRADIENT_RADIAL",
+        visible: true,
+        gradientHandlePositions: [
+          { x: 0.5, y: 0.5 },
+          { x: 1, y: 0.5 },
+          { x: 0.5, y: 1 },
+        ],
+        gradientStops: [
+          { position: 0, color: { r: 1, g: 0.6, b: 0.2, a: 1 } },
+          { position: 1, color: { r: 0.2, g: 0.1, b: 0.6, a: 0 } },
+        ],
+      },
+    ],
+  }),
+  node({
+    id: "40:3",
+    name: "Radial circle glow",
+    type: "RECTANGLE",
+    absoluteBoundingBox: { x: 0, y: 240, width: 900, height: 900 },
+    fills: [
+      {
+        type: "GRADIENT_RADIAL",
+        visible: true,
+        gradientHandlePositions: [
+          { x: 0.5, y: 0.5 },
+          { x: 1.207107, y: 0.5 },
+          { x: 0.5, y: 1.207107 },
+        ],
+        gradientStops: [
+          { position: 0, color: { r: 1, g: 0.6, b: 0.2, a: 1 } },
+          { position: 1, color: { r: 0.2, g: 0.1, b: 0.6, a: 0 } },
+        ],
+      },
+    ],
+  }),
+  node({
+    id: "40:4",
+    name: "Diamond wide",
+    type: "RECTANGLE",
+    absoluteBoundingBox: { x: 0, y: 1160, width: 400, height: 200 },
+    fills: [
+      {
+        type: "GRADIENT_DIAMOND",
+        visible: true,
+        gradientHandlePositions: [
+          { x: 0.5, y: 0.5 },
+          { x: 1, y: 0.5 },
+          { x: 0.5, y: 1 },
+        ],
+        gradientStops: [
+          { position: 0, color: { r: 1, g: 0.6, b: 0.2, a: 1 } },
+          { position: 1, color: { r: 0.2, g: 0.1, b: 0.6, a: 0 } },
+        ],
+      },
+    ],
+  }),
+  node({
+    id: "40:5",
+    name: "Angular rotated",
+    type: "RECTANGLE",
+    absoluteBoundingBox: { x: 0, y: 1380, width: 200, height: 200 },
+    fills: [
+      {
+        type: "GRADIENT_ANGULAR",
+        visible: true,
+        gradientHandlePositions: [
+          { x: 0.5, y: 0.5 },
+          { x: 0.5, y: 0 },
+          { x: 1, y: 0.5 },
+        ],
+        gradientStops: [
+          { position: 0, color: { r: 1, g: 0.6, b: 0.2, a: 1 } },
+          { position: 1, color: { r: 0.2, g: 0.1, b: 0.6, a: 0 } },
+        ],
+      },
+    ],
+  }),
+]);
+
 export type GoldenFixture = {
   name: string;
   response: GetFileResponse | GetFileNodesResponse;
@@ -1668,6 +1782,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
   { name: "stretched-leaf", response: stretchedLeaf },
   { name: "mixed-run-text", response: mixedRunText },
   { name: "gradient-fill", response: gradientFill },
+  { name: "gradient-geometry", response: gradientGeometry },
   { name: "image-fill", response: imageFill },
   { name: "component-instance", response: componentInstance },
   { name: "named-styles", response: namedStyles },
