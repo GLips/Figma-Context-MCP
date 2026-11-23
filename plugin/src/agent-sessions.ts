@@ -43,8 +43,10 @@ export function createAgentSessions({
   // the front.
   const sessions = new Map<string, AgentSession>();
 
+  // Past the budget, the size no longer matters, only that it is over: a whole-page read in `last`
+  // is a hundred megabytes, and counting it all costs seconds of the reply.
   function measure(session: AgentSession, pace: ThreadPacer | undefined): Promise<number> {
-    return finishWorkPaced(measuredBytes(session.store, pace));
+    return finishWorkPaced(measuredBytes(session.store, pace, sessionBudgetBytes));
   }
 
   function evict(session: AgentSession): void {
@@ -93,16 +95,15 @@ export function createAgentSessions({
       let notice: string | null = null;
       session.bytes = await measure(session, pace);
       if (session.bytes > sessionBudgetBytes && session.store?.last !== undefined) {
-        const held = session.bytes;
         delete session.store.last;
         session.bytes = await measure(session, pace);
-        notice = `session.last was dropped: this session held ${megabytes(held)} with it, over the ${megabytes(sessionBudgetBytes)} a session may keep.`;
+        notice = `session.last was dropped: with it, this session held more than the ${megabytes(sessionBudgetBytes)} a session may keep.`;
       }
       // Unpinned only now: while measuring paused, another release's budget pass could have evicted it unseen.
       session.pins--;
       if (session.bytes > sessionBudgetBytes && session.pins === 0) {
         evict(session);
-        return sessionClearedNotice(`it held ${megabytes(session.bytes)}, over the ${megabytes(sessionBudgetBytes)} a session may keep`);
+        return sessionClearedNotice(`it held more than the ${megabytes(sessionBudgetBytes)} a session may keep`);
       }
       let total = 0;
       for (const each of sessions.values()) total += each.bytes;
@@ -132,13 +133,14 @@ function megabytes(bytes: number): string {
 /**
  * An estimate, not an exact heap size: what the stored plain data costs, counting strings at two
  * bytes a character and every property and container a fixed overhead. Session data is plain by
- * construction (preamble/session.ts), and an object stored twice is counted once.
+ * construction (preamble/session.ts), and an object stored twice is counted once. Counting stops
+ * once past `stopAbove`, so a store over it measures as just over it.
  */
-function* measuredBytes(store: unknown, pace: ThreadPacer | undefined): PausableWork<number> {
+function* measuredBytes(store: unknown, pace: ThreadPacer | undefined, stopAbove: number): PausableWork<number> {
   const seen = new Set<object>();
   const unmeasured: unknown[] = [store];
   let bytes = SESSION_ENTRY_OVERHEAD_BYTES;
-  while (unmeasured.length) {
+  while (unmeasured.length && bytes <= stopAbove) {
     const value = unmeasured.pop();
     if (typeof value === "string") bytes += 16 + value.length * 2;
     else if (value === null || typeof value !== "object" || seen.has(value)) bytes += 8;
