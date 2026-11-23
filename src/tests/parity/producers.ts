@@ -21,6 +21,8 @@ export interface ParityCase {
   rest: GetFileResponse | GetFileNodesResponse;
   /** A targeted read of this node; a whole-file read without one. */
   nodeId?: string;
+  /** Levels of children the read keeps below its roots; all of them without one. */
+  depth?: number;
   snapshot?: NodeSnapshot[];
   scene: LoadedScene;
 }
@@ -37,8 +39,8 @@ export interface ParityProducer {
 }
 
 /** The wire form both producers egress: compressed projection of a full simplify result. */
-function compressed(full: SimplifyResult): SimplifiedDesign {
-  const { nodes, styles, templates, components } = compressDesign(project(full));
+function compressed(full: SimplifyResult, maxDepth?: number): SimplifiedDesign {
+  const { nodes, styles, templates, components } = compressDesign(project(full, { maxDepth }));
   // `name` is scoped out of the parity view — no source name in a snapshot.
   return { name: "", nodes, components, styles, templates };
 }
@@ -51,7 +53,7 @@ function compressed(full: SimplifyResult): SimplifiedDesign {
  */
 const restProducer: ParityProducer = {
   id: "rest",
-  produce: ({ rest, nodeId }) => readRestFixture(rest, { nodeId }),
+  produce: ({ rest, nodeId, depth }) => readRestFixture(rest, { nodeId, depth }),
 };
 
 /**
@@ -80,8 +82,9 @@ const sceneProducer: ParityProducer = {
       parent,
       resolveToken: parityCase.scene.resolveToken,
       annotationCategories: new Map(),
+      depth: parityCase.depth,
     });
-    return compressed(full);
+    return compressed(full, parityCase.depth);
   },
 };
 

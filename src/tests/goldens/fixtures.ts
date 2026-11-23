@@ -1558,11 +1558,107 @@ const offTreeComponent = fileResponse(
   } as unknown as Partial<GetFileResponse>,
 );
 
+// A screen read one level deep. The instance and an icon sit at the cut; under it, a group holds
+// another icon the plugin read stops on, so the group's descendant count reaches through that stop.
+const ellipse = (id: string, x: number, y: number) =>
+  node({ id, name: "Dot", type: "ELLIPSE", ...fixedBox(x, y, 8, 8), fills: solidFill(0, 0, 0) });
+const depthCut = fileResponse(
+  "Depth Cut",
+  [
+    node({
+      id: "40:0",
+      name: "Page",
+      type: "CANVAS",
+      children: [
+        node({
+          id: "40:1",
+          name: "Screen",
+          type: "FRAME",
+          clipsContent: true,
+          ...fixedBox(0, 0, 200, 100),
+          children: [
+            node({
+              id: "40:2",
+              name: "Badge",
+              type: "INSTANCE",
+              componentId: "40:9",
+              clipsContent: true,
+              ...fixedBox(10, 10, 60, 30),
+              children: [
+                node({
+                  id: "I40:2;40:10",
+                  name: "Dot",
+                  type: "FRAME",
+                  ...fixedBox(15, 15, 20, 20),
+                  fills: solidFill(1, 0, 0),
+                  children: [],
+                }),
+              ],
+            }),
+            node({
+              id: "40:3",
+              name: "Icon",
+              type: "FRAME",
+              ...fixedBox(80, 10, 8, 8),
+              children: [ellipse("40:4", 80, 10)],
+            }),
+            node({
+              id: "40:5",
+              name: "Group",
+              type: "FRAME",
+              ...fixedBox(100, 10, 40, 40),
+              children: [
+                node({
+                  id: "40:6",
+                  name: "Icon",
+                  type: "FRAME",
+                  ...fixedBox(100, 10, 8, 8),
+                  children: [ellipse("40:7", 100, 10)],
+                }),
+              ],
+            }),
+          ],
+        }),
+        node({
+          id: "40:9",
+          name: "Badge",
+          type: "COMPONENT",
+          clipsContent: true,
+          ...fixedBox(400, 0, 60, 30),
+          children: [
+            node({
+              id: "40:10",
+              name: "Dot",
+              type: "FRAME",
+              ...fixedBox(405, 5, 20, 20),
+              fills: solidFill(0, 0, 1),
+              children: [],
+            }),
+          ],
+        }),
+      ],
+    }),
+  ],
+  {
+    components: {
+      "40:9": {
+        key: "badge-key",
+        name: "Badge",
+        description: "",
+        documentationLinks: [],
+        remote: false,
+      },
+    },
+  } as unknown as Partial<GetFileResponse>,
+);
+
 export type GoldenFixture = {
   name: string;
   response: GetFileResponse | GetFileNodesResponse;
   /** A targeted read of this node, served ids-filtered; a whole-file read without one. */
   nodeId?: string;
+  /** Levels of children the read keeps below its roots; all of them without one. */
+  depth?: number;
 };
 
 export const GOLDEN_FIXTURES: GoldenFixture[] = [
@@ -1582,4 +1678,5 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
   { name: "bound-tokens", response: boundTokens },
   { name: "targeted-grid", response: targetedGrid, nodeId: "20:3" },
   { name: "off-tree-component", response: offTreeComponent, nodeId: "30:1" },
+  { name: "depth-cut", response: depthCut, nodeId: "40:1", depth: 1 },
 ];
