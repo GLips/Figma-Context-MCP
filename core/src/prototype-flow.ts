@@ -165,10 +165,14 @@ interface FlowTransitionWords {
   transition?: string;
 }
 
+/**
+ * Each flag only when on. Whether a screen should reset is a design choice an agent can't guess, so
+ * an absent flag means exactly "not reset", never "Figma's default".
+ */
 interface FlowNodeActionFlags {
-  resetScroll?: boolean;
-  resetVideo?: boolean;
-  resetState?: boolean;
+  resetScroll?: true;
+  resetVideo?: true;
+  resetState?: true;
 }
 
 export type FlowActionWords =
@@ -241,19 +245,6 @@ export interface PrototypeFlow {
   broken: FlowBrokenLink[];
   note?: string;
 }
-
-/**
- * Figma's settings for a transition it creates, so a transition left at them spells only its kind.
- * [unverified: from memory, pending scripts/probes/flow.ts]
- */
-export const FIGMA_NEW_TRANSITION_DEFAULTS = { durationMs: 300, easing: "EASE_OUT" } as const;
-
-/** The NODE action flags a new link carries. [unverified: pending scripts/probes/flow.ts] */
-export const FIGMA_NODE_ACTION_FLAG_DEFAULTS = {
-  resetScrollPosition: false,
-  resetVideoPosition: false,
-  resetInteractiveComponents: false,
-} as const;
 
 export const NO_FLOW_START_NOTE =
   "No flow starts here, so nothing was checked for reachability. A starting point is set in Figma's prototype panel, or with raw figma.* (page.flowStartingPoints).";
@@ -357,8 +348,8 @@ function keyNames(codes: readonly number[]): string[] | undefined {
 const ms = (value: number) => Math.round(value);
 
 /**
- * A transition as one CSS-like shorthand: kind, direction, then duration and easing where they
- * differ from a new transition's. Figma's direction is the way the moving screen travels (LEFT: it
+ * A transition as one CSS-like shorthand: kind, direction, duration, easing. Duration and easing
+ * always print: Figma's defaults for them are nothing an agent can infer. Figma's direction is the way the moving screen travels (LEFT: it
  * moves leftward), so an incoming screen is named by the edge it comes from (`from-right`), and an
  * outgoing one by the edge it leaves through (`to-left`). [unverified: pending scripts/probes/flow.ts]
  */
@@ -373,10 +364,7 @@ export function flowTransitionShorthand(transition: FlowSnapshotTransition): str
     );
   }
   if (transition.matchLayers && transition.type !== "SMART_ANIMATE") words.push("match-layers");
-  if (ms(transition.durationMs) !== FIGMA_NEW_TRANSITION_DEFAULTS.durationMs)
-    words.push(ms(transition.durationMs) + "ms");
-  if (transition.easing.type !== FIGMA_NEW_TRANSITION_DEFAULTS.easing)
-    words.push(easingWord(transition.easing));
+  words.push(ms(transition.durationMs) + "ms", easingWord(transition.easing));
   return words.join(" ");
 }
 
@@ -468,13 +456,11 @@ function nodeActionWords(
   const transition: FlowTransitionWords = action.transition
     ? { transition: flowTransitionShorthand(action.transition) }
     : {};
-  const flags: FlowNodeActionFlags = {};
-  if (deviates(action.resetScrollPosition, "resetScrollPosition"))
-    flags.resetScroll = action.resetScrollPosition;
-  if (deviates(action.resetVideoPosition, "resetVideoPosition"))
-    flags.resetVideo = action.resetVideoPosition;
-  if (deviates(action.resetInteractiveComponents, "resetInteractiveComponents"))
-    flags.resetState = action.resetInteractiveComponents;
+  const flags: FlowNodeActionFlags = {
+    ...(action.resetScrollPosition ? { resetScroll: true } : {}),
+    ...(action.resetVideoPosition ? { resetVideo: true } : {}),
+    ...(action.resetInteractiveComponents ? { resetState: true } : {}),
+  };
   const to = action.destinationId;
   switch (action.navigation) {
     case "NAVIGATE":
@@ -500,13 +486,6 @@ function nodeActionWords(
         : { action: "CHANGE_TO", destinationId: to };
     }
   }
-}
-
-function deviates(
-  value: boolean | undefined,
-  flag: keyof typeof FIGMA_NODE_ACTION_FLAG_DEFAULTS,
-): value is boolean {
-  return value !== undefined && value !== FIGMA_NODE_ACTION_FLAG_DEFAULTS[flag];
 }
 
 export function flowLinkWords(

@@ -103,13 +103,13 @@ test("dead ends and unreachable screens are named together, with links on the sc
   assert.deepEqual(flow.unreachable, [orphan.id, loop.id]);
 });
 
-test("transitions read in ms as one shorthand, leaving out what a new transition has by default", async () => {
+test("transitions read as one shorthand with duration in ms and easing always named, and a reset flag only when on", async () => {
   const figma = setup();
   const a = screen(figma, "A");
   const b = screen(figma, "B");
   const directional = (type: string, direction: string, duration: number, easing: object) => ({ type, direction, matchLayers: false, duration, easing });
   await child(figma, a, "Dissolve").setReactionsAsync([click(b.id, { type: "DISSOLVE", duration: 0.30000001192092896, easing: EASE_OUT })]);
-  await child(figma, a, "Push").setReactionsAsync([click(b.id, directional("PUSH", "LEFT", 0.3, EASE_OUT))]);
+  await child(figma, a, "Push").setReactionsAsync([{ ...click(b.id), actions: [{ ...click(b.id).actions[0], transition: directional("PUSH", "LEFT", 0.3, EASE_OUT), resetScrollPosition: true, resetVideoPosition: false }] }]);
   await child(figma, a, "Sheet").setReactionsAsync([{
     trigger: { type: "ON_CLICK" },
     actions: [{ type: "NODE", destinationId: b.id, navigation: "OVERLAY", transition: directional("MOVE_IN", "TOP", 0.25, { type: "EASE_IN_AND_OUT" }) }],
@@ -122,8 +122,8 @@ test("transitions read in ms as one shorthand, leaving out what a new transition
   const links = (await flcm.flow()).screens[0].links!.map(({ from: _from, ...link }) => link);
 
   assert.deepEqual(links, [
-    { on: "click", go: b.id, transition: "dissolve" },
-    { on: "click", go: b.id, transition: "push from-right" },
+    { on: "click", go: b.id, transition: "dissolve 300ms ease-out" },
+    { on: "click", go: b.id, transition: "push from-right 300ms ease-out", resetScroll: true },
     { on: "click", open: b.id, transition: "move-in from-bottom 250ms ease-in-out" },
     { on: "mouseenter", delay: 100, go: b.id, replace: true, transition: "smart-animate 500ms gentle" },
   ]);

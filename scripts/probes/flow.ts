@@ -12,9 +12,7 @@
 //   300ms, 1800ms and 100ms), though Figma's Trigger page says timers and delays are stored in ms;
 // - direction: Figma's enum is the way the moving screen travels, so PUSH LEFT enters from the right
 //   and MOVE_IN TOP rises from the bottom (core/src/prototype-flow.ts flowTransitionShorthand);
-// - inheritance: an instance sublayer's `reactions` returns its component's links;
-// - defaults: what a connection drawn by hand holds, which FIGMA_NEW_TRANSITION_DEFAULTS and
-//   FIGMA_NODE_ACTION_FLAG_DEFAULTS must match.
+// - inheritance: an instance sublayer's `reactions` returns its component's links.
 //
 // Runbook: open the Framelink plugin in a SCRATCH file, run `pnpm probe:flow`, click Allow, then
 // answer the questions at the terminal. The page's starting points are restored at the end.
@@ -22,12 +20,7 @@
 // Live verdict: not yet run.
 
 import { createInterface } from "node:readline/promises";
-import {
-  FIGMA_NEW_TRANSITION_DEFAULTS,
-  FIGMA_NODE_ACTION_FLAG_DEFAULTS,
-  type FlowSourcedLink,
-  type PrototypeFlow,
-} from "../../core/src/prototype-flow.js";
+import { type FlowSourcedLink, type PrototypeFlow } from "../../core/src/prototype-flow.js";
 import {
   defineLiveProbe,
   reportProbeChecks,
@@ -43,7 +36,6 @@ interface Wired {
   timer: string;
   tabBar: string;
   tabHome: string;
-  manual: string;
   inheritedTab: string;
   overriddenTab: string;
   startName: string;
@@ -97,14 +89,13 @@ const inherited = tabBar.createInstance(); next.appendChild(inherited); inherite
 const overridden = tabBar.createInstance(); timer.appendChild(overridden); overridden.y = 784;
 const inheritedTab = inherited.children[0], overriddenTab = overridden.children[0];
 await overriddenTab.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [node(next.id, "NAVIGATE", null)] }]);
-const manual = button(next, "Manual", 600);
 const hover = button(start, "Hover", 600);
 await hover.setReactionsAsync([{ trigger: { type: "MOUSE_ENTER", delay: 0.1, deprecatedVersion: false }, actions: [node(next.id, "NAVIGATE", null)] }]);
 
 page.flowStartingPoints = [...page.flowStartingPoints, { nodeId: start.id, name: names.start }];
 return {
   section: section.id, start: start.id, next: next.id, sheet: sheet.id, timer: timer.id, tabBar: tabBar.id, tabHome: tabHome.id,
-  manual: manual.id, inheritedTab: inheritedTab.id, overriddenTab: overriddenTab.id, startName: names.start,
+  inheritedTab: inheritedTab.id, overriddenTab: overriddenTab.id, startName: names.start,
   raw: {
     pushDuration: continueButton.reactions[0].actions[0].transition.duration,
     timerTimeout: timer.reactions[0].trigger.timeout,
@@ -185,49 +176,21 @@ void defineLiveProbe({
           ),
           "bottom",
         );
-        await ask(
-          `Leave present mode. Draw a connection by hand from "Manual" on "Next" to "Start", set its animation to Dissolve and change nothing else. Press Enter when done.`,
-        );
       } finally {
         lines.close();
       }
-
-      const manual = await probe.evaluate<{
-        transition: { duration: number; easing: { type: string } } | null;
-        flags: Record<string, unknown>;
-      } | null>(`
-        const action = (await figma.getNodeByIdAsync(${JSON.stringify(wired.manual)})).reactions[0]?.actions?.[0];
-        return action ? { transition: action.transition, flags: { resetScrollPosition: action.resetScrollPosition, resetVideoPosition: action.resetVideoPosition, resetInteractiveComponents: action.resetInteractiveComponents } } : null;`);
-      if (!manual?.transition)
-        probe.fail(`no hand-drawn Dissolve connection on "Manual": ${JSON.stringify(manual)}`);
-      check(
-        "a new transition's duration is the default flow omits",
-        Math.round(manual!.transition!.duration * 1000),
-        FIGMA_NEW_TRANSITION_DEFAULTS.durationMs,
-      );
-      check(
-        "a new transition's easing is the default flow omits",
-        manual!.transition!.easing.type,
-        FIGMA_NEW_TRANSITION_DEFAULTS.easing,
-      );
-      check(
-        "a new link's reset flags are the defaults flow omits",
-        manual!.flags,
-        FIGMA_NODE_ACTION_FLAG_DEFAULTS,
-      );
 
       const flow = await probe.evaluate<PrototypeFlow>(
         `return await flcm.flow(${JSON.stringify(wired.section)});`,
       );
       const screen = (id: string) => flow.screens.find((s) => s.id === id);
-      const linksOf = (id: string): FlowSourcedLink[] =>
-        (screen(id)?.links ?? []).filter((l) => l.from?.id !== wired.manual);
+      const linksOf = (id: string): FlowSourcedLink[] => screen(id)?.links ?? [];
       const withoutFrom = ({ from: _from, ...link }: FlowSourcedLink) => link;
       check("starts keep the section's start", flow.starts, [
         { name: wired.startName, screen: wired.start },
       ]);
       check("the push and the hover read back in words", linksOf(wired.start).map(withoutFrom), [
-        { on: "click", go: wired.timer, transition: "push from-right" },
+        { on: "click", go: wired.timer, transition: "push from-right 300ms ease-out" },
         { on: "mouseenter", delay: 100, go: wired.next },
       ]);
       check(
@@ -260,8 +223,8 @@ void defineLiveProbe({
         [flow.deadEnds, flow.unreachable],
         [[], []],
       );
-      reportProbeChecks(probe, checks, 19);
-      return "units, directions, inheritance and defaults hold; flow reads the wired graph back.";
+      reportProbeChecks(probe, checks, 16);
+      return "units, directions and inheritance hold; flow reads the wired graph back.";
     } finally {
       await probe.evaluate(
         `figma.currentPage.flowStartingPoints = figma.currentPage.flowStartingPoints.filter((s) => s.name !== ${JSON.stringify(wired.startName)}); return null;`,
