@@ -20,6 +20,7 @@ import {
   type SceneTokenResolver,
   type UnreadableSink,
 } from "./node-to-snapshot.js";
+import { timeSceneReadPhase, type SceneReadTimings } from "./read-phases.js";
 
 /** Unresolved comment threads per node id — the `comments: n` on read results. */
 export type CommentCounts = ReadonlyMap<string, number>;
@@ -42,6 +43,8 @@ export interface SceneReadOptions {
    * stretch, a set's variants), and counts what lies below that. Unset, it reads everything.
    */
   depth?: number;
+  /** Where each phase's time is added, for a caller that reports it (read-phases.ts). */
+  timings?: SceneReadTimings;
 }
 
 /**
@@ -50,29 +53,31 @@ export interface SceneReadOptions {
  */
 export async function readSceneDesign(
   roots: readonly SceneReadRoot[],
-  { resolveToken, annotationCategories, unreadable, comments, depth }: SceneReadOptions,
+  { resolveToken, annotationCategories, unreadable, comments, depth, timings }: SceneReadOptions,
 ): Promise<SimplifyResult> {
   const levels = depth === undefined ? Infinity : depth + 1;
   const mainComponents: MainComponentSink = new Map();
   const snapshots: NodeSnapshot[] = [];
   const placements = new Map<string, PlacementContext>();
-  for (const { node, parent } of roots) {
-    const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent, levels);
-    snapshots.push(snapshot);
-    if (parent) placements.set(snapshot.id, scenePlacement(parent));
-  }
-  const componentDefinitions = await offTreeDefinitions(
-    snapshots,
-    mainComponents,
-    annotationCategories,
-    resolveToken,
-    levels,
-  );
-  if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
-  return simplify(snapshots, {
-    componentDefinitions,
-    placements,
+  await timeSceneReadPhase("snapshot", timings, async () => {
+    for (const { node, parent } of roots) {
+      const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent, levels);
+      snapshots.push(snapshot);
+      if (parent) placements.set(snapshot.id, scenePlacement(parent));
+    }
   });
+  const componentDefinitions = await timeSceneReadPhase("definitions", timings, () =>
+    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken, levels),
+  );
+  await timeSceneReadPhase("comments", timings, () => {
+    if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
+  });
+  return timeSceneReadPhase("simplify", timings, () =>
+    simplify(snapshots, {
+      componentDefinitions,
+      placements,
+    }),
+  );
 }
 
 /**
@@ -100,27 +105,28 @@ async function offTreeDefinitions(
     const wanted = offTreeComponentIds([...snapshots, ...definitions], { read: "runtime" })
       .filter((id) => !attempted.has(id));
     if (wanted.length === 0) return definitions;
-    for (const id of wanted) {
-      attempted.add(id);
-      const main = mainComponents.get(id);
-      if (!main) continue;
-      try {
-        definitions.push(
-          await sceneNodeToSnapshot(
-            main,
-            resolveToken,
-            mainComponents,
-            annotationCategories,
-            undefined,
-            undefined,
-            // A projection cuts a definition at the same depth as the tree, counting from its root.
-            levels,
-          ),
+    // A round's definitions are read together, then kept in the order they were wanted.
+    const round = await Promise.all(
+      wanted.map((id) => {
+        attempted.add(id);
+        const main = mainComponents.get(id);
+        if (!main) return undefined;
+        return sceneNodeToSnapshot(
+          main,
+          resolveToken,
+          mainComponents,
+          annotationCategories,
+          undefined,
+          undefined,
+          // A projection cuts a definition at the same depth as the tree, counting from its root.
+          levels,
+        ).catch(
+          // The component was deleted mid-read, or the library refused to load it. Donor floor.
+          () => undefined,
         );
-      } catch {
-        // The component was deleted mid-read, or the library refused to load it. Donor floor.
-      }
-    }
+      }),
+    );
+    for (const definition of round) if (definition) definitions.push(definition);
   }
 }
 

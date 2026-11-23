@@ -140,14 +140,14 @@ interface SimplifyContext {
 // one. The core itself never touches the event loop (Invariant 4).
 const YIELD_INTERVAL = 100;
 
-async function maybeYield(
+// Counts the node, and returns the scheduler's promise only when one is due, so the walk awaits
+// nothing on every other node: in the plugin's interpreter each await costs a turn of the job queue.
+function yieldIfDue(
   counter: NodeCounter,
   scheduler: WalkScheduler | undefined,
-): Promise<void> {
+): void | Promise<void> {
   counter.count++;
-  if (scheduler && counter.count % YIELD_INTERVAL === 0) {
-    await scheduler();
-  }
+  return scheduler && counter.count % YIELD_INTERVAL === 0 ? scheduler() : undefined;
 }
 
 /** Preserve every node and its sibling order; projection owns traversal cuts. */
@@ -223,7 +223,8 @@ async function extractNode(
   context: SimplifyContext,
   options: SimplifyOptions,
 ): Promise<SimplifiedNode> {
-  await maybeYield(context.nodeCounter, options.scheduler);
+  const due = yieldIfDue(context.nodeCounter, options.scheduler);
+  if (due) await due;
 
   const result: SimplifiedNode = {
     id: node.id,

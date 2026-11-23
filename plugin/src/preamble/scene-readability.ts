@@ -19,6 +19,15 @@ export function isReadableSceneNode(node: { readonly name: string }): boolean {
   }
 }
 
+/** A node's name, or undefined when Figma can't read the node: the check above, keeping what it read. */
+export function readableName(node: { readonly name: string }): string | undefined {
+  try {
+    return node.name;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A container's children, or undefined when Figma cannot list them. A container holding an
  * unreadable node can fail as a whole, because the index pairing its layers fails closed rather

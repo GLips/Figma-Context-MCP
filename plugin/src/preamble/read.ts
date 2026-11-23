@@ -21,6 +21,7 @@ import { warnings } from "./warnings.js";
 import { mapInBatches } from "./batches.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
+import { emptySceneReadTimings, recordSceneReadPhases, timeSceneReadPhase } from "./read-phases.js";
 import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, readHasArtboard, type SimplifiedNode } from "@framelink/core";
 
 /**
@@ -54,16 +55,22 @@ async function simplifyScene(
   categories?: ReadonlyMap<string, string>,
   depth?: number,
 ): Promise<import("@framelink/core").SimplifyResult> {
+  const timings = emptySceneReadTimings();
+  const comments = await timeSceneReadPhase("comments", timings, readCommentCounts);
   const full = await readSceneDesign(nodes.map(inContext), {
     resolveToken: liveTokenResolver(),
     annotationCategories: categories ?? await readAnnotationCategoryNames(),
     unreadable,
-    comments: await readCommentCounts(),
+    comments,
     depth,
+    timings,
   });
-  for (const node of full.nodes) registerNode(node);
-  for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
-  registerRead(full.components, () => project(full).components);
+  await timeSceneReadPhase("register", timings, () => {
+    for (const node of full.nodes) registerNode(node);
+    for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
+    registerRead(full.components, () => project(full).components);
+  });
+  recordSceneReadPhases(nodes.length, timings);
   return full;
   function registerNode(node: SimplifiedNode): void {
     registerRead(node, () => projectNames(projectReadNode(node, full)));

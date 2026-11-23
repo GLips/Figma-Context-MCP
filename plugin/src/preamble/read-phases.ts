@@ -1,0 +1,48 @@
+/*!
+ * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
+ * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
+ */
+/**
+ * Where a plugin read spends its time, phase by phase: the plugin's counterpart of the REST read's
+ * `runTaggedPhase` timings (src/utils/error-meta.ts), with the same `${phase}Ms` record shape. The
+ * plugin can't import root code, so the few lines are repeated here rather than shared.
+ *
+ * A diagnostic, kept because it is cheap (two `Date.now()` per phase): a live profile can only see
+ * the sandbox from agent code, so every read appends its split to `globalThis.__flcmReadPhases`,
+ * which a probe reads and clears (scripts/probes/read-gate.ts).
+ */
+
+/** A plugin read's phases, in order. `register` is the read verbs' own step after the core. */
+export type SceneReadPhase = "snapshot" | "definitions" | "comments" | "simplify" | "register";
+
+export type SceneReadTimings = Record<`${SceneReadPhase}Ms`, number>;
+
+export function emptySceneReadTimings(): SceneReadTimings {
+  return { snapshotMs: 0, definitionsMs: 0, commentsMs: 0, simplifyMs: 0, registerMs: 0 };
+}
+
+/** Run one phase, adding its time to the record: a phase may run in more than one stretch. */
+export async function timeSceneReadPhase<T>(
+  phase: SceneReadPhase,
+  timings: SceneReadTimings | undefined,
+  run: () => T | Promise<T>,
+): Promise<T> {
+  if (!timings) return run();
+  const startedAt = Date.now();
+  try {
+    return await run();
+  } finally {
+    timings[`${phase}Ms`] += Date.now() - startedAt;
+  }
+}
+
+/** One read's entry on `globalThis.__flcmReadPhases`. */
+export interface SceneReadPhaseEntry extends SceneReadTimings {
+  roots: number;
+}
+
+/** Append one finished read's split for a probe to collect. */
+export function recordSceneReadPhases(roots: number, timings: SceneReadTimings): void {
+  const global = globalThis as { __flcmReadPhases?: SceneReadPhaseEntry[] };
+  (global.__flcmReadPhases ??= []).push({ roots, ...timings });
+}
