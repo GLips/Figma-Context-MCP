@@ -210,6 +210,10 @@ export interface SnapshotTextStyle {
   textCase?: string;
   textAlignHorizontal?: string;
   textAlignVertical?: string;
+  /** Node-level, like the alignments: "ENDING" truncates with an ellipsis. Base style only. */
+  textTruncation?: string;
+  /** The line count a truncating text grows to before it cuts off. Base style only. */
+  maxLines?: number;
   italic?: boolean;
   textDecoration?: string;
   hyperlink?: SnapshotHyperlink;

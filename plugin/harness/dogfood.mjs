@@ -36,7 +36,7 @@ const host = {
   callStarted: () => 0, callSettled: () => {},
   callServer: async (_capability, urls) =>
     Object.fromEntries(urls.map((u) => [u, Buffer.from("harness-image-bytes").toString("base64")])),
-  runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false,
+  runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
 };
 const userCode = readFileSync(resolve(process.cwd(), fileArg), "utf8");
 const log = [];

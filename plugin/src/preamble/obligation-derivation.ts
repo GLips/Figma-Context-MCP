@@ -58,8 +58,6 @@ export interface ObligationDerivationSite {
   instance: Pick<InstanceContextFacts, "ownWritesLockedBy" | "isInstanceRoot">;
   /** The layout of the parent it sits in once the call lands. */
   parentMode: LayoutMode;
-  /** Whether that parent is a page, where a "fill" read root lands at its designed size. */
-  onPage: boolean;
 }
 
 interface DerivationContext extends ObligationDerivationSite {
@@ -338,6 +336,7 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   component: { delegatedTo: "deriveInstanceEditObligations" },
   componentProperties: { delegatedTo: "deriveInstanceEditObligations" },
   overrides: { delegatedTo: "deriveInstanceEditObligations" },
+  slots: { delegatedTo: "deriveInstanceEditObligations" },
   componentPropertyReferences: { delegatedTo: "deriveComponentEditObligations" },
 };
 
@@ -358,9 +357,6 @@ function deriveAxisSize(axis: Axis, sizing: NonNullable<WriteLayout["sizing"]>, 
   const carries: PatchField[] = [{ axis }];
   if (intent === "hug") return [draft("axisSize", { axis, intent: { hug: true } }, path, "own-size", carries)];
   if (intent === "fill") {
-    const designed = layout.designedSize?.[dimension];
-    // A read root's "fill" lands on a page at the size it was read at (foldDesignedSizeForPage).
-    if (ctx.onPage && designed !== undefined) return [draft("axisSize", { axis, intent: { px: { literal: designed } } }, path, "own-size", carries)];
     const resizes = ctx.parentMode.kind === "free";
     return [draft("axisSize", { axis, intent: { fill: true } }, path, resizes ? "cover" : "own-size", carries, resizes ? lockedBy(ctx, "instance.explicit-resize") : "writable")];
   }
@@ -475,7 +471,6 @@ const LAYOUT_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteLayout
   },
   dimensions: { foldedInto: "sizing" },
   percentSize: { foldedInto: "sizing" },
-  designedSize: { foldedInto: "sizing" },
   aspectRatio: {
     authoredBy: ["aspectRatio"],
     derive: (ratio, ctx) => [draft("aspectRatio", ratio, pathOf(ctx, ["aspectRatio"]), "aspect-ratio", layoutField("aspectRatio"), lockedBy(ctx, "instance.aspect-lock"))],
@@ -562,7 +557,6 @@ export function deriveBuiltNodeObligations(wn: BuiltNode, node: SceneNode, gate:
   const site: ObligationDerivationSite = {
     instance: instanceContextOf(node),
     parentMode: layoutModeOf(parent as { layoutMode?: string }),
-    onPage: parent.type === "PAGE",
   };
   const ctx: DerivationContext = { ...site, plan, gate, prefix: "", authoredOnly: true };
   const drafts = deriveFields(patch, PROP_OBLIGATION_DERIVATIONS, ctx);
@@ -697,7 +691,6 @@ export function liveObligationSite(node: SceneNode, parentLayout?: WriteLayout):
   return {
     instance: instanceContextOf(node),
     parentMode: effectiveLayoutMode(parentLayout ?? {}, parent && "layoutMode" in parent ? (parent as { layoutMode?: string }) : undefined),
-    onPage: parent?.type === "PAGE",
   };
 }
 
@@ -708,7 +701,6 @@ function overrideObligationSite(instance: SceneNode): OverrideSiteOf {
     return {
       instance: { ownWritesLockedBy: { node: instance, projected: false }, isInstanceRoot: false },
       parentMode: layoutModeOf(parent && "layoutMode" in parent ? (parent as { layoutMode?: string }) : undefined),
-      onPage: false,
     };
   };
 }

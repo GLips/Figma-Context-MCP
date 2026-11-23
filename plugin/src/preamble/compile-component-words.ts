@@ -156,14 +156,50 @@ export function compileOverrideBag(raw: unknown, subject: string): Record<string
       }
     }
     rejectNonDeltaWords(delta, OVERRIDE_DELTA_KEYS, at);
-    if (own(delta as Record<string, unknown>, SLOT_CONTENT_WORD) !== undefined) assertSlotContentShape((delta as Record<string, unknown>)[SLOT_CONTENT_WORD], at);
+    if (own(delta as Record<string, unknown>, SLOT_CONTENT_WORD) !== undefined) assertSlotContentShape((delta as Record<string, unknown>)[SLOT_CONTENT_WORD], at + "." + SLOT_CONTENT_WORD);
     out[path] = delta as OverrideDeltaInput;
   }
   return out;
 }
 
 function assertSlotContentShape(raw: unknown, at: string): void {
-  if (!Array.isArray(raw)) throw new FlcmError("authoring", "must be an array of node specs, e.g. [{ type: \"TEXT\", text: \"Hi\" }] — got " + JSON.stringify(raw) + ".", { path: at + ".children" });
+  if (!Array.isArray(raw)) throw new FlcmError("authoring", "must be an array of node specs, e.g. [{ type: \"TEXT\", text: \"Hi\" }] — got " + JSON.stringify(raw) + ".", { path: at });
+}
+
+/** The path of one named slot's content in a spec, for every message about it. */
+export function slotContentPath(subject: string | undefined, name: string): string {
+  const word = "slots[" + JSON.stringify(name) + "]";
+  return subject === undefined ? word : subject + "." + word;
+}
+
+// Slot content by slot name. Shape only: whether a name is one of the component's slots is the
+// resolved component's fact, judged in the gate (instance.ts), which lists the real names.
+export function compileSlotsBag(raw: unknown, subject: string): Record<string, WriteChild[]> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new FlcmError("authoring", 'must be an object of content by slot name, e.g. { Content: [{ type: "TEXT", text: "Hi" }] } — got ' + JSON.stringify(raw) + ".", { path: subject + ".slots" });
+  }
+  const out: Record<string, WriteChild[]> = {};
+  for (const name of Object.keys(raw)) {
+    if (!name.trim()) throw new FlcmError("authoring", "a slot name is empty.", { path: subject + ".slots" });
+    const content = (raw as Record<string, unknown>)[name];
+    assertSlotContentShape(content, slotContentPath(subject, name));
+    out[name] = content as WriteChild[];
+  }
+  return out;
+}
+
+/**
+ * Every slot-content list an instance's words state, by path under `overrides` and by name under
+ * `slots`: what the walks that compile, resolve and gate content trees descend into.
+ */
+export function statedSlotContentLists(words: { overrides?: Record<string, unknown>; slots?: Record<string, unknown> }): unknown[][] {
+  const lists: unknown[][] = [];
+  for (const delta of Object.values(words.overrides ?? {})) {
+    const content = delta && typeof delta === "object" ? own(delta as Record<string, unknown>, SLOT_CONTENT_WORD) : undefined;
+    if (Array.isArray(content)) lists.push(content);
+  }
+  for (const content of Object.values(words.slots ?? {})) if (Array.isArray(content)) lists.push(content);
+  return lists;
 }
 
 // ---- the BINDING word (`componentPropertyReferences`) ----

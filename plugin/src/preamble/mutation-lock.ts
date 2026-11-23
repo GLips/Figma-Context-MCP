@@ -2,11 +2,13 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { warnings } from "./warnings.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings, type WarningCheckpoint } from "./warnings.js";
 import { registerResult } from "./egress.js";
 import { sceneFigma as figma, invalidateSceneAccess, settleSceneMovedIds } from "./scene-access.js";
 import { beginSizingDiagnostics, concedeSizeBoundClamps, finishSizingDiagnostics, retargetSizingDiagnostics } from "./sizing-diagnostics.js";
 import { beginMovedOutDiagnostics, finishMovedOutDiagnostics, retargetMovedOutDiagnostics } from "./moved-out-diagnostics.js";
+import { checkCanvasConditions } from "./canvas-conditions.js";
+import { retargetLandedPageRoot, takeLandedPageRoots } from "./page-root-landing.js";
 // mutation-lock — the single entry point every mutating verb takes (plan invariant 4): render, edit,
 // editMany, the component verbs, and the structural verbs. Three jobs, one place — serialize verbs,
 // enforce cancellation, own the undo scaffold (the seal/finalize/commit/rollback shape lives on
@@ -194,7 +196,7 @@ export type VerbResultBuilder<T> = () => SyncOnly<T>;
 // of the step: clearing it would make a no-op verb a net-zero step whose coalescing behaviour is
 // unproven, and the value itself means nothing.
 // Where this verb's warnings start in the registry; set by enterMutatingVerb before apply runs.
-let verbWarningCheckpoint = 0;
+let verbWarningCheckpoint: WarningCheckpoint = EMPTY_WARNING_CHECKPOINT;
 
 /**
  * Hand everything this verb queued against `from` to `to`, for an apply that replaced `from`
@@ -207,7 +209,8 @@ export function retargetReplacedNode(span: ApplySpan, from: any, to: any): void 
   retargetSizingDiagnostics(from, to);
   retargetMovedOutDiagnostics(from, to);
   retargetObligationNode(from, to);
-  warnings.retargetNode(from.id, to.id, verbWarningCheckpoint);
+  retargetLandedPageRoot(from, to);
+  warnings.retargetNode(from.id, to, verbWarningCheckpoint);
 }
 
 async function linkVerifiedStyles(links: VerifiedStyleLinks): Promise<void> {
@@ -296,7 +299,7 @@ export function enterMutatingVerb<P, G, T>(
       // nothing of this verb's on the canvas, and a triggerUndo here would be exactly the
       // overreach into the previous step the stamp exists to prevent.
       const stamp = stampUndoStep();
-      const warningCheckpoint = warnings.records.length;
+      const warningCheckpoint = warnings.checkpoint();
       verbWarningCheckpoint = warningCheckpoint;
       try {
         beginSizingDiagnostics();
@@ -311,15 +314,21 @@ export function enterMutatingVerb<P, G, T>(
         const verified = finalizeMutatingCall(verb, span.styleLinks);
         await linkVerifiedStyles(verified);
         const result = build();
+        // Inside the verb's undo step: a condition rule may measure on a scratch node, which must not
+        // become a step of its own in the human's history. Its one await (a text's fonts, loaded once
+        // per run, so almost always already settled) has the style links' exposure: an edit made in
+        // Figma meanwhile joins this step.
+        await checkCanvasConditions(verb, finishSizingDiagnostics(verb));
         figma.commitUndo();
         recordCommittedVerb();
         settleSceneMovedIds(true);
-        finishSizingDiagnostics(verb);
         finishMovedOutDiagnostics(verb);
         registerResult(result);
         return result;
       } catch (err) {
         warnings.discardFrom(warningCheckpoint);
+        // A verb that rolled back landed nothing.
+        takeLandedPageRoots();
         settleSceneMovedIds(false);
         figma.commitUndo();
         // Explicit clone compensation already restored its writes; undo would reverse that cleanup.

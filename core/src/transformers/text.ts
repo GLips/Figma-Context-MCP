@@ -40,6 +40,8 @@ export type SimplifiedTextStyle = Partial<{
   // inverse override.
   textAlign: "left" | "center" | "right" | "justify";
   textAlignVertical: "center" | "bottom";
+  // Figma's maxLines under ENDING truncation, named as flcm writes it.
+  lineClamp: number;
   textTransform: "uppercase" | "lowercase" | "capitalize" | "none";
   // CSS font-variant-caps — carries Figma's SMALL_CAPS / SMALL_CAPS_FORCED,
   // split out of the wire's single textCase enum.
@@ -59,7 +61,7 @@ export type SimplifiedTextStyle = Partial<{
 }>;
 
 /** The words a text style can't hold, so they stay beside a `{ style }` reference. */
-const STYLE_RESIDUAL_WORDS = ["textAlign", "textAlignVertical", "hyperlink"] as const;
+const STYLE_RESIDUAL_WORDS = ["textAlign", "textAlignVertical", "lineClamp", "hyperlink"] as const;
 
 /**
  * A node's uniform text style: the reference plus only the words a style doesn't cover. Per-run
@@ -256,6 +258,8 @@ export function simplifyLiteralTextStyle(
   if (textAlign && textAlign !== "left") textStyle.textAlign = textAlign;
   const textAlignVertical = convertTextAlignVertical(style.textAlignVertical);
   if (textAlignVertical) textStyle.textAlignVertical = textAlignVertical;
+  // ENDING alone truncates at a fixed height, which the box already says; only a line count is a clamp.
+  if (style.textTruncation === "ENDING" && style.maxLines) textStyle.lineClamp = style.maxLines;
 
   const { textTransform, fontVariant } = convertTextCase(style.textCase);
   if (textTransform) textStyle.textTransform = textTransform;

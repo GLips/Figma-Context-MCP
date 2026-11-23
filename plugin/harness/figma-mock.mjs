@@ -22,14 +22,14 @@ const __settling = new Set(); // frames mid-reflow, so a reflow reading its own 
 const clonePaints = (p) => (Array.isArray(p) ? JSON.parse(JSON.stringify(p)) : p);
 
 // The visual/layout props carried across clone (instance) and promote (createComponentFromNode).
-const COPY_FIELDS = ["gridRowSizes", "gridColumnSizes", "gridRowGap", "gridColumnGap", "gridAutoTracks", "gridItemsPositioning", "_gridRowAnchorIndex", "_gridColumnAnchorIndex", "_gridRowSpan", "_gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "_gridSizingW", "_gridSizingH", "_gridFillW", "_gridFillH", "isExposedInstance", "_layoutWrap", "counterAxisSpacing", "counterAxisAlignContent", "minWidth", "maxWidth", "minHeight", "maxHeight", "name", "layoutMode", "itemSpacing", "paddingTop", "paddingRight", "paddingBottom",
+const COPY_FIELDS = ["gridRowSizes", "gridColumnSizes", "gridRowGap", "gridColumnGap", "gridAutoTracks", "gridItemsPositioning", "_gridRowAnchorIndex", "_gridColumnAnchorIndex", "_gridRowSpan", "_gridColumnSpan", "gridChildHorizontalAlign", "gridChildVerticalAlign", "_gridSizingW", "_gridSizingH", "_gridFillW", "_gridFillH", "isExposedInstance", "_layoutWrap", "counterAxisSpacing", "counterAxisAlignContent", "_minWidth", "_maxWidth", "_minHeight", "_maxHeight", "name", "layoutMode", "itemSpacing", "paddingTop", "paddingRight", "paddingBottom",
   "paddingLeft", "primaryAxisAlignItems", "counterAxisAlignItems", "primaryAxisSizingMode",
   "counterAxisSizingMode", "_layoutGrow", "_layoutAlign", "layoutPositioning", "constraints", "_strokeWeights", "strokeAlign",
   "_corners", "opacity", "visible", "rotation", "characters", "fontSize", "textAutoResize",
   // x/y ride along because a live clone() preserves position: without them the mock can't show
   // that flcm.clone with no parent lands the copy exactly ON TOP of the original in a free-form
   // parent — real behavior that would otherwise be invisible here.
-  "x", "y", "_fixedW", "_fixedH", "targetAspectRatio",
+  "x", "y", "_fixedW", "_fixedH", "targetAspectRatio", "textTruncation", "maxLines",
   // A sublayer's binding to a component property (visible/characters/mainComponent → property
   // name) rides into every instance's sublayers — it is what setProperties resolves through.
   "componentPropertyReferences"];
@@ -209,6 +209,8 @@ class Node {
     this.fontSize = 12;
     this.textDecoration = "NONE";
     this.textAutoResize = "WIDTH_AND_HEIGHT";
+    this.textTruncation = "DISABLED";
+    this.maxLines = null;
     this.textAlignHorizontal = "LEFT";
     this.textAlignVertical = "TOP";
     this.textCase = "ORIGINAL";
@@ -216,7 +218,7 @@ class Node {
     this.paragraphIndent = 0;
     this.listSpacing = 0;
     // geometry (explicit, from resize). Shapes get an intrinsic default size like the live API.
-    this.minWidth = this.maxWidth = this.minHeight = this.maxHeight = null;
+    this._minWidth = this._maxWidth = this._minHeight = this._maxHeight = null;
     this._fixedW = null;
     this._fixedH = null;
     if (type === "RECTANGLE" || type === "ELLIPSE" || type === "POLYGON" || type === "STAR") { this._fixedW = 100; this._fixedH = 100; }
@@ -300,6 +302,21 @@ class Node {
     this._layoutMode = value;
   }
   get _isAuto() { return ["HORIZONTAL", "VERTICAL", "GRID"].includes(this.layoutMode); }
+  // Live Figma refuses a size bound on a node that is neither auto-layout nor inside an auto-layout
+  // parent, so a fresh child must land in its parent before its bounds are written [verified live,
+  // fig-170]. Clearing to null is let through: unverified live, and flcm only clears where it then writes.
+  get minWidth() { return this._minWidth; }
+  set minWidth(value) { this._writeSizeBound("minWidth", value); }
+  get maxWidth() { return this._maxWidth; }
+  set maxWidth(value) { this._writeSizeBound("maxWidth", value); }
+  get minHeight() { return this._minHeight; }
+  set minHeight(value) { this._writeSizeBound("minHeight", value); }
+  get maxHeight() { return this._maxHeight; }
+  set maxHeight(value) { this._writeSizeBound("maxHeight", value); }
+  _writeSizeBound(key, value) {
+    if (value != null && !this._boundsApply) throw new Error("in set_" + key + ": Can only set " + key + " on auto layout nodes and their children");
+    this["_" + key] = value;
+  }
 
   // Documented grid contracts: anchors are read-only, append uses the first free cell,
   // and explicit placement/spans reject occupied cells or tracks outside the grid.
@@ -426,6 +443,16 @@ class Node {
   // live turns out not to copy, the strip is simply a no-op and the same test holds.
   // A copied definition shows each slot frame whose binding survives as `type: "SLOT"` (live,
   // 2026-10-26); a variant member's clone drops its bindings, so its slot frames stay FRAMEs.
+  // Each frame's explicit modes, resolved down the tree as live does: the nearest ancestor wins.
+  setExplicitVariableModeForCollection(collection, modeId) {
+    this._explicitModes = { ...(this._explicitModes || {}), [typeof collection === "string" ? collection : collection.id]: modeId };
+  }
+  get explicitVariableModes() { return { ...(this._explicitModes || {}) }; }
+  get resolvedVariableModes() {
+    const chain = [];
+    for (let n = this; n; n = n.parent) chain.unshift(n._explicitModes || {});
+    return Object.assign({}, ...chain);
+  }
   clone() {
     const copy = cloneSubtree(this);
     for (const n of [copy, ...copy.findAll()]) if (n.type === "FRAME" && (n.componentPropertyReferences || {}).slotContentId) n.type = "SLOT";
@@ -517,9 +544,9 @@ class Node {
       __settling.delete(this);
     }
   }
+  get _boundsApply() { return this._isAuto || !!this.parent?._isAuto; }
   _bounded(value, axis) {
-    const auto = (node) => node && ["HORIZONTAL", "VERTICAL", "GRID"].includes(node.layoutMode);
-    return auto(this) || auto(this.parent) ? Math.max(this["min" + axis] ?? 0, Math.min(this["max" + axis] ?? Infinity, value)) : value;
+    return this._boundsApply ? Math.max(this["min" + axis] ?? 0, Math.min(this["max" + axis] ?? Infinity, value)) : value;
   }
   remove() {
     if (this.parent) assertChildListOpen(this, false, "remove");
@@ -820,8 +847,8 @@ class Node {
         listSpacing: at("_rangeListSpacings", i, this.listSpacing),
         fills: at("_rangeFills", i, this.fills),
       };
-      const lineHeight = at("_rangeLineHeights", i, this.lineHeight);
-      if (lineHeight !== undefined) seg.lineHeight = lineHeight;
+      // Live answers "auto" for a text whose line height was never set.
+      seg.lineHeight = at("_rangeLineHeights", i, this.lineHeight) ?? { unit: "AUTO" };
       const letterSpacing = at("_rangeLetterSpacings", i, this.letterSpacing);
       if (letterSpacing !== undefined) seg.letterSpacing = letterSpacing;
       const hyperlink = at("_rangeHyperlinks", i, null);
@@ -897,7 +924,8 @@ class Node {
     const key = this.id + "|" + dim;
     if (__measuring.has(key)) return 0.01;
     __measuring.add(key);
-    try { return this._measure(dim); } finally { __measuring.delete(key); }
+    // Bounded here, not only in the width/height getters, so a parent hugging this node sees the clamp.
+    try { return this._bounded(this._measure(dim), dim === "w" ? "Width" : "Height"); } finally { __measuring.delete(key); }
   }
 
   _measure(dim) {
@@ -983,15 +1011,20 @@ class Node {
   _textW() {
     // HEIGHT wraps at a fixed width; NONE/TRUNCATE hold a fixed box on both axes.
     if (this.textAutoResize !== "WIDTH_AND_HEIGHT" && this._fixedW != null) return this._fixedW;
-    return Math.max(1, this.characters.length) * this.fontSize * 0.55; // crude estimate (NOT real metrics)
+    // The widest paragraph, at a crude per-character estimate (NOT real metrics).
+    return Math.max(1, ...this.characters.split("\n").map((p) => p.length)) * this.fontSize * 0.55;
   }
   _textH() {
     if ((this.textAutoResize === "NONE" || this.textAutoResize === "TRUNCATE") && this._fixedH != null) return this._fixedH;
+    // Each "\n" starts a line; a line clamp (ENDING with maxLines) caps the count a hugging height shows.
+    const paragraphs = this.characters.split("\n");
+    let lines = paragraphs.length;
     if (this.textAutoResize === "HEIGHT" && this._fixedW != null) {
       const perLine = Math.max(1, Math.floor(this._fixedW / (this.fontSize * 0.55)));
-      return Math.ceil(this.characters.length / perLine) * this.fontSize * 1.3;
+      lines = paragraphs.reduce((sum, p) => sum + Math.max(1, Math.ceil(p.length / perLine)), 0);
     }
-    return this.fontSize * 1.3;
+    if (this.textTruncation === "ENDING" && this.maxLines != null) lines = Math.min(lines, this.maxLines);
+    return lines * this.fontSize * 1.3;
   }
 
   // --- component / instance ---

@@ -12,11 +12,11 @@ import { effects as effectsSugar } from "./value-sugar.js";
 import { render } from "./structure.js";
 import { edit } from "./edit.js";
 import { component } from "./component.js";
-import { warnings as diagnostics } from "./warnings.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings as diagnostics } from "./warnings.js";
 
 beforeEach(() => {
   createFigmaMock();
-  diagnostics.discardFrom(0);
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
 });
 
 const blurWarnings = () => diagnostics.summary().filter((line) => line.includes("backgroundBlur renders nothing"));
@@ -30,7 +30,7 @@ test("a background blur on a fill-less node warns; a near-transparent fill silen
       " backgroundBlur renders nothing on a node with no visible fill — Figma composites the blurred backdrop through the node's own paint, so give the node a fill (a near-transparent one like \"rgba(255,255,255,0.08)\" is enough) for the frost to appear.",
   ]);
 
-  diagnostics.discardFrom(0);
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
   await render({ type: "FRAME", width: 200, height: 120, fill: "rgba(255,255,255,0.14)", effects: backgroundBlur() });
   assert.deepEqual(blurWarnings(), []);
 });
@@ -51,7 +51,7 @@ test("a fully transparent fill is no fill, but any non-zero alpha is", async () 
   await render({ type: "FRAME", width: 200, height: 120, fill: "rgba(255,255,255,0)", effects: backgroundBlur() });
   assert.equal(blurWarnings().length, 1);
 
-  diagnostics.discardFrom(0);
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
   await render({ type: "FRAME", width: 200, height: 120, fill: "rgba(0,0,0,0.01)", effects: backgroundBlur() });
   assert.deepEqual(blurWarnings(), []);
 });
@@ -63,9 +63,9 @@ test("a blur warning raised while building a component lands on the component", 
   const built = await component({ type: "FRAME", width: 200, height: 120, fill: "none", effects: backgroundBlur() }, { name: "Glass" });
   assert.deepEqual(built.warnings?.map((w) => w.id), [built.id]);
 
-  diagnostics.discardFrom(0);
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const panel = await render({ type: "FRAME", left: 400, width: 200, height: 120, fill: "none", effects: backgroundBlur() });
   const promoted = await component(panel.id, { name: "Pane" });
   assert.notEqual(promoted.id, panel.id);
-  assert.deepEqual(diagnostics.records.map((w) => w.id), [panel.id]);
+  assert.deepEqual(diagnostics.events.map((w) => w.id), [panel.id]);
 });

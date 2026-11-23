@@ -26,7 +26,7 @@ import { isTargetShaped, COMPONENT_TARGET_HINT } from "./target.js";
 import { isVariableInput, isStyleInput, compileVariableRef, compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { normalizeEffects } from "./value-sugar.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
-import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag, compileOverrideBag } from "./compile-component-words.js";
+import { assertSlotFrameNameAgrees, compileBindings, compileComponentPropertyBag, compileOverrideBag, compileSlotsBag } from "./compile-component-words.js";
 
 // The authoring surface (verb Props + effects sugar) is defined ONCE in schema.ts as zod schemas
 // with per-field docs; these are the z.infer'd types. Imported `import type` ONLY so schema.ts's zod is
@@ -298,26 +298,9 @@ export function compileNodeLayout(props: Omit<SizeProps, "layout"> & { layout?: 
     if (bounds) layout.bounds = bounds;
     compileAspectRatio(props.aspectRatio, layout, at + ".aspectRatio");
   }
-  applyDesignedSize(props as { designedWidth?: unknown; designedHeight?: unknown }, layout, at);
   applyPlacement(layout, props, at);
   applyConstraintsProp(layout, props, at);
   return Object.keys(layout).length ? layout : undefined;
-}
-
-// A read root's designedWidth/designedHeight, kept by acceptAuthoringProps only beside a "fill" axis.
-function applyDesignedSize(props: { designedWidth?: unknown; designedHeight?: unknown }, layout: WriteLayout, at: string): void {
-  const designed: { width?: number; height?: number } = {};
-  const axis = (val: unknown, key: "horizontal" | "vertical", dim: "width" | "height", word: string) => {
-    if (val == null || layout.sizing?.[key] !== "fill") return;
-    try {
-      designed[dim] = length(val as string | number);
-    } catch {
-      throw new FlcmError("authoring", 'must be a number or "Npx" — got ' + JSON.stringify(val) + ".", { path: at + "." + word });
-    }
-  };
-  axis(props.designedWidth, "horizontal", "width", "designedWidth");
-  axis(props.designedHeight, "vertical", "height", "designedHeight");
-  if (designed.width != null || designed.height != null) layout.designedSize = designed;
 }
 
 // A LINE sizes on one word, `width` — its length. A number, or "fill" to take the length from a
@@ -577,6 +560,7 @@ function compileInstance(props: Accepted<InstanceProps>, at: string): BuiltNode 
   compileBindings(wn, props, "INSTANCE", at);
   if (props.componentProperties != null) wn.componentProperties = compileComponentPropertyBag(props.componentProperties, at);
   if (props.overrides != null) wn.overrides = compileOverrideBag(props.overrides, at);
+  if (props.slots != null) wn.slots = compileSlotsBag(props.slots, at);
   return wn;
 }
 

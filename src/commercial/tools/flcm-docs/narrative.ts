@@ -66,11 +66,11 @@ find's predicate, its optional second argument, can be async (find awaits each v
 Pass \`node\` straight to a placement verb to move it; to copy, \`clone\` (see the mental model). The parts that don't simply round-trip:
 
 - A read-only field with no authored equivalent fails by name. Compressed style references and dash patterns are refused.
-- A nested node reads as it does among its parent's children. A root on the page or in a section reads \`"contextual"\` instead of its fixed size, and carries its real pixel size as \`designedWidth\`/\`designedHeight\` on any axis sized by its context or by \`"fill"\`. A verb uses that size for a context-sized axis, and for a \`"fill"\` axis placed on a page; under a frame, \`"fill"\` still fills.
+- A nested node reads as it does among its parent's children. A frame directly on a page or in a section reads its pixel size and \`artboard: true\`, and \`get\` adds a \`note\` saying so.
 - On a node with an \`id\`, in a tree or in an \`edit\`/\`editMany\` delta, a word the canvas already holds when flcm reaches it isn't written, whether it came from this call's read or an earlier call's output. So a component moves by its own read with its bindings intact, and a value copied from an instance sublayer's read pins no override. Every word is checked after the call, and the call rolls back if any didn't land as asked. A pasted \`"fill"\` the node already wears moves with it like any fill it wears: a destination that reads fill differently keeps its pixel size. A \`"fill"\` you write over a fixed axis fills; to make a node that already fills cover a free-form destination, write \`"100%"\`. On text with styled runs, a \`textStyle\` word a run varies restates only beside the read's own \`text\` runs; without them it sets the whole node, flattening the runs.
 - VECTOR reads keep \`d\` or \`vectorPaths\` and author directly. An IMAGE-SVG node is a wire projection: fetch a fresh \`flcm.get\` to author its geometry.
-- An instance's inherited child tree — every id belonging to that instance, even after copying or a JSON round trip — is an echo. Edit its sublayers through \`overrides\`, and place slot content through \`overrides[path].children\`; foreign or id-less inherited children are refused as restructuring. To copy an instance, \`clone\` it; to create a new one from an edited read, remove the root id and keep echo ids from a single source instance. SLOT content can carry ordinary live ids, but its edits still go through \`overrides\`.
-- \`warnings\` and \`readOnlySource\` are read metadata that a spec ignores; \`elided\` markers are covered below.
+- An instance's inherited child tree — every id belonging to that instance, even after copying or a JSON round trip — is an echo. Edit its sublayers through \`overrides\`, and place slot content through \`slots\`, by slot name; foreign or id-less inherited children are refused as restructuring. To copy an instance, \`clone\` it; to create a new one from an edited read, remove the root id and keep echo ids from a single source instance. SLOT content can carry ordinary live ids, but its edits still go through \`slots\`.
+- \`warnings\`, \`readOnlySource\` and \`artboard\` are read metadata that a spec ignores; \`elided\` markers are covered below.
 
 ### What reaches you
 
@@ -94,9 +94,11 @@ Data that came over REST has no VECTOR paths; read live with \`flcm.get\` for th
 
 A warning is \`{ id, message, prop?, authored?, realized? }\`: a divergence names the property, the value asked for and the value that landed. A path authored with \`width: 24\` can come back with \`{ id: "12:34", prop: "width", authored: 24, realized: 6, message: "…" }\` beside its echoed width, so check warnings before trusting authored dimensions. Returned specs, handles, reads and \`measure\` results carry a \`warnings\` array for any node warned about in this run.
 
-Warnings on nodes you neither returned nor logged appear as \`[warn]\` lines in the reply's summary; logging a node prints its warnings with it and drops them from the summary, and a later warning appears even for a node already logged. Overflow, and writes that land after your code returns, are reported only in the summary. Warnings describe this run, not the document.`;
+Warnings on nodes you neither returned nor logged appear as \`[warn]\` lines in the reply's summary; logging a node prints its warnings with it and drops them from the summary, and a later warning appears even for a node already logged. Writes that land after your code returns are reported only in the summary.
 
-export const CHILDREN = `Use \`children: [{ type: "TEXT", text: "Hi" }]\` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances expose editable content through slot paths in overrides. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. \`children: []\` on a live node is a no-op.`;
+Warnings about how the canvas stands (overflow, a text cut off or spilling out of its box, a new root landing on top of other work) describe the canvas as the call leaves it: one a later write in the same call fixes is not reported. Each sits on the node it describes: the container, the text, or the root. Everything else is a warning about one write. Warnings describe this run, not the document.`;
+
+export const CHILDREN = `Use \`children: [{ type: "TEXT", text: "Hi" }]\` on a FRAME. Compose with array spread and filter conditional entries before calling a verb. Every entry must be a plain node object. Instances take content through \`slots\`, by slot name. The verb places the subtree root at its named position; inside each node, mentioned children go to the end in spec order, and unmentioned children keep their relative order. \`children: []\` on a live node is a no-op.`;
 
 export const RICH_TEXT = `\`TEXT\` takes **either** a plain string **or** an array of **runs** — one text node, several styles.
 
@@ -158,7 +160,9 @@ ${sample("constraints")}
 
 \`minWidth\`, \`maxWidth\`, \`minHeight\` and \`maxHeight\` take positive pixels and govern auto-layout containers and their direct children; \`"none"\` clears one. A resize a bound clamps still succeeds, with a warnings record giving the authored and realized size. Contradictory bounds are refused.
 
-Overflow never fails a write. The run summary names each container a child overflows; a clipping parent hides the excess, and a non-clipping one lets it paint outside.
+Overflow never fails a write. A container that doesn't clip gets a line naming the child that overflows it most, since the excess paints outside it. Under a clipping parent, a child it hides entirely gets its own line; children it only crops, usually deliberate bleeds, fold into one summary line listing their ids, and the container's own \`warnings\` give the detail.
+
+A text whose box hides some of its text is cut off (by \`lineClamp\`, or by a fixed height that truncates); one with a fixed height that doesn't truncate spills out of its box. Both are warnings. Wraps are not: \`measure\` on a text gives \`lines\` and, when it wraps, \`oneLineWidth\`.
 
 ### Adapting a design to a narrower frame
 
@@ -245,7 +249,7 @@ Stacks are **top first**, as in CSS: the first shadow in \`boxShadow\` (or in a 
 
 export const RENDER_KEYS = `\`await flcm.render(spec)\` places the spec on the current page and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
 
-A new root with \`left\` or \`top\` lands exactly there, even over other content; a console note names what it covers. A root with neither lands at the page origin if that spot is clear, and otherwise to the right of everything on the page, so several renders in a row line up side by side. The same holds for a new root appended to a page, a new \`component\`, and a \`clone\` onto a page. \`measure\` reports where a root went. To place one beside a node on the page, measure it and position from there (\`measure\` is relative to the node's parent, so this holds for page-level nodes):
+A new root with \`left\` or \`top\` lands exactly there, even over other content; a warning on the root names what it covers, and is gone if a later write in the call moves it clear. A root with neither lands at the page origin if that spot is clear, and otherwise to the right of everything on the page, so several renders in a row line up side by side. The same holds for a new root appended to a page, a new \`component\`, and a \`clone\` onto a page. \`measure\` reports where a root went. To place one beside a node on the page, measure it and position from there (\`measure\` is relative to the node's parent, so this holds for page-level nodes):
 
 ${sample("renderBeside")}
 
@@ -408,7 +412,7 @@ ${sample("componentProperties")}
 - **One field per type, on the node that owns it:** \`boolean\` → \`visible\` (any node), \`text\` → \`text\` (\`TEXT\`), \`instance_swap\` → \`componentId\` (\`INSTANCE\`), \`slot\` → \`slot\` (\`FRAME\`). A field on the wrong node type fails at the verb; an undeclared name fails loud listing the declared ones, a mismatched type fails loud.
 - **A property's default IS its bound layer's content**: the text it shows, its \`visible\`, its instance's component. Figma keeps the two identical in a main component, so there is no \`defaultValue\`: to start instances somewhere else, author the layer that way. Promoting existing layers keeps their content. A new layer that leaves the field unwritten (no \`text\`, no \`visible\`) has no content of its own: it takes the other binders' value, else \`""\` / \`true\`.
 - **Every property is bound in the same call.** One nothing binds is refused. To promote existing layers, pass the frame as data and bind its live children (\`{ id: frame, children: [{ id: layer, componentPropertyReferences: … }] }\`, listing every child to keep their order), or promote the bare frame and add + bind with \`editMany\` (below). Several binders must show the same content; if they differ, the call is refused naming each layer and its value, so make them agree in that call.
-- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (below). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
+- **A slot IS a frame you author.** The bound frame stays in the definition, placeholder children and all, and every instance shows it as a SLOT holding that content until it fills it (the instances section). A slot no frame binds is refused (rather than Figma's unpositioned 100×100 box); two frames on one slot are refused: a slot is one hole.
 - **A slot frame's name IS its property's name.** Figma keeps one name for both: binding names the frame after the property, and renaming either later renames both. So a FRAME's own \`name\` must match its \`slot\` (or be left out); a mismatch is refused.
 - **\`variant\` is not a type.** Axes come from folding components into a set (\`flcm.variants\`).
 - **A binding means something only with a component behind it**: this call, or an insert into / an edit of a layer inside a live component (below). Under \`render\`, or an insert or edit anywhere else, it is refused naming the word.`;
@@ -453,13 +457,13 @@ ${sample("boundInserts")}
 
 Every name must already be declared, except a \`slot\` naming a property that doesn't exist, which **declares it**; naming one that already has its frame is refused. Into a set's VARIANT, a new \`slot\` declares the property on the SET and this variant realizes it; the others insert their own bound frame. An insert into the COMPONENT_SET itself is refused: its children are its variants.`;
 
-export const COMPONENTS_INTRO = `Create an instance with \`{ type: "INSTANCE", componentId: componentTarget }\`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
+export const INSTANCES_INTRO = `Create an instance with \`{ type: "INSTANCE", componentId: componentTarget }\`. A COMPONENT_SET target selects its variant using componentProperties, or uses its default. A library component already used in the file can be addressed by its read componentId.
 
 componentProperties maps property names to values. overrides maps component-relative sublayer paths to edit deltas. An omitted prop follows its component. Root appearance and layout props are overrides too.
 
-Slot content is plain specs in \`overrides[path].children\`. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise.`;
+A slot is declared on the component (the components section); an instance fills it with plain specs under \`slots\`, keyed by the slot's name: \`slots: { Content: [{ type: "TEXT", text: "Hi" }] }\`. A slot's name is the same in every variant while its path is not, so one name fills that slot whichever variant the instance shows, and a read reports filled slots the same way. Each id moves and edits, each missing id creates, and unmentioned content remains. Use remove on content nodes for deletion. Bindings in slot content need a declaring component and are refused otherwise. A slot inside a NESTED instance belongs to that instance's component, so its content stays at its path: \`overrides["11:9;11:14"].children\`.`;
 
-export const COMPONENTS_EDIT = `### Changing an instance
+export const INSTANCES_EDIT = `### Changing an instance
 
 No separate variant or swap verb: **an instance changes through \`flcm.edit\`, in the words \`get\` reports on it.**
 
@@ -468,6 +472,7 @@ ${sample("instanceEdits")}
 - **A frame's words** are root-level overrides, including the layout gates, which read the live mode.
 - **\`componentProperties\`** resolve against the component the instance is on now. An unnamed axis keeps its value: \`{ State: "Hover" }\` on \`Size=Large\` selects \`Size=Large, State=Hover\`. The instance keeps its id; its sublayer ids become the new variant's.
 - **\`overrides\`** edit the live sublayers \`I<instanceId>;<path>\` (\`find({ within: inst })\` locates them; \`flcm.edit\` on one is the same write), so a text delta resolves against the font that sublayer really has.
+- **\`slots\`** name slots of the component the instance shows once the delta lands, so a variant change and its slot content can share one delta.
 - **\`componentId\`** swaps to a COMPONENT, or a COMPONENT_SET (its default variant unless \`componentProperties\` in the same delta pick one). Figma carries across the overrides it can match; the rest fall back to the new component's values.
 
 **One delta, one order:** swap → properties → root words → overrides; override paths resolve against the incoming component.`;
@@ -476,18 +481,19 @@ ${sample("instanceEdits")}
 // table under it from instance-write-policy.ts, so the refusals and their fixes are never restated here.
 export const INSTANCE_WRITE_RULES_INTRO = `Inside an INSTANCE, a layer's look is yours to override and its geometry is the component's. Figma silently ignores some geometry writes there and throws on others, so flcm refuses both, naming the rule; nothing is applied. Restating a value the layer already has is fine, but a number on an axis that hugs or fills is not a restatement: it would fix that size. The instance's own size and position, and the content of its slots, are open; only its direction follows the component. A slot's own direction stays locked, and so do the layers of a nested instance placed in a slot. A component with a fixed-size child adapts per placement only through a variant, so plan its size axis when you build the component.`;
 
-export const COMPONENTS_DETACH = `### Breaking the link — \`flcm.detach\`
+export const INSTANCES_DETACH = `### Breaking the link — \`flcm.detach\`
 
 \`await flcm.detach(target)\` turns an instance into a FRAME with a **new id** holding new-id copies of the subtree, and returns its handle. One-way. A **nested** instance fails loud naming the enclosing one: Figma's detach would take every enclosing instance with it, so flcm makes you say so. The frame comes back with a warning naming the component it left (with its variant values) and the overridden layers now baked in as plain values. Prefer overriding, or a variant for a per-placement size.`;
 
 // The section's one refusal catalogue: the cross-cutting resolution checks. Every other refusal
 // sits beside the rule it enforces, so nothing is listed twice.
-export const COMPONENTS_RULES = `### Refused before the first write
+export const INSTANCES_RULES = `### Refused before the first write
 
 On an instance, each of these resolves against the live component before the first write, so nothing is created or changed and the refusal names the component's real property names, variants and paths:
 
 - an unknown property name, a wrong-typed value, or a variant combination the set lacks (selections are checked whole; the refusal lists those it has);
-- a slot property in \`componentProperties\` (its content goes under \`overrides\`; the refusal names the path);
+- a slot property in \`componentProperties\` (its content goes under \`slots\`);
+- a slot name the component lacks (listing its slot names), or one slot's content stated both under \`slots\` and at its path in \`overrides\`;
 - an override path the resolved variant lacks (paths are per variant — a read of a sibling's doesn't apply), \`children\` at a non-slot path (listing the paths that are slots), a \`null\` where flcm has no removal word, or \`componentProperties\`/\`overrides\`/\`componentId\` inside an override entry.`;
 
 // How to read comments differs by channel, so the caller supplies it.

@@ -484,19 +484,26 @@ const INSTANCE_FIELDS = fieldsFor(WORD_GROUPS.instance)({
   exposed: prop(z.boolean(), "Expose this nested instance's existing controls in the enclosing instance panel. Writable only inside a component definition; false clears it."),
   componentProperties: prop(
     z.custom<Record<string, ComponentPropertyInput>>(),
-    "Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content is `children` under `overrides`.",
+    "Values by bare name (no `#id` suffix), as `get` reports them: a variant axis, a boolean, a text, or a component target for an instance_swap. A slot has no value here — its content goes under `slots`.",
     "{ [name]: string | boolean | component target }",
   ),
   overrides: prop(
     z.custom<Record<string, OverrideDeltaInput>>(),
-    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a SLOT's path the delta also takes `children`.",
+    "Sublayer deltas keyed by component-relative path as `get` keys them (`\"11:9\"`, or `\"11:9;11:14\"` inside a nested instance), each in that sublayer's edit vocabulary; at a nested instance's SLOT path the delta also takes `children`.",
     "{ [path]: delta }",
+  ),
+  slots: prop(
+    // Typed node[] on NodeSpec's INSTANCE branch: a NodeSpec here would make NodeSpec its own input.
+    z.custom<Record<string, unknown[]>>(),
+    "Slot content by the slot's property name, as `get` reports it: the same name fills that slot in whichever variant the instance shows. Plain child specs: ids move and edit, omitted ids create, unmentioned content remains.",
+    "{ [slot name]: node[] }",
   ),
 });
 
 // The fill word — the one word that exists ONLY inside an `overrides` entry, and only at a SLOT's
-// path. Read words are write words: `get` republishes a filled slot's content as `children` under
-// the slot's path, and that is exactly the spelling that fills one. Not an edit word on any node
+// path. Read words are write words: `get` republishes a filled NESTED instance's slot content as
+// `children` under that slot's path (its own slots go under `slots`, by name), and that is exactly
+// the spelling that fills one. Not an edit word on any node
 // type (edit-plan's per-type gate never sees it): a SLOT's content is stated whole from the
 // instance, or grown with the structural verbs, and the definition's bound frame grows with `append`.
 const SLOT_CONTENT_FIELDS = fieldsFor(WORD_GROUPS.slotContent)({
@@ -592,6 +599,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   exposed: INSTANCE_FIELDS.exposed,
   componentProperties: INSTANCE_FIELDS.componentProperties,
   overrides: INSTANCE_FIELDS.overrides,
+  slots: INSTANCE_FIELDS.slots,
   ...SWAP_FIELDS,
   // The COMPONENT words. The binding word is the compiler's own statement — which property drives
   // which of this node's fields — restated here rather than reused, because edit alone can UNBIND
@@ -606,7 +614,7 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
 });
 const EditSchema = z.object(EDIT_FIELDS);
 export type EditDelta = z.infer<typeof EditSchema>;
-type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
+type CloneProps = Omit<EditDelta, "componentId" | "componentProperties" | "overrides" | "slots" | "exposed" | "componentPropertyReferences" | "description" | "propertyDefinitions">;
 
 // One entry of an flcm.editMany batch — the plain-data node shape the whole surface uses: `id` is
 // live identity (exactly as in a render spec), and every other key is an flcm.edit delta word. A key
@@ -749,7 +757,7 @@ export type NodeSpec =
   | NewNode<"LINE", LineProps>
   | NewNode<"VECTOR", PathProps & { svg?: undefined }>
   | NewNode<"VECTOR", SvgProps & { svg: string }>
-  | NewNode<"INSTANCE", InstanceProps & { componentId: Target }>
+  | NewNode<"INSTANCE", InstanceProps & { componentId: Target; slots?: Record<string, NodeSpec[]> }>
   | ({ id: string; type?: string; children?: NodeSpec[] } & EditDelta)
   | (Omit<ReadNode, "children"> & { children?: NodeSpec[] });
 // What a placement verb returns: the spec copied, with an id on every node — itself a spec, so it
@@ -795,7 +803,7 @@ export interface Flcm {
   // back key-less: a raw node.clone() would copy the flcm/key and mint a duplicate address.
   clone(target: Target, parent?: Target): Promise<Handle>;
   clone(target: Target, props: CloneProps, parent?: Target): Promise<Handle>;
-  measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; warnings?: WarningRecord[] }>;
+  measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; lines?: number; oneLineWidth?: number; warnings?: WarningRecord[] }>;
   replace(target: Target, replacement: NodeSpec): Promise<AuthoredTree>;
   // Complete runtime tree, including hidden and inherited children, plus component definitions.
   get(target: Target): Promise<GetResult>;
@@ -867,7 +875,7 @@ export const VERBS: VerbDoc[] = [
   {"category": "read", "signature": "await flcm.find(query?, predicate?)", "builds": "slim handles[]", "args": "Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it."},
   {"category": "read", "signature": "await flcm.findOne(query?, predicate?)", "builds": "one slim handle", "args": "Like find; throws unless exactly one matches."},
   {"category": "read", "signature": "await flcm.selection()", "builds": "slim handles[]", "args": "The current selection."},
-  {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group."},
+  {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height, lines?, oneLineWidth? }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line."},
   {"category": "read", "signature": "await flcm.designTokens(from?)", "builds": "{ variables, styles, used, libraries }, { variables, styles } or { variables }", "args": "With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles."},
   {"category": "value", "signature": "flcm.image(url, options?)", "builds": "a paint value", "args": "Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb."},
   {"category": "value", "signature": "flcm.effects(sugar)", "builds": "effect values[]", "args": "CSS and Figma effect values for an effects prop."},

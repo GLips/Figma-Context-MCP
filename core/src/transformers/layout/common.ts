@@ -46,12 +46,9 @@ export interface SimplifiedLayout {
 
 /**
  * A node's sizing along one axis. A concrete number IS fixed px — there is no
- * separate `sizing: fixed` flag. "contextual" is read-only and root-only: a
- * root read without parent context (one on the canvas or in a section) reports
- * FIXED as an artifact of being top-level, not design intent (see
- * resolveAxisDimension in ../layout.ts).
+ * separate `sizing: fixed` flag.
  */
-export type SimplifiedDimension = number | "fill" | "hug" | "contextual";
+export type SimplifiedDimension = number | "fill" | "hug";
 
 /**
  * Per-node geometry, emitted at the node top level (hybrid structure).
@@ -88,15 +85,6 @@ export interface NodeGeometry {
   /** A bound size reads as its reference only where a fixed number would be emitted. */
   width?: SimplifiedDimension | VariableReference<number>;
   height?: SimplifiedDimension | VariableReference<number>;
-  // The size a root read without parent context was designed at, surfaced as a
-  // non-binding reference (not a hard width/height) on every axis whose sizing
-  // leaned on the parent the read lacks: "contextual" (it fills whatever it's placed in) and
-  // "fill". Hug is content-sized and carries none. Absolutely-positioned
-  // children and the fill-chain still need a concrete size to anchor against, so
-  // we keep the designed value here, string-typed with a px suffix so it can't
-  // be mistaken for a binding numeric width.
-  designedWidth?: string;
-  designedHeight?: string;
   aspectRatio?: number;
   position?: "absolute";
   // Offset from the parent's top-left corner, matching the numeric emission

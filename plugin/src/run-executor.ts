@@ -12,7 +12,7 @@ import { captureScreenshot, type CaptureOptions } from "./screenshot-capture.js"
 import { resolveWireSnapshot, serializeForWire, snapshotForWire, type IsFigmaNode, type WireSnapshot } from "./serialize.js";
 import { resolveScreenshotTarget, type ScreenshotTarget } from "./screenshot-target.js";
 import { createRunRegistry, type ConnectionCancelCause, type RunLabel, type RunRef } from "./run-registry.js";
-import { observeDocumentChanges, type DocumentChangeObserver } from "./document-changes.js";
+import { noteScratchNodeCreated, noteScratchNodeRemoved, observeDocumentChanges, type DocumentChangeObserver } from "./document-changes.js";
 import { createServerCallTable } from "./server-calls.js";
 import type { FigmaPauseWatch } from "./figma-pause.js";
 import { reply, toServer, type ReplyTo } from "./outbound.js";
@@ -250,6 +250,9 @@ export function createRunExecutor({
       let settled = false;
       let runtime: typeof SandboxRuntime | undefined;
       let landedAfterReturn = 0;
+      // What the agent's code returned, projected and sent only once the queue drained and the canvas
+      // conditions settled, so a handle in it carries the warnings the reply's summary is judged against.
+      let returned: { raw: unknown; session: Record<string, unknown> } | undefined;
       let documentChanged = false;
       let documentChanges: DocumentChangeObserver | undefined;
       try {
@@ -275,6 +278,8 @@ export function createRunExecutor({
           runCancellation: () => endedBy ?? runs.cancellation(to),
           onCancelled: (listener) => runs.onCancelled(to, listener),
           isRunFinished: () => settled,
+          scratchNodeCreated: noteScratchNodeCreated,
+          scratchNodeRemoved: noteScratchNodeRemoved,
         };
         const built = (eval(preamble) as (host: FlcmHost) => typeof SandboxRuntime)(host);
         // Checked HERE, not in the finally that drains: a std-lib that cannot be drained must fail as a
@@ -283,6 +288,7 @@ export function createRunExecutor({
         if (
           typeof built.mutationQueueIdle !== "function" ||
           typeof built.committedVerbCount !== "function" ||
+          typeof built.settleCanvasConditions !== "function" ||
           typeof built.projectForEgress !== "function" ||
           typeof built.agentFigma !== "function"
         ) {
@@ -302,10 +308,7 @@ export function createRunExecutor({
           (0, eval)(wrapAgentCode(code))(flcm, session, built.agentFigma()),
           "your code was still awaiting",
         );
-        // A live node anywhere in the result is refused here, with its path (serialize.ts).
-        result = await serializeForWire(runtime.projectForEgress(raw, "result"), isFigmaNode, "result");
-        // Session capture is optional; its narrower data contract must not reject a valid wire result.
-        try { session.last = raw; } catch { session.last = undefined; }
+        returned = { raw, session };
       } catch (err) {
         errorMessage = formatFailureForAgent(err);
       } finally {
@@ -315,7 +318,11 @@ export function createRunExecutor({
         //     still refuse the verbs behind it (mutation-lock refuseIfCancelled);
         //   • BEFORE `settled`, or the run's own queued verbs would be refused as a stale runtime's.
         // A preamble that never evaluated leaves no queue to drain.
-        if (runtime) landedAfterReturn = await runtime.mutationQueueIdle();
+        if (runtime) {
+          landedAfterReturn = await runtime.mutationQueueIdle();
+          // Once nothing is left to land: warnings about the canvas describe it as the run leaves it.
+          runtime.settleCanvasConditions();
+        }
         // After the drain, so writes that landed after the agent's code returned count too. A committed
         // flcm verb is a change by construction; it is OR'd in because it is known synchronously,
         // while change events arrive in asynchronous batches (document-changes.ts). The answer is
@@ -328,6 +335,16 @@ export function createRunExecutor({
         console.warn = originalConsole.warn;
         console.error = originalConsole.error;
         settled = true;
+      }
+      if (returned && runtime) {
+        try {
+          // A live node anywhere in the result is refused here, with its path (serialize.ts).
+          result = await serializeForWire(runtime.projectForEgress(returned.raw, "result"), isFigmaNode, "result");
+          // Session capture is optional; its narrower data contract must not reject a valid wire result.
+          try { returned.session.last = returned.raw; } catch { returned.session.last = undefined; }
+        } catch (err) {
+          errorMessage = formatFailureForAgent(err);
+        }
       }
       if (landedAfterReturn > 0) {
         runtime!.warnings.add({ id: null, message:

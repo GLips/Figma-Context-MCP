@@ -240,7 +240,7 @@ function host(native: Record<string, unknown> = {}, storage: Storage = pairedSto
       type: "EXECUTE_CODE",
       id,
       preamble:
-        "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, projectForEgress: (value) => value, agentFigma: () => figma })",
+        "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, agentFigma: () => figma })",
       code: "",
       session: { handle: sharedSessionOf(project), create: true },
     });
@@ -268,7 +268,7 @@ test("while Figma has paused the plugin, a new run is refused at once and a stuc
   h.context.hold = new Promise<void>((r) => {
     release = r;
   });
-  const preamble = "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, projectForEgress: (value) => value, agentFigma: () => figma })";
+  const preamble = "(host)=>({ flcm: {}, session: {}, warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, agentFigma: () => figma })";
   h.sendFrame(1, { type: "EXECUTE_CODE", id: "stuck", preamble, code: "await hold;" });
   await h.running("stuck", 1);
   h.pauseFigma();
@@ -295,7 +295,7 @@ test("queued cancellation never executes, old settlement cannot cancel or erase 
   });
   h.context.writes = [];
   const run = (key: number, id: string, body: string) =>
-    h.sendFrame(key, { type: "EXECUTE_CODE", id, preamble: "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, projectForEgress: (value) => value, agentFigma: () => figma })", code: body });
+    h.sendFrame(key, { type: "EXECUTE_CODE", id, preamble: "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, agentFigma: () => figma })", code: body });
   run(1, "same-id", "await hold; writes.push('old completed'); return 'old';");
   await h.running("same-id", 1);
   h.sendControl({ type: "WS_CLOSED", connKey: 1 });
@@ -327,7 +327,7 @@ test("a cancel is answered at once from the phase the run had reached", async ()
   await h.connect(1);
   let release!: () => void;
   h.context.hold = new Promise<void>((resolve) => { release = resolve; });
-  const preamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, projectForEgress: (value) => value, agentFigma: () => figma })";
+  const preamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, agentFigma: () => figma })";
   const run = (id: string, body: string) =>
     h.sendFrame(1, { type: "EXECUTE_CODE", id, preamble, code: body });
   run("executing", "await hold; return 1;");
@@ -350,7 +350,7 @@ test("a cancel is answered at once from the phase the run had reached", async ()
   await h.result("waiting");
 });
 
-const echoPreamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, projectForEgress: (value) => value, agentFigma: () => figma })";
+const echoPreamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, agentFigma: () => figma })";
 
 test("a run is refused before it executes without a grant, or for a document this file isn't stamped with", async () => {
   const h = host();
@@ -690,7 +690,7 @@ test("the result and each console line leave the run through the preamble's egre
     type: "EXECUTE_CODE", id: "projection",
     preamble: `(host) => ({
       flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(),
-      mutationQueueIdle: async () => 0, committedVerbCount: () => 0,
+      mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {},
       projectForEgress: (value, channel) => channel === "console" ? value.map((arg) => "egress:" + arg) : { egress: value },
       agentFigma: () => figma,
     })`,
@@ -805,7 +805,7 @@ test("last retains the value the code returned, not its egress copy", async () =
   await h.connect(1);
   const preamble = `(host) => ({
     flcm: { read: { id: "v", type: "VECTOR", d: "M0 0 L1 1" } }, session: host.getSession(() => ({})),
-    warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0,
+    warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {},
     projectForEgress: (value, channel) => channel === "console" ? value : { projected: true },
     agentFigma: () => figma,
   })`;
@@ -1378,16 +1378,41 @@ test("failed serialization does not suppress warnings", async () => {
   assert.equal(reply.console.filter((line: string) => line.startsWith("[warn]")).length, 1);
 });
 
-test("echoing an overflowing parent keeps the pair warning in the summary", async () => {
+test("an overflow rides on its container's handle, and leaves the summary once echoed", async () => {
   const { createFigmaMock } = await import("../harness/figma-mock.mjs");
   const h = host(createFigmaMock());
   await h.connect(1);
   const reply = await execute(h, `return await flcm.render({ type: "FRAME", name: "Header", width: 100, height: 100,
     children: [{ type: "RECTANGLE", name: "Scrim", width: 200, height: 100 }] });`) as any;
   assert.equal(reply.errors, null);
-  assert.equal(reply.result.warnings, undefined);
+  assert.match(reply.result.warnings[0].message, /"Scrim" overflows .*"Header" by 100px on x; the parent does not clip/);
   assert.equal(reply.result.children[0].warnings, undefined);
-  assert.match(reply.console[0], /"Scrim" overflows .*"Header" by 100px on x; the parent does not clip/);
+  assert.equal(reply.console.length, 0);
+});
+
+test("a raw figma.* fix after the last verb clears the condition at the run's end", async () => {
+  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
+  const h = host(createFigmaMock());
+  await h.connect(1);
+  const reply = await execute(h, `const r = await flcm.render({ type: "FRAME", name: "Header", width: 100, height: 100,
+    children: [{ type: "RECTANGLE", name: "Scrim", width: 200, height: 100 }] });
+    (await figma.getNodeByIdAsync(r.id)).resize(300, 100);
+    return r.id;`) as any;
+  assert.equal(reply.errors, null);
+  assert.equal(reply.console.length, 0);
+});
+
+test("a returned handle carries the warnings of the canvas the run left, after an unawaited fix lands", async () => {
+  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
+  const h = host(createFigmaMock());
+  await h.connect(1);
+  const reply = await execute(h, `const r = await flcm.render({ type: "FRAME", name: "Header", width: 100, height: 100,
+    children: [{ type: "RECTANGLE", name: "Scrim", width: 200, height: 100 }] });
+    flcm.edit(r, { width: 300 });
+    return r;`) as any;
+  assert.equal(reply.errors, null);
+  assert.equal(reply.result.warnings, undefined);
+  assert.deepEqual(reply.console.filter((line: string) => !/finished after your code returned/.test(line)).length, 0);
 });
 
 test("a rolled-back vector creation publishes no provisional divergences", async () => {

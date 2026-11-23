@@ -22,6 +22,7 @@ export function serializeAsTree(design: SerializableDesign): string {
   // Quote the design name — designers can use anything, including ":" or
   // whitespace, which would otherwise produce a malformed `NAME: foo: bar` line.
   sections.push(`NAME: ${quote(design.metadata.name)}`);
+  if (design.metadata.note) sections.push(`NOTE: ${design.metadata.note}`);
 
   if (Object.keys(design.styles).length > 0) {
     sections.push(`\nSTYLES:\n${dumpYaml(design.styles)}`);
@@ -71,8 +72,7 @@ function renderNode(
   // Order chosen to put high-signal properties first
   if (node.width !== undefined) parts.push(`width=${renderStyleValue(node.width)}`);
   if (node.height !== undefined) parts.push(`height=${renderStyleValue(node.height)}`);
-  if (node.designedWidth !== undefined) parts.push(`designedWidth=${node.designedWidth}`);
-  if (node.designedHeight !== undefined) parts.push(`designedHeight=${node.designedHeight}`);
+  if (node.artboard) parts.push("artboard=true");
   if (node.aspectRatio !== undefined) parts.push(`aspectRatio=${node.aspectRatio}`);
   if (node.position !== undefined) parts.push(`position=${node.position}`);
   if (node.left !== undefined) parts.push(`left=${node.left}`);
@@ -98,6 +98,7 @@ function renderNode(
   }
   if (node.visible === false) parts.push("visible=false");
   if (node.overrides !== undefined) parts.push(`overrides=${JSON.stringify(node.overrides)}`);
+  if (node.slots !== undefined) parts.push(`slots=${JSON.stringify(node.slots)}`);
   if (node.textStyle !== undefined) parts.push(`textStyle=${renderStyleValue(node.textStyle)}`);
   if (node.boldWeight !== undefined) parts.push(`boldWeight=${node.boldWeight}`);
   if (node.text !== undefined) {

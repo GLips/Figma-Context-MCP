@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import { liveSizingOf } from "./geometry-dependency.js";
 import { acceptAuthoringProps } from "./authoring-input.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError, type FlcmLocation } from "./flcm-error.js";
@@ -107,7 +108,7 @@ import type { ResolvedTokens } from "./tokens.js";
 import { compileNodeLocalProps, compileNodeLayout } from "./compile-nodes.js";
 import { compileTextStyleWords, compileTextContent, assertRunColorsBesideFillStyle, assertLineClampCount } from "./compile-text.js";
 import {
-  compileComponentPropertyBag, compileOverrideBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
+  compileComponentPropertyBag, compileOverrideBag, compileSlotsBag, compilePropertyDefinitionEditBag, DOCUMENT_RESOLVED_EDIT_WORDS,
 } from "./compile-component-words.js";
 import { compileSwapTarget } from "./target.js";
 import type { EditDelta } from "./schema.js";
@@ -219,6 +220,14 @@ function takeInstanceEditWords(changes: EditDelta, subject: string): InstanceEdi
       named = true;
     }
   }
+  const slots = own(changes as Record<string, unknown>, "slots");
+  if (slots != null) {
+    const bag = compileSlotsBag(slots, subject);
+    if (Object.keys(bag).length) {
+      words.slots = bag;
+      named = true;
+    }
+  }
   const componentId = own(changes as Record<string, unknown>, "componentId");
   if (componentId != null) {
     words.componentId = compileSwapTarget(componentId, subject);
@@ -308,7 +317,7 @@ function compileTextDeltaWords(changes: EditDelta, patch: WriteProps, node: Text
       // whichever wins after this edit: a sizing named in the same delta, else the live wrap mode.
       if (patch.maxLines !== "none") {
         const named = patch.layout && patch.layout.sizing ? patch.layout.sizing.horizontal : undefined;
-        const bounded = named !== undefined ? named !== "hug" : node.textAutoResize !== "WIDTH_AND_HEIGHT";
+        const bounded = (named ?? liveSizingOf(node, "horizontal")) !== "hug";
         if (!bounded) {
           throw new FlcmError(
             "authoring",
@@ -547,7 +556,7 @@ const CONTAINER_LAYOUT: readonly (keyof WriteLayout)[] = ["mode", "wrap", "gap",
 const PLACEMENT_LAYOUT: readonly (keyof WriteLayout)[] = ["position", "left", "top", "gridColumn", "gridRow", "justifySelf", "alignSelf"];
 const AXIS_FIELDS: readonly PatchFieldKey[] = ["axis:horizontal", "axis:vertical"];
 const AXIS_PARTS = { horizontal: "width", vertical: "height" } as const;
-const SIZE_BAGS = ["dimensions", "percentSize", "designedSize"] as const;
+const SIZE_BAGS = ["dimensions", "percentSize"] as const;
 
 /**
  * `layout` without its container words: what a placed node re-applies where it lands. Its own

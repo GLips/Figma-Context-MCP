@@ -9,8 +9,9 @@
 // One rule, two outcomes. A root the agent did not position takes its default spot when that spot
 // is clear, and otherwise moves right of everything on the page, as Figma's own Duplicate does.
 // A root the agent positioned (`left` or `top`) stays exactly there; if it covers something, a
-// console note says so. The note is not a warning: an overlap the agent chose is a fact, not a
-// mistake. Both outcomes read one coverage test, so they never disagree about what "covers" means.
+// warning says so: a condition on the root (canvas-conditions.ts), judged at the verb's end and gone
+// once a later verb in the call moves it clear. Both outcomes read one coverage test, so they never
+// disagree about what "covers" means.
 //
 // PAGE LEVEL ONLY. Overlap between children inside a frame is ordinary design (scrims, badges,
 // stacked icons). The READ path says nothing about any of this: it is feedback about a placement
@@ -78,39 +79,71 @@ const px = (n: number): string => String(Math.round(n));
 const describeBox = (name: string, b: SnapshotRect): string =>
   '"' + name + '" at ' + px(b.x) + "," + px(b.y) + " (" + px(b.width) + "×" + px(b.height) + ")";
 
+// Roots positioned by the agent that landed in this verb, with the verb that placed them, for the
+// overlap rule to judge at the verb's end. The subject stays with the root for later re-judging.
+let landed = new Map<string, any>();
+const subjects = new Map<string, string>();
+
+/** The roots this verb landed at an authored spot, now handed to the overlap rule; the list starts over. */
+export function takeLandedPageRoots(): any[] {
+  const roots = [...landed.values()];
+  landed = new Map();
+  return roots;
+}
+
+/**
+ * `from` was replaced by `to` mid-verb (createComponentFromNode). An authored root from any verb of
+ * the run is judged afresh: a condition an earlier verb raised stays on `from`, which the run's end prunes.
+ */
+export function retargetLandedPageRoot(from: { id: string }, to: any): void {
+  landed.delete(from.id);
+  const subject = subjects.get(from.id);
+  if (subject === undefined) return;
+  subjects.set(to.id, subject);
+  landed.set(to.id, to);
+}
+
 /**
  * Settle a new or copied root that has just landed: a default-placed root covering something
- * moves right of all page content, keeping its y; an authored one stays and gets a console note.
- * Does nothing off the page. The note goes through the CONSOLE channel every installed plugin
- * already returns: a result field would be a protocol bump for an advisory (ADR-0010).
+ * moves right of all page content, keeping its y; an authored one stays, and the verb's end judges
+ * what it covers (describePageRootOverlap). Does nothing off the page.
  */
 export function settlePageRootLanding(root: any, subject: string, placement: PageRootPlacement): void {
   const page = root.parent;
   if (!page || page.type !== "PAGE") return;
+  if (placement === "authored") {
+    landed.set(root.id, root);
+    subjects.set(root.id, subject);
+    return;
+  }
   const rootBox = boundsOf(root);
   if (!rootBox) return;
   const neighbours = pageNeighboursOf(page, root);
-  const hits = coveringNeighbours(rootBox, neighbours);
-  if (hits.length === 0) return;
+  if (coveringNeighbours(rootBox, neighbours).length === 0) return;
+  const rightEdge = Math.max(...neighbours.map(({ box }) => box.x + box.width));
+  // By the bounds' offset, not by assigning x: a rotated root's x is not its bounds' left edge.
+  root.x += rightEdge + PAGE_ROOT_GUTTER - rootBox.x;
+}
 
-  if (placement === "default") {
-    const rightEdge = Math.max(...neighbours.map(({ box }) => box.x + box.width));
-    // By the bounds' offset, not by assigning x: a rotated root's x is not its bounds' left edge.
-    root.x += rightEdge + PAGE_ROOT_GUTTER - rootBox.x;
-    return;
-  }
-
+/** The line saying what an authored page root covers on its own page, or null when it is clear or off the page. */
+export function describePageRootOverlap(root: any): string | null {
+  const page = root.parent;
+  if (!page || page.type !== "PAGE") return null;
+  const rootBox = boundsOf(root);
+  if (!rootBox) return null;
+  const hits = coveringNeighbours(rootBox, pageNeighboursOf(page, root));
+  if (hits.length === 0) return null;
   const named = hits
     .slice(0, OVERLAP_NOTE_MAX_NAMED)
     .map((h) => describeBox(h.neighbour.name, h.neighbour.box) + " covers " + Math.round(h.share * 100) + "% of it")
     .join("; ");
   const rest = hits.length - OVERLAP_NOTE_MAX_NAMED;
-  console.log(
-    subject + ": " +
+  return (
+    (subjects.get(root.id) ?? "flcm") + ": " +
     describeBox(root.name, rootBox) +
     " landed on top of " + hits.length + (hits.length === 1 ? " node" : " nodes") +
     " already on this page: " + named +
     (rest > 0 ? "; and " + rest + " more" : "") +
-    ". Its `left`/`top` put it there; change them to move it, or leave both out to land clear.",
+    ". Its `left`/`top` put it there; change them to move it, or leave both out to land clear."
   );
 }

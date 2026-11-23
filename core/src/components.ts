@@ -317,9 +317,42 @@ function reduceNode(
   // `null` means the instance added children the diff can't express as a delta (a filled slot
   // at the top level). Keeping the full subtree is the honest answer for that instance.
   if (overrides === null) return node;
+  const slots = liftOwnSlotContent(node, overrides);
   delete node.children;
   if (Object.keys(overrides).length > 0) node.overrides = overrides;
+  if (slots) node.slots = slots;
   return node;
+}
+
+/**
+ * Move the content of every filled slot of the instance's own component out of `overrides` (keyed
+ * by a path that differs per variant) into a map keyed by the slot's name, which doesn't. The
+ * walk stops at a nested INSTANCE (its slots are its component's) and at a SLOT (what it holds is
+ * content, not the component's tree). Mutates `overrides`; undefined when no slot is filled.
+ */
+function liftOwnSlotContent(
+  instance: SimplifiedNode,
+  overrides: Record<string, NodeDelta>,
+): Record<string, SimplifiedNode[]> | undefined {
+  const slots: Record<string, SimplifiedNode[]> = {};
+  const visit = (nodes: SimplifiedNode[]) => {
+    for (const node of nodes) {
+      if (node.type === "INSTANCE") continue;
+      if (node.type !== "SLOT") {
+        visit(node.children ?? []);
+        continue;
+      }
+      const name = node.componentPropertyReferences?.slot;
+      const path = componentPath(node.id, instance.id);
+      const delta = overrides[path];
+      if (!name || !delta?.children) continue;
+      slots[name] = delta.children;
+      delete delta.children;
+      if (Object.keys(delta).length === 0) delete overrides[path];
+    }
+  };
+  visit(instance.children ?? []);
+  return Object.keys(slots).length ? slots : undefined;
 }
 
 /**
@@ -375,8 +408,11 @@ function diffChildren(
   return out;
 }
 
-/** Fields never compared: the id is implied by the path, children are compared structurally. */
-const DIFF_SKIP_KEYS = new Set(["id", "children", "readOnlySource", "elided"]);
+/**
+ * Fields never compared: the id is implied by the path, children are compared structurally, and
+ * `warnings` describe the canvas, not a designer's override (a held read gains them mid-call).
+ */
+const DIFF_SKIP_KEYS = new Set(["id", "children", "readOnlySource", "elided", "warnings"]);
 
 /**
  * A field's comparable form. A token reference compares by identity: the same variable resolving
@@ -425,6 +461,14 @@ function diffNode(
       if (before !== undefined) delta[key] = null;
       continue;
     }
+    // Every instance shows its component's slot frame as a SLOT, while the plugin reads that
+    // frame in the definition as the FRAME it is: the same layer, not an override.
+    if (key === "type" && after === "SLOT") continue;
+    // A nested instance read with its children (the plugin read) states its differences through
+    // them, which the walk below descends into; its own `overrides`/`slots` summarize the same
+    // thing against ITS component, so comparing them would report the component's content as a
+    // difference of this instance, in words an override path can't carry.
+    if ((key === "overrides" || key === "slots") && actual.children) continue;
     if (overrideIdentity(before) !== overrideIdentity(after)) delta[key] = after;
   }
 
@@ -476,7 +520,9 @@ export function describeInstanceChanges(
       { instanceId: node.id, referenceRoot: entry.childrenFrom ?? "" },
       new Set(),
     );
-    if (overrides && Object.keys(overrides).length)
-      node.overrides = JSON.parse(JSON.stringify(overrides));
+    if (!overrides) continue;
+    const slots = liftOwnSlotContent(node, overrides);
+    if (Object.keys(overrides).length) node.overrides = JSON.parse(JSON.stringify(overrides));
+    if (slots) node.slots = JSON.parse(JSON.stringify(slots));
   }
 }

@@ -5,23 +5,21 @@
 // The papercut this exists for: an agent building a comparison board renders V1, V2, V3 with no
 // `left`/`top`, holding handles, not a canvas. What must not regress: unplaced roots and copies
 // line up clear of what's on the page, and a spot the agent chose is kept, and noted if it covers.
-import { test, beforeEach, afterEach } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 
 import { render, append, clone } from "./structure.js";
+import { component } from "./component.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
 let figma = createFigmaMock();
-let said: string[] = [];
-const log = console.log;
+// What the run's summary says about placements, without the [warn] tag.
+const said = (): string[] => warnings.summary().map((line) => line.replace(/^\[warn\] /, ""));
 
 beforeEach(() => {
   figma = createFigmaMock();
-  said = [];
-  console.log = (...args: unknown[]) => void said.push(args.map(String).join(" "));
-});
-afterEach(() => {
-  console.log = log;
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
 });
 
 const nodeOf = async (handle: { id: string }) => figma.getNodeByIdAsync(handle.id);
@@ -34,7 +32,7 @@ test("unplaced renders line up side by side, the first at the origin, with no no
   const v2 = await renderRoot("V2");
   const v3 = await renderRoot("V3");
   assert.deepEqual([spot(v1), spot(v2), spot(v3)], [[0, 0], [540, 0], [1080, 0]]);
-  assert.deepEqual(said, []);
+  assert.deepEqual(said(), []);
 });
 
 test("an unplaced root moves only when its spot is taken, and right of ALL page content", async () => {
@@ -51,15 +49,24 @@ test("an authored spot is kept exactly, and noted only when it covers something"
   await renderRoot("card");
   const half = await renderRoot("half", { left: 220 });
   assert.deepEqual(spot(half), [220, 0]);
-  assert.equal(said.length, 1);
-  assert.match(said[0], /^flcm\.render: "half" at 220,0 \(440×900\) landed on top of 1 node/);
-  assert.match(said[0], /"card" at 0,0 \(440×900\) covers 50% of it/);
+  assert.equal(said().length, 1);
+  assert.match(said()[0], /^flcm\.render: "half" at 220,0 \(440×900\) landed on top of 1 node/);
+  assert.match(said()[0], /"card" at 0,0 \(440×900\) covers 50% of it/);
 
-  said = [];
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
   await renderRoot("clear", { left: 5000, top: 0 });
   // A graze under the floor is adjacency, not coverage.
   await renderRoot("graze", { left: 5438, top: 0 });
-  assert.deepEqual(said, []);
+  assert.deepEqual(said(), []);
+});
+
+test("an overlapping root turned into a component keeps its warning", async () => {
+  await renderRoot("card");
+  const half = await renderRoot("half", { left: 220 });
+  warnings.commitEgress();
+  const made = await component(half.id, { name: "Half" });
+  assert.match(said().join("\n"), new RegExp('"Half" at 220,0 \\(440×900\\) landed on top of 1 node'));
+  assert.ok(made.id !== half.id);
 });
 
 test("a copy on its own page lands beside the original; on an empty page it keeps the coordinates", async () => {
@@ -74,7 +81,7 @@ test("a copy on its own page lands beside the original; on an empty page it keep
   // A copy given its own spot keeps it, and is told what it covers.
   const placed = await nodeOf(await clone(v1.id, { left: 100, top: 0 }));
   assert.deepEqual(spot(placed), [100, 0]);
-  assert.match(said.join("\n"), /^flcm\.clone: "V1" at 100,0/m);
+  assert.match(said().join("\n"), /^flcm\.clone: "V1" at 100,0/m);
 });
 
 test("a straight line root, with no area of its own, still lands clear", async () => {

@@ -129,6 +129,8 @@ export type NodeDelta = {
 export interface SimplifiedDesign {
   elided?: { id: string; elided: Elision }[];
   name: string;
+  /** `ARTBOARD_READ_NOTE`, present only when the read holds an artboard. */
+  note?: string;
   nodes: SimplifiedNode[];
   /** Every component and component set the read referenced (see SimplifiedComponentEntry). */
   components: Record<string, SimplifiedComponentEntry>;
@@ -184,6 +186,11 @@ export interface SimplifiedNode extends NodeGeometry {
   // node's `text`), so the output shape treats it as optional.
   name?: string;
   type?: string; // e.g. FRAME, TEXT, INSTANCE, RECTANGLE, etc. Absent on template refs (type lives in the template body).
+  /**
+   * A FRAME directly on a page or in a section: a screen drawn at a fixed size, which its width and
+   * height state. Read-only context; never `false`, absent on every other node.
+   */
+  artboard?: true;
   /**
    * Reference into `SimplifiedDesign.templates`. When set, the node's body lives
    * in the shared template and only id/name/children/template are kept here.
@@ -259,9 +266,17 @@ export interface SimplifiedNode extends NodeGeometry {
    *   - `visible: false` — the definition has the node and the instance hides it
    * A sublayer whose child LIST differs (a filled slot, or content the designer resequenced)
    * carries its whole `children` array rather than a per-child diff, because that is new content
-   * or a new order rather than a field-by-field edit.
+   * or a new order rather than a field-by-field edit. A filled slot of the instance's OWN
+   * component is the exception: its content is under `slots` instead.
    */
   overrides?: Record<string, NodeDelta>;
+  /**
+   * INSTANCE only: the content of each slot of its own component that differs from the
+   * component's, keyed by the slot's property name (bare, no `#id`). A name is the same in every
+   * variant, where the slot's path is not. Slots of a NESTED instance stay under `overrides`, at
+   * the nested slot's path: their names are the nested component's, not this one's.
+   */
+  slots?: Record<string, SimplifiedNode[]>;
   // children
   children?: SimplifiedNode[];
 }

@@ -5,6 +5,8 @@
       "id": "6:1",
       "name": "Group",
       "type": "FRAME",
+      "width": 300,
+      "height": 200,
       "children": [
         {
           "id": "6:2",

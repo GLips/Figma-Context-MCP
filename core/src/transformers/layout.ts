@@ -132,12 +132,6 @@ function buildNodeGeometry(
   // signal at all; every axis is omitted rather than guessed.
   if (!isLayout(n)) return {};
 
-  // A root with no parent context sits on the canvas (or in a section), where Figma
-  // reports its sizing FIXED relative to an absent container — an artifact of being
-  // top-level, not design intent. Honoring it as a hard width/height pins the whole
-  // design to its artboard and kills responsiveness. Every other node, a nested
-  // target included (simplify's `placement`), keeps its fill/hug/fixed semantics.
-  const isRoot = parent === undefined;
   const geometry: NodeGeometry = {};
   const bound = n.boundVariables;
   if (n.minWidth != null) geometry.minWidth = bindNumber(n.minWidth, bound?.minWidth);
@@ -161,51 +155,43 @@ function buildNodeGeometry(
   const textFollowsContent = textAxesFollowingContent(n);
   const horizontal =
     textFollowsContent.horizontal && isUnflaggedOrFixed(n.layoutSizingHorizontal)
-      ? {}
+      ? undefined
       : resolveAxisDimension(
           convertSizing(n.layoutSizingHorizontal),
           size.width,
-          isRoot,
           !stretch.horizontal && shouldEmitFixedDimension(n.layoutSizingHorizontal, axis),
         );
   // A LINE has no height — Figma reports 0 on every one — so its vertical axis says nothing and is
   // omitted, matching the write side, where flcm.line sizes on `width` alone.
   const vertical =
     n.type === "LINE" || (textFollowsContent.vertical && isUnflaggedOrFixed(n.layoutSizingVertical))
-      ? {}
+      ? undefined
       : resolveAxisDimension(
           convertSizing(n.layoutSizingVertical),
           size.height,
-          isRoot,
           !stretch.vertical && shouldEmitFixedDimension(n.layoutSizingVertical, axis),
         );
-  // Only a fixed size gives way to its variable; fill and hug are sizing words, not values. A root's
-  // "contextual" is a fixed axis too: a bound one is deliberate, so it reads as its variable rather
-  // than as the size it happened to be designed at.
-  const bindsFixed = (dimension: SimplifiedDimension | undefined) =>
-    typeof dimension === "number" || dimension === "contextual";
-  if (horizontal.dimension !== undefined)
+  // Only a fixed size gives way to its variable; fill and hug are sizing words, not values.
+  if (horizontal !== undefined)
     geometry.width =
-      bindsFixed(horizontal.dimension) && bound?.width
+      typeof horizontal === "number" && bound?.width
         ? variableReference(bound.width, pixelRound(size.width))
-        : horizontal.dimension;
+        : horizontal;
   // A TEXT's height follows its content unless it fills or is fixed — "hug" is every text's default,
   // so it is omitted, the way the write side treats an unnamed height. A number (a fixed-height
   // text box, textAutoResize NONE) and "fill" are the deviations and survive.
-  const textDefaultHeight = n.type === "TEXT" && vertical.dimension === "hug";
-  if (vertical.dimension !== undefined && !textDefaultHeight)
+  const textDefaultHeight = n.type === "TEXT" && vertical === "hug";
+  if (vertical !== undefined && !textDefaultHeight)
     geometry.height =
-      bindsFixed(vertical.dimension) && bound?.height
+      typeof vertical === "number" && bound?.height
         ? variableReference(bound.height, pixelRound(size.height))
-        : vertical.dimension;
-  if (horizontal.designed !== undefined) geometry.designedWidth = horizontal.designed;
-  if (vertical.designed !== undefined) geometry.designedHeight = vertical.designed;
+        : vertical;
 
   // Emitted only for children of a column parent; a proportion-locked node anywhere else
   // reads without it. Measured on the OWN size, the same box width/height come from: the ratio sits
   // beside them and describes the same node, so reading it off the page-space AABB
   // would put a rotated node's shadow ratio next to its authored dimensions.
-  if (!isRoot && axis === "column" && n.preserveRatio && size.height !== 0) {
+  if (axis === "column" && n.preserveRatio && size.height !== 0) {
     geometry.aspectRatio = pixelRound(size.width / size.height);
   }
 
@@ -276,38 +262,17 @@ function isUnflaggedOrFixed(sizing: NodeSnapshot["layoutSizingHorizontal"]): boo
   return sizing === undefined || sizing === "FIXED";
 }
 
-type AxisDimension = { dimension?: SimplifiedDimension; designed?: string };
-
 /**
  * Resolve one axis of a node's sizing to the flattened vocabulary: a concrete
- * number IS fixed px, `"fill"`/`"hug"` carry sizing intent, and the root's
- * artifact-FIXED becomes `"contextual"` with the designed size preserved as a
- * non-binding reference (as does a root `"fill"`, whose parent is gone). An
- * axis with no signal (no sizing flag and no emittable dimension) is omitted
- * entirely — there is no bare "fixed" tag.
+ * number IS fixed px, `"fill"`/`"hug"` carry sizing intent. An axis with no
+ * signal (no sizing flag and no emittable dimension) is omitted entirely —
+ * there is no bare "fixed" tag.
  */
 function resolveAxisDimension(
   sizing: "fixed" | "fill" | "hug" | undefined,
   boxSize: number,
-  isRoot: boolean,
   emitFixedNumber: boolean,
-): AxisDimension {
-  if (sizing === "hug") return { dimension: sizing };
-  // A root's fill resolved against a parent the read no longer carries, so its
-  // pixel size rides along — the one number that survives being placed where
-  // fill can't resolve (a page). Hug is the node's own content size and needs none.
-  if (sizing === "fill")
-    return isRoot
-      ? { dimension: sizing, designed: `${pixelRound(boxSize)}px` }
-      : { dimension: sizing };
-  // For the root, rewrite the spurious FIXED axis as "contextual" (it fills
-  // whatever it's placed in) and surface the designed size as a non-binding
-  // reference — absolutely-positioned children and the fill-chain still need a
-  // concrete size to anchor against.
-  if (isRoot) {
-    return sizing === "fixed"
-      ? { dimension: "contextual", designed: `${pixelRound(boxSize)}px` }
-      : {};
-  }
-  return emitFixedNumber ? { dimension: pixelRound(boxSize) } : {};
+): SimplifiedDimension | undefined {
+  if (sizing === "hug" || sizing === "fill") return sizing;
+  return emitFixedNumber ? pixelRound(boxSize) : undefined;
 }

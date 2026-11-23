@@ -19,7 +19,7 @@ import { createFigmaMock, seedVariables } from "../../harness/figma-mock.mjs";
 import { specNode } from "../../harness/spec-node.js";
 import * as flcm from "./runtime.js";
 import type { FlcmError } from "./flcm-error.js";
-import { warnings as diagnostics } from "./warnings.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings as diagnostics } from "./warnings.js";
 import { mintAuthorizedLiveLayout } from "./instance-write-authorization.js";
 import { resizeToPlannedSize } from "./sizing-diagnostics.js";
 import { liveNodeSizingFacts } from "./sizing-plan.js";
@@ -29,7 +29,7 @@ let figma = createFigmaMock();
 
 beforeEach(() => {
   figma = createFigmaMock();
-  diagnostics.discardFrom(0);
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
 });
 
 // A "Card" column holding a locked auto-layout Row, a nested Badge instance (18px tall), and a

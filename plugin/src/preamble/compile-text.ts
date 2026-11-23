@@ -9,7 +9,7 @@ import type { Accepted } from "./authoring-input.js";
 import { keySet, WORD_GROUPS, WORD_VALUES, type WordValue } from "./vocabulary.js";
 import { BuiltNode, WriteProps, WriteTextStyle, WriteTextRun, TextAlign, TextDecoration, WriteTextCase } from "./ir.js";
 import { parseInlineMarkdown, MdSegment } from "./markdown.js";
-import { length, lineHeight, letterSpacing, isPercent } from "./css.js";
+import { length, lineHeight, letterSpacing } from "./css.js";
 import { rejectUnknownKeys, own, oneOf, words, assertEnum } from "./validate.js";
 import { compileStyleRef, compileBindable, refuseTokenInput } from "./tokens.js";
 import { FlcmError } from "./flcm-error.js";
@@ -254,9 +254,11 @@ export function assertLineClampCount(lineClamp: unknown, at: string): number {
 // bounded width to wrap against — buildText wires a fixed/`"fill"`/`"N%"` width to height-only auto-resize,
 // giving it a wrap; a width-hugging text grows sideways on one line, so there's nothing to clamp. Rather
 // than let `lineClamp` be a silent no-op there (ADR-0003), reject it loud and name the fix.
+// Every width but "hug" (or none, which hugs) is bounded: a number, "Npx" (what a read root's
+// `designedWidth` pastes back as), "fill", "N%" or a variable. Their own validity is buildLayout's.
 function assertLineClamp(lineClamp: unknown, width: TextProps["width"], at: string): number {
   const n = assertLineClampCount(lineClamp, at);
-  const bounded = typeof width === "number" || width === "fill" || isPercent(width);
+  const bounded = width != null && width !== "hug";
   if (!bounded) {
     throw new FlcmError("authoring", 'needs a bounded width to truncate against — set width to a number, "fill", or "N%". A width-hugging text grows on one line, so there is nothing to wrap and clamp.', { path: at + ".textStyle.lineClamp" });
   }

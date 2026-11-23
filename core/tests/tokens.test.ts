@@ -120,7 +120,7 @@ test("a text style keeps only the words it can't cover; runs differ from the bas
   expect(bound.text).toEqual(["Hello ", ["world", { fontSize: { variable: size, value: 20 } }]]);
 });
 
-test("a root's bound fixed axis reads as its variable, not as the contextual word", async () => {
+test("a bound fixed axis reads as its variable; an unbound one as its number", async () => {
   const root = await wireNode({
     id: "1",
     name: "Card",
@@ -132,5 +132,5 @@ test("a root's bound fixed axis reads as its variable, not as the contextual wor
     boundVariables: { width: space },
   });
   expect(root.width).toEqual({ variable: space, value: 100 });
-  expect(root.height).toBe("contextual");
+  expect(root.height).toBe(40);
 });

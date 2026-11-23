@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import { measureTextLayout } from "./text-measure.js";
 import { registerRead } from "./egress.js";
 import { warnings, type WarningRecord } from "./warnings.js";
 import { describeDetachedInstance } from "./detach-note.js";
@@ -35,7 +36,7 @@ import { assertNodeStillOnCanvas, LoadedPages, createLoadedPages, loadPageForWri
 import { enterMutatingVerb, compensatedMutationFailure, SettledWithoutWriting, type VerbResultBuilder } from "./mutation-lock.js";
 import {
   mintHandle, beginRenderWalk, RenderResources,
-  assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, foldBuiltRootForDestination, attachLiveNode, resettleMovedNode,
+  assertLiveNodeLandsUnderParent, assertBuiltRootLandsUnderParent, attachLiveNode, resettleMovedNode,
 } from "./bridge.js";
 import { landTree } from "./land-tree.js";
 import { settlePageRootLanding } from "./page-root-landing.js";
@@ -120,7 +121,7 @@ function slotsOpenIn(host: any, role: "destination" | "subject"): string {
   if (!slots.length) return "";
   return " — or place into one of its SLOTs, whose content is the instance's own: " +
     slots.map((s) => JSON.stringify(s.name) + " (id " + JSON.stringify(s.id) + ")").join(", ") +
-    ". Stating the content whole is flcm.edit(instance, { overrides: { \"<slotPath>\": { children: [ … ] } } })";
+    ". Stating the content whole is flcm.edit(instance, { slots: { " + JSON.stringify(slots[0].name) + ": [ … ] } })";
 }
 
 // A COMPONENT_SET's children are its VARIANTS — every one a COMPONENT, all sharing the set's axes.
@@ -270,7 +271,6 @@ function placeVerb(verb: string, anchor: PlacementAnchor, spec: NodeSpec, placem
     assertInstanceChildListUntouched(dest.parent, "destination");
     if (tree.liveId === undefined) {
       assertBuiltInsertNotIntoSet(dest.parent);
-      foldBuiltRootForDestination(dest.parent, tree);
       assertBuiltRootLandsUnderParent(dest.parent, tree, subject);
     }
     const resources = gateTreeResources(tree, loaded, subject, { destination: dest.parent });
@@ -399,7 +399,7 @@ export function clone(target: Target, propsOrParent?: EditDelta | Target, parent
       const placed = preflightInstanceWrites("flcm.clone", emptyEditPlan(node), resolved, context);
       const local = edit && preflightEditPlan({ ...edit, patch: { ...edit.patch, layout: undefined } }, loaded, "flcm.clone", context);
       // Derived here, against the destination the copy will sit in; recorded once the copy exists.
-      const site = { instance: context, parentMode: layoutModeOf(dest.parent), onPage: dest.parent.type === "PAGE" };
+      const site = { instance: context, parentMode: layoutModeOf(dest.parent) };
       const owed = edit ? deriveEditPlanObligations(edit, loaded, site) : [];
       // The original stands in for the copy: until the apply makes it, they are the same layer.
       gateCallObligations({
@@ -493,7 +493,7 @@ function compileCloneProps(node: any, props: EditDelta) {
   const plan = compileEditPlan(node, props, "flcm.clone");
   if (plan.instanceWords || plan.componentWords) {
     throw new FlcmError("authoring",
-      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
+      "a clone's props set only the copy's own layer properties; a component swap, component properties, overrides, slot content and component definitions aren't accepted here. Make those changes with flcm.edit on the returned copy.",
       { node: layerOf(node) },
     );
   }
@@ -501,14 +501,21 @@ function compileCloneProps(node: any, props: EditDelta) {
 }
 
 /** Numeric geometry in Figma's x/y frame: the containing frame or page, which skips GROUP and BOOLEAN_OPERATION parents. */
-export async function measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; warnings?: WarningRecord[] }> {
+export async function measure(target: Target): Promise<{ x: number; y: number; width: number; height: number; lines?: number; oneLineWidth?: number; warnings?: WarningRecord[] }> {
   const node: any = await resolveTarget(target);
   assertNodeStillOnCanvas(node, "flcm.measure");
   if (![node.x, node.y, node.width, node.height].every(Number.isFinite)) {
     throw new FlcmError("authoring", "this layer has no position and size on the canvas to measure. Measure a frame, shape, text or instance instead.", { node: layerOf(node) });
   }
+  // A text's lines, measured on a scratch copy; where none can be made (Dev Mode), the box alone.
+  const layout = node.type === "TEXT" ? await measureTextLayout(node) : null;
+  assertNodeStillOnCanvas(node, "flcm.measure");
   const corner = unrotatedCornerOf(node);
-  const measured = { x: corner.x, y: corner.y, width: node.width, height: node.height };
+  const measured = {
+    x: corner.x, y: corner.y, width: node.width, height: node.height,
+    ...(layout?.lines === undefined ? {} : { lines: layout.lines }),
+    ...(layout?.wraps ? { oneLineWidth: layout.oneLineWidth } : {}),
+  };
   registerRead(measured, () => measured, node.id);
   return measured;
 }
@@ -538,7 +545,6 @@ export function replace(target: Target, spec: NodeSpec): Promise<AuthoredTree> {
     if (tree.liveId === undefined) {
       assertBuiltInsertNotIntoSet(dest.parent);
       Object.assign(tree, replacementTree(node, tree));
-      foldBuiltRootForDestination(dest.parent, tree);
       assertBuiltRootLandsUnderParent(dest.parent, tree, "flcm.replace");
     }
     const resources = gateTreeResources(tree, loaded, "flcm.replace", { destination: dest.parent });

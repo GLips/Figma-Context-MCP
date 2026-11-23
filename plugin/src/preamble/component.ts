@@ -37,7 +37,7 @@ import {
   FRESH_LAYER_SHOWS, writeInheritedDefault, writeBindingReferences, type AuthoredDefinition, type PreparedDefinition, type LiveBindings,
 } from "./component-properties.js";
 import type { NodeSpec, AuthoredTree } from "./schema.js";
-import { assertSizingResolvesAgainstParentFrame, foldDesignedSizeForPage } from "./layout-legality.js";
+import { assertSizingResolvesAgainstParentFrame } from "./layout-legality.js";
 import { landTree } from "./land-tree.js";
 import { loadTreeResources, gateTreeResources, type LoadedTreeResources } from "./verb-resources.js";
 import { enterMutatingVerb, retargetReplacedNode, type VerbResultBuilder } from "./mutation-lock.js";
@@ -351,10 +351,7 @@ export function component(specOrTarget: NodeSpec | Target, options?: ComponentOp
     if (tree.liveId !== undefined) assertPromotable(loaded.live.entries.get(tree)!.node);
     else {
       assertPromotableBuiltRoot(tree);
-      if (tree.layout) {
-        tree.layout = foldDesignedSizeForPage(tree.layout);
-        assertSizingResolvesAgainstParentFrame(tree.layout, true, SUBJECT);
-      }
+      if (tree.layout) assertSizingResolvesAgainstParentFrame(tree.layout, true, SUBJECT);
     }
     const bound = collectChildBindings(tree, loaded.live.entries);
     assertBindingsResolve(bound, prepared.definitions);

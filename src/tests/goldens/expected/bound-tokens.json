@@ -5,10 +5,8 @@
       "id": "12:1",
       "name": "Card",
       "type": "FRAME",
-      "width": "contextual",
-      "height": "contextual",
-      "designedWidth": "200px",
-      "designedHeight": "160px",
+      "width": 200,
+      "height": 160,
       "layout": {
         "mode": "column",
         "padding": {

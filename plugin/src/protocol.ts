@@ -23,7 +23,7 @@
  * preamble (preamble/host.ts). Bump it on any change an installed plugin can't absorb; the server
  * refuses a plugin that reports any version but the one it was built with (version.ts).
  */
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 
 // The changelog. Nothing has ever shipped at any version, so there is deliberately no compat path:
 // the fix for skew is to close and reopen the plugin, which loads the files the newer server
@@ -99,6 +99,10 @@ export const PROTOCOL_VERSION = 26;
  * v26: Allow prompts outlive their calls. One per project on a document, which every call of that
  *     project asking there waits on; GRANT_PROMPT_CLOSED and a closed socket leave it showing as
  *     stopped waiting, and an Allow on it grants the project's next call. Pick prompts stay per call.
+ * v27: warnings about the canvas describe the run's final state. The preamble's factory exports
+ *     settleCanvasConditions, which the host calls once the verb queue drains, before the summary.
+ *     FlcmHost.scratchNodeCreated/scratchNodeRemoved name a text's measuring copy, whose events
+ *     metering ignores.
  */
 
 // ---- Transport ----

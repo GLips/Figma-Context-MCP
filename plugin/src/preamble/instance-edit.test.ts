@@ -21,7 +21,7 @@ import { render } from "./structure.js";
 import { edit } from "./edit.js";
 import { editMany } from "./edit-many.js";
 import { detach } from "./structure.js";
-import { warnings } from "./warnings.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
 let figma = createFigmaMock();
 
@@ -543,7 +543,7 @@ test("detach notes on the new frame the component it left and the overrides it b
     { id: image.id, overriddenFields: ["fills"] },
     { id: dot.id, overriddenFields: ["visible"] },
   ];
-  warnings.discardFrom(0);
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const handle = await detach(inst.id);
   const note =
     'flcm.detach: this frame no longer follows component set "Card" (Size=Large, State=Default); later changes to the component won\'t reach it. ' +
@@ -557,7 +557,7 @@ test("detach still detaches an instance whose component can't be read, and says 
   inst.getMainComponentAsync = async () => null; // a library component this file can't reach
   // An override id the scene view doesn't list (a slot child it aliases) still can't stop the detach.
   inst._overrides = [{ id: "I999:1;2:3", overriddenFields: ["fills"] }];
-  warnings.discardFrom(0);
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const handle = await detach(inst.id);
   assert.equal(handle.type, "FRAME");
   assert.match(handle.warnings[0].message, /no longer follows its component \(flcm could not read which one/);

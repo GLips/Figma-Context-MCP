@@ -89,7 +89,7 @@ test("library tokens the file uses are counted and load on request; an enabled l
     if ((await figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync()).find((c: any) => c.key === key).libraryName === "Locked") throw new Error("no access");
     return listCollection(key);
   };
-  const before = warnings.records.length;
+  const before = warnings.events.length;
   await flcm.render({ type: "FRAME", fill: { variable: accent.id }, stroke: { variable: lockedRed.id } });
   // Used on a page that isn't current: the count reads the whole file.
   const other = figma.createPage();
@@ -106,7 +106,7 @@ test("library tokens the file uses are counted and load on request; an enabled l
     styles: [{ type: "PAINT", styles: 1 }],
   });
   assert.deepEqual(tokens.libraries, [{ name: "Design System", collections: [{ name: "DS Colors", variables: 2 }] }]);
-  assert.match(warnings.records.slice(before).map((r) => r.message).join("\n"), /could not be read and are left out: "Locked \/ Locked Colors"/);
+  assert.match(warnings.events.slice(before).map((r) => r.message).join("\n"), /could not be read and are left out: "Locked \/ Locked Colors"/);
 
   const used = await flcm.designTokens({ used: true });
   // A name reached only through what a page uses keeps its id: another page could use a different

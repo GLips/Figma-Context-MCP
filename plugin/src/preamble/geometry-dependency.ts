@@ -75,6 +75,11 @@ function sizingOf(node: SceneNode, axis: Axis, projection: GeometryProjection): 
   return live === "FILL" ? "fill" : live === "HUG" ? "hug" : "fixed";
 }
 
+/** How `node` sizes on `axis` as it stands now, with no word of a call pending. */
+export function liveSizingOf(node: SceneNode, axis: Axis): "fixed" | "fill" | "hug" {
+  return sizingOf(node, axis, {});
+}
+
 function constraintOf(node: SceneNode, axis: Axis, projection: GeometryProjection): string | undefined {
   const authored = projection[node.id]?.constraints?.[axis === "horizontal" ? "x" : "y"];
   if (authored !== undefined) return (axis === "horizontal" ? CONSTRAINT_H : CONSTRAINT_V)[authored as string];
@@ -161,7 +166,7 @@ function sizedAxes(layout: WriteLayout, unwritten: ReadonlySet<PatchFieldKey>, w
     if (unwritten.has(`axis:${axis}`)) return false;
     const dimension = DIMENSION[axis];
     if (words === "percent") return layout.percentSize?.[dimension] !== undefined;
-    return layout.sizing?.[axis] !== undefined || layout.dimensions?.[dimension] !== undefined || layout.designedSize?.[dimension] !== undefined ||
+    return layout.sizing?.[axis] !== undefined || layout.dimensions?.[dimension] !== undefined ||
       (!unwritten.has("layout:bounds") && BOUNDS[axis].some((bound) => layout.bounds?.[bound] !== undefined));
   });
 }

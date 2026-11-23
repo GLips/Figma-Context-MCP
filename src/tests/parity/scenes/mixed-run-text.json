@@ -19,6 +19,8 @@
       "characters": "Hi bold link\nOne\nTwo",
       "textAlignHorizontal": "LEFT",
       "textAlignVertical": "TOP",
+      "textTruncation": "ENDING",
+      "maxLines": 2,
       "styledTextSegments": [
         {
           "characters": "Hi ",

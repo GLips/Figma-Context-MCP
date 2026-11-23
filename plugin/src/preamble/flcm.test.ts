@@ -5,8 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { render, append } from "./structure.js";
-import { component } from "./component.js";
+import { render } from "./structure.js";
 import { get } from "./read.js";
 import type { FrameProps } from "./schema.js";
 
@@ -110,21 +109,18 @@ test("parent-relative sizes reject when the parent cannot resolve them", async (
   );
 });
 
-test("a read root's fill takes its designed size on a page and stays fill under a frame", async () => {
-  const read = { type: "FRAME", width: "fill", designedWidth: "342px", height: 80, layout: { mode: "row" } } as never;
-  const onPage = await figma.getNodeByIdAsync((await render(read)).id);
-  assert.equal(onPage.width, 342);
-  assert.equal(onPage.layoutSizingHorizontal, "FIXED");
-  const row = await render({ type: "FRAME", width: 500, height: 100, layout: { mode: "row" } });
-  const nested = await figma.getNodeByIdAsync((await append(row, read)).id);
-  assert.equal(nested.layoutSizingHorizontal, "FILL");
-  const promoted = await figma.getNodeByIdAsync((await component(read)).id);
-  assert.equal(promoted.width, 342);
-  // Moving the live node by id spreads its read, designedWidth included — an edit-shaped delta.
-  const { node: liveRead } = (await get(nested.id)) as never as { node: Record<string, unknown> };
-  const other = await render({ type: "FRAME", width: 300, height: 100, layout: { mode: "row" } });
-  await append(other, liveRead as never);
-  assert.equal(nested.parent.id, other.id);
+test("a read artboard pastes back at its size, and \"contextual\" is no size", async () => {
+  await render({ type: "FRAME", key: "screen", width: 402, height: 874 });
+  const { id: _id, ...read } = (await get("screen")).node as never as Record<string, unknown>;
+  assert.equal(read.artboard, true);
+  const copy = await figma.getNodeByIdAsync((await render(read as never)).id);
+  assert.deepEqual([copy.width, copy.height], [402, 874]);
+  await assert.rejects(
+    render({ type: "FRAME", width: "contextual" as never, height: 10 }),
+    { kind: "authoring", path: "flcm.render.spec.width", message: /must be a number/ },
+  );
+  // A fill authored onto a page has nothing to fill and no recorded size to fall back on.
+  await assert.rejects(render({ type: "FRAME", width: "fill", height: 80 }), /a page has no bounded size/);
 });
 
 test("mistyped scalar values reject before writing", async () => {

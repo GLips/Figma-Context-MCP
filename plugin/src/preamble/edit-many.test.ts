@@ -317,7 +317,7 @@ test("a node deleted during the resource round trip refuses the whole batch — 
       a.remove();
       return Object.fromEntries(urls.map((u) => [u, Buffer.from("bytes").toString("base64")]));
     },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false,
+    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
   };
   try {
     await assert.rejects(

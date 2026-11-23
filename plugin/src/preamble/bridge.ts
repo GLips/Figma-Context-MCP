@@ -45,7 +45,7 @@ import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, typ
 import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
 import { own } from "./validate.js";
 import {
-  assertLayoutRealizableForType, assertGridSizing, assertPercentResolvable, assertSizingResolvesAgainstParentFrame, foldDesignedSizeForPage, ParentFlowFacts,
+  assertLayoutRealizableForType, assertGridSizing, assertPercentResolvable, assertSizingResolvesAgainstParentFrame, ParentFlowFacts,
   assertTextFillHeightInFlow, assertLineSizingInFlow, assertLineFillUnrotated,
 } from "./layout-legality.js";
 import { toFigmaPaint, boundSolidPlaceholder, imagePaintAdjustments, paintBoxOf, type PaintBox } from "./paint.js";
@@ -492,7 +492,6 @@ function pinAxesAt(child: any, lost: readonly Axis[], hugs: readonly Axis[], siz
 // auto-resize, then the px resizes the plan names. An axis the plan leaves alone keeps its live mode.
 function applyOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
   const plan = layout.sizing;
-  if (plan.bounds) { trackSizing(node); applyBounds(node, layout, tokens); }
   const dims = dimensionsForResize(node, plan, tokens);
   if (plan.role === "container") layoutBehavior(node).ownSize(node, { horizontal: plan.horizontal.native, vertical: plan.vertical.native });
   // BEFORE the resize, or an auto-resizing text snaps straight back to its content.
@@ -504,6 +503,20 @@ function applyOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTok
       { width: width !== undefined, height: height !== undefined });
   }
   bindDimensions(node, plan, tokens);
+}
+
+// Bounds go BEFORE the resize, so a clamped size is the bound's. Figma refuses a min/max outside
+// auto layout: the node must be auto-layout or sit in an auto-layout parent [verified live, fig-170].
+// A fresh node still on the page is neither unless it is auto-layout itself, so a builder writes
+// only those here and attachBuiltChild writes the rest once the node lands.
+function applyBuiltOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
+  if (layout.sizing.bounds && isAutoLayout(node)) applyOwnBounds(node, layout, tokens);
+  applyOwnSizing(node, layout, tokens);
+}
+
+function applyOwnBounds(node: any, layout: AuthorizedLayout, tokens: ResolvedTokens | undefined): void {
+  trackSizing(node);
+  applyBounds(node, layout, tokens);
 }
 
 const PLAN_AXES = [["horizontal", "width"], ["vertical", "height"]] as const;
@@ -749,6 +762,8 @@ export function applyLivePlacement(layout: AuthorizedLiveLayout, resources: Live
 export function applyLiveOwnSizing(layout: AuthorizedLiveLayout, resources: LiveLayoutResources): void {
   if (!layout.node.parent) return;
   trackLiveSizing(layout);
+  // An edit writes bounds wherever it is asked to: Figma's own refusal names the problem, and "none" clears a stale one.
+  if (layout.sizing.bounds) applyOwnBounds(layout.node, layout, resources.tokens);
   applyOwnSizing(layout.node, layout, resources.tokens);
 }
 
@@ -982,12 +997,6 @@ export function carriedFillAxes(node: any, delta: { width?: unknown; height?: un
   return carried;
 }
 
-// A compiled root bound for `destination`: on a page, a read root's fill axes take their designed px
-// (foldDesignedSizeForPage). Runs before assertBuiltRootLandsUnderParent, which then judges the folded words.
-export function foldBuiltRootForDestination(destination: any, wn: BuiltNode): void {
-  if (destination.type === "PAGE" && wn.layout) wn.layout = foldDesignedSizeForPage(wn.layout);
-}
-
 // A structural verb placing a compiled node: only its ROOT meets the destination — the interior children
 // are checked against their own authored parents inside the build walk, exactly as at create.
 // `deltas` is the same projection a batch hands resolveLiveLayoutDelta: a slot's content is
@@ -1152,6 +1161,9 @@ export function attachBuiltChild(
   growImplicitGridRows(parent, cl);
   place(child);
   layoutBehavior(parent).place(parent, child, context);
+  // The bounds applyBuiltOwnSizing held back while the child sat on the page, written before the
+  // fill so the fill resolves against them. Under a free-form parent Figma still refuses them, rightly.
+  if (layout.sizing.bounds && !isAutoLayout(child)) applyOwnBounds(child, layout, ctx.tokens);
   queueSiblingOrder(ctx.span, parent, child, cl.zIndex);
   if (cl.percentSize || cl.percentPos) {
     ctx.span.percents.push({ node: child, layout, parent });
@@ -1228,7 +1240,7 @@ function buildFrame(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout, enc
 
   // A fresh auto-layout frame HUGS every axis it leaves unnamed (CSS fit-content): the sizing plan
   // carries that creation default (builtNodeSizingFacts), so an edit omitting an axis leaves it alone.
-  applyOwnSizing(f, layout, ctx.tokens);
+  applyBuiltOwnSizing(f, layout, ctx.tokens);
   // Settle every positioned child now that the frame has its final size (at append it was hug-sized).
   for (const s of settlements) { applyCoverSizing(f, s.child, s.layout); applyConstraints(s.child, s.layout.child.layout); }
   return f;
@@ -1249,7 +1261,7 @@ function buildInstance(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout):
   applyPaint(inst, wn, ctx, builtNodeFailure(wn));
   if (wn.layout) {
     applyContainer(inst, layout, ctx.tokens);
-    applyOwnSizing(inst, layout, ctx.tokens);
+    applyBuiltOwnSizing(inst, layout, ctx.tokens);
   }
   if (wn.exposed !== undefined) ctx.exposures.push({ node: inst, value: wn.exposed });
   plan.applyOverrides(inst, ctx);
@@ -1408,7 +1420,7 @@ function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
   // An omitted fill keeps createText's seeded black — the text default, unlike a shape's transparent one.
   applyPaint(t, wn, ctx, builtNodeFailure(wn));
   applyTextProps(t, { ...wn, text: wn.text == null ? "" : wn.text }, ctx);
-  applyOwnSizing(t, layout, ctx.tokens);
+  applyBuiltOwnSizing(t, layout, ctx.tokens);
   // TEXT guarantees a bounded width when maxLines is set (the handshake above gave it a
   // wrap), so the truncation always has real lines to bite.
   applyTextClamp(t, wn.maxLines);
@@ -1420,7 +1432,7 @@ function buildShape(node: any, wn: BuiltNode, ctx: RenderCtx, layout: Authorized
   figma.currentPage.appendChild(node);
   if (!wn.fills) node.fills = []; // omitted fill -> transparent
   applyPaint(node, wn, ctx, builtNodeFailure(wn));
-  applyOwnSizing(node, layout, ctx.tokens);
+  applyBuiltOwnSizing(node, layout, ctx.tokens);
   return node;
 }
 
@@ -1429,7 +1441,7 @@ function buildLine(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
   figma.currentPage.appendChild(l);
   // An omitted stroke keeps createLine's seeded black; the weight's creation default is 1.
   applyPaint(l, { ...wn, strokeWeight: wn.strokeWeight ?? 1 }, ctx, builtNodeFailure(wn));
-  applyOwnSizing(l, layout, ctx.tokens);
+  applyBuiltOwnSizing(l, layout, ctx.tokens);
   return l;
 }
 
@@ -1458,7 +1470,7 @@ function buildSvg(wn: BuiltNode, markup: string, ctx: RenderCtx, layout: Authori
   // BEFORE applyOwnSizing: Figma applies a child's constraints during the parent's resize, so art that
   // gets SCALE only afterwards is art the authored width/height already stranded at its import size.
   themeImportedArt(frame, wn, ctx);
-  applyOwnSizing(frame, layout, ctx.tokens);
+  applyBuiltOwnSizing(frame, layout, ctx.tokens);
   if (wn.opacity !== undefined) writeBindable(frame, "opacity", wn.opacity, ctx.tokens);
   return frame;
 }
@@ -1514,9 +1526,9 @@ function buildPath(wn: BuiltNode, source: { paths: VectorPaths; scale?: number }
     );
   }
   applyPaint(v, wn, ctx, builtNodeFailure(wn));
-  applyOwnSizing(v, layout, ctx.tokens);
-  // AFTER the paths (which set the natural box) and after applyOwnSizing (whose min/max bounds should
-  // clamp the scaled size, and be reported when they do). resize, not rescale: strokeWidth/effects are
+  applyBuiltOwnSizing(v, layout, ctx.tokens);
+  // AFTER the paths (which set the natural box) and the own sizing. A path is never auto-layout, so
+  // its min/max land after attachment and clamp the scaled size then; the finish diagnostics report it. resize, not rescale: strokeWidth/effects are
   // authored in the same breath and mean the number the author wrote, not that number times `scale`.
   if (source.scale !== undefined) {
     resizeToPlannedSize(v, layout, { width: Math.max(v.width * source.scale, 0.01), height: Math.max(v.height * source.scale, 0.01) });

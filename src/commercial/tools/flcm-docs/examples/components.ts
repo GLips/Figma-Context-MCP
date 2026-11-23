@@ -39,6 +39,28 @@ export async function componentsExample(flcm: Flcm) {
   };
   const out = await flcm.render(toolbar);
 
+  // Slot content goes in by the slot's name, which every variant shares, so no sublayer path is read.
+  const card = await flcm.findOne({ type: "COMPONENT_SET", name: "Card" });
+  await flcm.render({
+    type: "FRAME",
+    layout: { mode: "column", gap: 16 },
+    top: 120,
+    children: [
+      {
+        type: "INSTANCE",
+        componentId: card,
+        componentProperties: { Density: "Compact" },
+        slots: { Content: [{ type: "TEXT", text: "Compact card" }] },
+      },
+      {
+        type: "INSTANCE",
+        componentId: card,
+        componentProperties: { Density: "Comfortable" },
+        slots: { Content: [{ type: "TEXT", text: "Comfortable card" }] },
+      },
+    ],
+  });
+
   await flcm.clone(out.children![0], { name: "Save (copy)" }, "toolbar");
   return { toolbar: out.id, definitions: Object.keys(components ?? {}) };
   // example:end

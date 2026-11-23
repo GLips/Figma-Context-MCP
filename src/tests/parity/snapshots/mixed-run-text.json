@@ -35,7 +35,9 @@
         "lineHeightPx": 20,
         "lineHeightUnit": "PIXELS",
         "textAlignHorizontal": "LEFT",
-        "textAlignVertical": "TOP"
+        "textAlignVertical": "TOP",
+        "textTruncation": "ENDING",
+        "maxLines": 2
       },
       "lines": [
         [

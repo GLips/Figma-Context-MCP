@@ -32,7 +32,7 @@ async function renderWithImages(
       batches.push(urls);
       return respond(urls);
     },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false,
+    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
   };
   try {
     return { out: await render(tree), batches };

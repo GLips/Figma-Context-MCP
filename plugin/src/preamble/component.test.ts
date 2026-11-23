@@ -16,6 +16,7 @@ import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { component, variants } from "./component.js";
 import { render, append } from "./structure.js";
 import { edit } from "./edit.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
 // A refusal pinned by its fields and the words that make it actionable, not by its whole sentence.
 function refused(fields: { kind?: string; path?: string; node?: Record<string, unknown> }, reason: RegExp) {
