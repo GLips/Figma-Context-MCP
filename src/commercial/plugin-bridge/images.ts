@@ -271,7 +271,7 @@ export function createLocalImageReader(
   // user's boundary. Only a runtime that holds uploads can send the agent to the upload command; a
   // CLI execute run reads its own --asset-root, which the agent chose on the command line.
   const outOfRootRemedy = (assetRoot: string) =>
-    `Copy the file into ${assetRoot} (the asset root) and pass its new path` +
+    `Copy the file into ${assetRoot} (the asset root), for example into a scratch folder under it, and pass its new path` +
     (uploadsAccepted
       ? `, or, with shell access, run \`npx ${CLI_NAME} upload <file>\`, which reads the file on ` +
         "your side and prints a handle to pass to flcm.image in its place. The asset root is the " +

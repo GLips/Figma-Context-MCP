@@ -44,7 +44,9 @@ const imageReaderFor = (root: string) =>
 // The remedy brings the file to the root, naming it, and leaves the user's --asset-root alone.
 const refusesOutsideRoot = (root: string) => (err: Error) =>
   err.message.includes(`outside the asset root (${root})`) &&
-  err.message.includes(`Copy the file into ${root} (the asset root) and pass its new path`) &&
+  err.message.includes(
+    `Copy the file into ${root} (the asset root), for example into a scratch folder under it, and pass its new path`,
+  ) &&
   err.message.includes("user's own setting");
 
 test("imageSourceKind: http(s) urls are remote, upload handles are uploads, the rest are paths", () => {
