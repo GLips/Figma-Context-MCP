@@ -32,11 +32,17 @@ const registrations = new WeakMap<object, Registration>();
 // Every object reachable from a registration, with its data fields as they were then. Shared across
 // registrations, so a read nested in another is captured once (linear in what was handed out). An
 // object in here is flcm's shape, never the agent's.
-const capturedFields = new WeakMap<object, [string, unknown][]>();
+// Keys and values in two arrays, not [key, value] pairs: a whole-page read captures a million fields.
+const capturedFields = new WeakMap<object, CapturedFields>();
+
+interface CapturedFields {
+  keys: string[];
+  values: unknown[];
+}
 
 /** Runtime diagnostics arrive after a read is minted; they never make it the agent's data. */
-function dataEntries(value: object): [string, unknown][] {
-  return Object.entries(value).filter(([key]) => key !== "warnings");
+function dataKeys(value: object): string[] {
+  return Object.keys(value).filter((key) => key !== "warnings");
 }
 
 function capture(value: unknown): void {
@@ -46,9 +52,10 @@ function capture(value: unknown): void {
 
 // A registered root is re-captured even if seen before: registering hands it out again, as it is now.
 function captureFrom(value: object): void {
-  const entries = dataEntries(value);
-  capturedFields.set(value, entries);
-  for (const [, child] of entries) capture(child);
+  const keys = dataKeys(value);
+  const values = keys.map((key) => (value as Record<string, unknown>)[key]);
+  capturedFields.set(value, { keys, values });
+  for (const child of values) capture(child);
 }
 
 /** Whether `value` and everything under it still holds exactly what it held when handed out. */
@@ -61,11 +68,11 @@ function* unchangedSinceRead(value: object, pace: ThreadPacer | undefined): Paus
     if (pace?.due()) yield* pausesDue(pace);
     seen.add(current);
     const before = capturedFields.get(current);
-    const after = dataEntries(current);
-    if (!before || before.length !== after.length) return false;
-    for (let i = 0; i < before.length; i++) {
-      const [key, original] = before[i];
-      if (key !== after[i][0] || !Object.is(original, after[i][1])) return false;
+    const keys = dataKeys(current);
+    if (!before || before.keys.length !== keys.length) return false;
+    for (let i = 0; i < keys.length; i++) {
+      const original = before.values[i];
+      if (keys[i] !== before.keys[i] || !Object.is(original, (current as Record<string, unknown>)[keys[i]])) return false;
       unvisited.push(original);
     }
   }
@@ -171,10 +178,13 @@ function* walk(
       if (yield* unchangedSinceRead(value, pace)) copy = yield* warnings.project(yield* registration.project(pace), pace);
       else {
         // Only the keys the agent set on the read are its own; nested data under them is not walked.
-        const before = new Map(capturedFields.get(value));
+        const captured = capturedFields.get(value)!;
+        const before = new Map(captured.keys.map((key, i) => [key, captured.values[i]]));
         if (dropped)
-          for (const [key, item] of dataEntries(value))
+          for (const key of dataKeys(value)) {
+            const item = (value as Record<string, unknown>)[key];
             if (item === undefined && (!before.has(key) || before.get(key) !== undefined)) dropped.paths.push(pathOf(key));
+          }
         copy = yield* warnings.project(value, pace);
       }
       return registration.tokenKind && channel === "result"
