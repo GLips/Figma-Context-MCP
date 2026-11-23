@@ -130,6 +130,8 @@ interface Pass {
   /** The warnings standing on each node id, indexed once: the registry can't change mid-pass. */
   warningsById: Map<string, WarningRecord[]>;
   delivered: Set<WarningRecord>;
+  /** Figma's answer for each object it was asked about, so an object met twice is asked once. */
+  figmaNodes: WeakMap<object, boolean>;
   read: ReadEgress;
 }
 
@@ -142,6 +144,7 @@ function* egress(value: unknown, { channel, pace, isFigmaNode }: Pick<Pass, "cha
     undefinedPaths: [],
     warningsById: warnings.indexById(),
     delivered: new Set(),
+    figmaNodes: new WeakMap(),
     read: undefined!,
   };
   pass.read = {
@@ -216,8 +219,11 @@ function* walk(value: unknown, at: EgressPath | undefined, scope: Scope, pass: P
       // script runs on while Figma answers.
       const candidate = value as { id: string } & Record<string, unknown>;
       const identity = readNodeIdentity(candidate);
-      let isNode = false;
-      yield pass.isFigmaNode!(candidate).then((answer) => { isNode = answer; });
+      let isNode = pass.figmaNodes.get(candidate);
+      if (isNode === undefined) {
+        yield pass.isFigmaNode!(candidate).then((answer) => { isNode = answer; });
+        pass.figmaNodes.set(candidate, isNode!);
+      }
       if (isNode) throw refuseReturnedNode(identity, spellPath(at));
     }
     // Figma disowns it, or it never could be a node (a Map, a class instance): its own entries.
@@ -276,7 +282,7 @@ function* walkGetResult(result: Record<string, unknown>, read: SimplifyResult, a
   const ownComponents = result.components === read.components;
   const nodeAt: EgressPath = { up: at, key: "node" };
   const projected = ownRoot || ownComponents
-    ? yield* projectReadSteps(readContext(read), { nodes: read.nodes, at: ownRoot ? nodeAt : undefined, delivered: ownRoot }, pass.read)
+    ? yield* projectReadSteps(readContext(read), { nodes: read.nodes, at: ownRoot ? nodeAt : undefined, delivered: ownRoot, components: ownComponents }, pass.read)
     : undefined;
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(result)) {

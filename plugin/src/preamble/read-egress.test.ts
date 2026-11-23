@@ -212,3 +212,36 @@ test("designTokens entries leave the run marked by identity, wherever they're re
   assert.equal(edited[TOKEN_ENTRY_MARK], "variable");
   assert.equal(edited.uses, 3);
 });
+
+test("a read whose children the agent mixed with null prints that list whole, not a crash", async () => {
+  const { wire } = setup();
+  const card = await flcm.render({ type: "FRAME", children: [{ type: "TEXT", text: "A" }] });
+  const read = await flcm.get(card);
+  (read.node.children as unknown[]).push(null);
+  const out = await wire(read.node);
+  assert.equal(out.children.length, 2);
+  assert.equal(out.children[1], null);
+});
+
+test("returning one node of a read shows its own warnings, and leaves a component child's in the summary", async () => {
+  const { figma, wire } = setup();
+  const component = await flcm.component({ type: "FRAME", children: [{ type: "TEXT", text: "Inside" }] });
+  const frame = await flcm.render({ type: "FRAME", children: [{ type: "INSTANCE", componentId: component.id }] });
+  const childId = (await figma.getNodeByIdAsync(component.id)).children[0].id;
+  warnings.add({ id: childId, message: "on the component's child" });
+  const read = await flcm.get(frame);
+  await wire(read.node);
+  assert.ok(warnings.summary().some((line) => line.includes("on the component's child")));
+});
+
+test("a child the agent added to an instance's read prints the instance's children as held", async () => {
+  const { wire } = setup();
+  const component = await flcm.component({ type: "FRAME", children: [{ type: "TEXT", text: "Inside" }] });
+  const frame = await flcm.render({ type: "FRAME", children: [{ type: "INSTANCE", componentId: component.id }] });
+  const read = await flcm.get(frame);
+  const instance = read.node.children![0];
+  (instance.children as unknown[]).push({ note: "mine" });
+  const out = await wire(read.node);
+  assert.deepEqual(out.children[0].children.at(-1), { note: "mine" });
+  assert.equal(out.children[0].children.length, instance.children!.length);
+});

@@ -253,7 +253,8 @@ export function createRunExecutor({
 
       // The result as the preamble's wire text, forwarded untouched; absent when the code returned nothing.
       let resultJson: string | undefined;
-      let lastDropped = false;
+      // Why the run's return isn't kept as session.last, when it isn't.
+      let lastNotice: string | undefined;
       let errorMessage: string | null = null;
       // Flipped once this run has nothing left to do — after the queue drain below, so a verb that was
       // legitimately queued by this run's code is not refused as another run's leftover. Every host
@@ -362,7 +363,7 @@ export function createRunExecutor({
           resultJson = await runtime.resultForEgress(returned.raw, replyPace, isFigmaNode);
           // Session capture is optional; its narrower data contract must not reject a valid wire result.
           try {
-            lastDropped = !(await runtime.storeLast(returned.session, returned.raw, replyPace));
+            if (!(await runtime.storeLast(returned.session, returned.raw, replyPace))) lastNotice = SESSION_LAST_DROPPED_NOTICE;
           } catch { returned.session.last = undefined; }
         } catch (err) {
           errorMessage = formatFailureForAgent(err);
@@ -388,7 +389,7 @@ export function createRunExecutor({
         }
       }
       if (runtime) consoleLog.push(...runtime.warnings.summary());
-      if (lastDropped) consoleLog.push(`[warn] ${SESSION_LAST_DROPPED_NOTICE}`);
+      if (lastNotice) consoleLog.push(`[warn] ${lastNotice}`);
       // After `last` is captured and the run settled, so the budgets see everything the run kept.
       const sessionNotice = await sessions.release(agentSession, replyPace);
       if (sessionNotice) consoleLog.push(`[warn] ${sessionNotice}`);
