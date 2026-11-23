@@ -1552,3 +1552,14 @@ test("an error on the script's first line points at the agent's own column, not 
   err.stack = "    at <input>:1:50";
   assert.equal(formatFailureForAgent(err), "SyntaxError: unexpected token in expression: ';'\n    at <input>:1:11");
 });
+
+test("a return too big to keep beside the session still replies whole, leaving last unset with a notice", async () => {
+  const h = host();
+  await h.connect(1);
+  const big = await execute(h, `session.kept = 1; return "x".repeat(3_000_000);`);
+  assert.equal(big.errors, null);
+  assert.equal(big.result.length, 3_000_000);
+  assert.ok(big.console.some((line) => line.includes("session.last was dropped")));
+  const next = await execute(h, `return [session.kept, "last" in session];`);
+  assert.deepEqual(JSON.parse(JSON.stringify(next.result)), [1, false]);
+});
