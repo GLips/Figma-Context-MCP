@@ -73,6 +73,7 @@ async function readPage(probe: LiveProbe, label: string): Promise<PageRead> {
   if (reply.errors) probe.fail(`${label}: ${reply.errors}`);
   const { timing, read } = reply.result as { timing: ReadTiming; read: unknown };
   const warnings = reply.console.filter((line) => line.startsWith("[warn]"));
+  for (const line of reply.console) if (line.startsWith("[info]")) probe.log(`${label}: ${line}`);
   probe.log(
     `${label}: read ${timing.readMs} ms, round trip ${roundTripMs} ms, ${timing.nodes} nodes, ` +
       `timer ticked ${timing.ticks}× with the longest gap ${timing.longestUnansweredMs} ms`,
