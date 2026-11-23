@@ -261,15 +261,13 @@ export async function componentSamples(flcm: Flcm, icon: string, comp: { id: str
   // sample:end
 
   // sample:start variantsAdd
-  // The set's two sizes become four variants: each gains Tone=Light, and a Dark copy of each joins.
-  const [smallDark, largeDark] = await flcm.variants.add(
-    set,
-    [
-      { from: small.id, variant: { Tone: "Dark" } },
-      { from: large.id, variant: { Tone: "Dark" } },
-    ],
-    { newAxes: { Tone: "Light" } },
-  );
+  // The set's two sizes gain a Tone axis: each becomes Tone=Default, and a Dark copy of each joins.
+  const [smallDark, largeDark] = await flcm.variants.add(set, [
+    { from: small.id, variant: { Tone: "Dark" } },
+    { from: large.id, variant: { Tone: "Dark" } },
+  ]);
+  // Rename the placeholder: values match by name, so only Default → Light changes.
+  await flcm.edit(set, { propertyDefinitions: { Tone: { variantOptions: ["Light", "Dark"] } } });
   // sample:end
   void set; void smallDark; void largeDark;
 

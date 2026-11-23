@@ -695,20 +695,11 @@ const VARIANT_ADD_ENTRY_FIELDS = fieldsFor(WORD_GROUPS.variantAddEntry)({
     .meta({ type: "{ [axis]: value }" }),
 });
 
-const VARIANTS_ADD_FIELDS = fieldsFor(WORD_GROUPS.variantsAddOptions)({
-  newAxes: prop(
-    z.custom<Record<string, string>>(),
-    'Axes this call adds to the set, each with the value every current variant takes: { Shape: "Square" }. Entries can then vary them.',
-    "{ [axis]: value }",
-  ),
-});
 
 const ComponentOptionsSchema = z.object(COMPONENT_FIELDS);
 export type ComponentOptions = z.infer<typeof ComponentOptionsSchema>;
 const VariantsOptionsSchema = z.object(VARIANTS_FIELDS);
 export type VariantsOptions = z.infer<typeof VariantsOptionsSchema>;
-const VariantsAddOptionsSchema = z.object(VARIANTS_ADD_FIELDS);
-export type VariantsAddOptions = z.infer<typeof VariantsAddOptionsSchema>;
 
 // Image sources are URLs or local paths under the server’s asset root; options control paint mapping.
 const IMAGE_FIELDS = fieldsFor(WORD_GROUPS.image)({
@@ -824,7 +815,7 @@ export interface Flcm {
   // node.clone() + appendChild silently loses slot, text and boolean bindings on.
   variants: {
     (entries: VariantEntryInput[], options: VariantsOptions): Promise<Handle>;
-    add(set: Target, entries: VariantAddEntryInput[], options?: VariantsAddOptions): Promise<Handle[]>;
+    add(set: Target, entries: VariantAddEntryInput[]): Promise<Handle[]>;
   };
   // A raster image fill value — a paint you pass to any node's `fill`. The bytes are fetched
   // server-side (the sandbox reaches nothing); an unfetchable/blocked/invalid url fails loud.
@@ -920,7 +911,7 @@ export const VERBS: VerbDoc[] = [
   {"category": "structure", "signature": "await flcm.clone(target, props?, parent?)", "builds": "the copy's handle", "args": "Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover."},
   {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions."},
   {"category": "component", "signature": "await flcm.variants(entries, options)", "builds": "a COMPONENT_SET handle", "args": "Each entry is { component: target, variant: { axis: value } }. options names the set."},
-  {"category": "component", "signature": "await flcm.variants.add(set, entries, options?)", "quickStart": "await flcm.variants.add(set, entries)", "builds": "the new variants' handles, in entry order", "args": "Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. options.newAxes adds axes, with the value every current variant takes."},
+  {"category": "component", "signature": "await flcm.variants.add(set, entries)", "builds": "the new variants' handles, in entry order", "args": "Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. An axis the set lacks is added; existing variants take \"Default\", and the reply names the call that renames it."},
   {"category": "component", "signature": "await flcm.detach(target)", "builds": "a FRAME handle", "args": "Detach an instance. Root and descendant ids change."},
   {"category": "edit", "signature": "await flcm.edit(target, changes)", "builds": "an updated handle", "args": "Apply only the named props. Structure changes use placement verbs."},
   {"category": "edit", "signature": "await flcm.editMany(entries)", "builds": "updated handles in entry order", "args": "One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes."},
@@ -986,7 +977,6 @@ export const FIELD_GROUPS = {
   variantEntry: VARIANT_ENTRY_FIELDS,
   variantsOptions: VARIANTS_FIELDS,
   variantAddEntry: VARIANT_ADD_ENTRY_FIELDS,
-  variantsAddOptions: VARIANTS_ADD_FIELDS,
   image: IMAGE_FIELDS,
   effects: EFFECTS_FIELDS,
 } as const satisfies Record<WordGroup | "edit", Record<string, z.ZodType>>;

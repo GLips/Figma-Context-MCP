@@ -8,9 +8,10 @@ import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { addVariants } from "./component.js";
 import { edit } from "./edit.js";
 import { get } from "./read.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
 let figma: any;
-beforeEach(() => { figma = createFigmaMock(); });
+beforeEach(() => { figma = createFigmaMock(); warnings.discardFrom(EMPTY_WARNING_CHECKPOINT); });
 
 // A card set as baa-213 had it: each variant's title, badge, image slot and icon bound to the set's
 // properties. Its members' native clone drops every binding, as live does before placement.
@@ -57,11 +58,14 @@ test("a set grows a new axis by copying its own variants, every binding kept and
   const added = await addVariants(set.id, [
     { from: members[0].id, variant: { Shape: "Round" } },
     { from: members[1].id, variant: { Shape: "Round" } },
-  ], { newAxes: { Shape: "Square" } });
+  ]);
 
   assert.deepEqual(set.children.map((n: any) => n.name), [
-    "State=Default, Shape=Square", "State=Hover, Shape=Square", "State=Default, Shape=Round", "State=Hover, Shape=Round",
+    "State=Default, Shape=Default", "State=Hover, Shape=Default", "State=Default, Shape=Round", "State=Hover, Shape=Round",
   ]);
+  // The reply says what was guessed, with the one call that renames it.
+  assert.ok(warnings.summary().some((line) => line.includes('added axis "Shape"; the 2 existing variants are Shape=Default') &&
+    line.includes("flcm.edit(" + JSON.stringify(set.id) + ', { propertyDefinitions: { "Shape": { variantOptions: ["<value>", "Round"] } } })')));
   const copies = await Promise.all(added.map((handle) => figma.getNodeByIdAsync(handle.id)));
   for (const copy of copies) {
     assert.deepEqual(copy.children.map((n: any) => n.componentPropertyReferences), [
@@ -80,14 +84,15 @@ test("a set grows a new axis by copying its own variants, every binding kept and
   assert.notEqual(copies[0].x, copies[1].x);
   assert.ok(set.height >= Math.max(...copies.map((copy) => copy.y + copy.height)));
   assert.equal(placed.mainComponent, members[1]);
-  assert.equal((await get(set.id)).node.warnings, undefined, "no variant is left unbound");
+  const gaps = ((await get(set.id)).node.warnings ?? []).filter((w: any) => w.message.includes("unbound"));
+  assert.deepEqual(gaps, [], "no variant is left unbound");
 });
 
 test("an entry the set can't hold is refused before anything is written", async () => {
   const { set, members } = cardSet();
   const before = set.children.map((n: any) => n.name);
-  await assert.rejects(addVariants(set.id, [{ from: members[0].id, variant: { Shape: "Round" } }]),
-    { kind: "authoring", message: /names "Shape".*newAxes: \{ "Shape": "<value>" \}/ });
+  await assert.rejects(addVariants(set.id, [{ from: members[0].id, variant: { Shape: "Default" } }]),
+    { kind: "authoring", message: /"State=Default, Shape=Default", the same combination as the existing variant.*Every existing variant takes Shape=Default/ });
   await assert.rejects(addVariants(set.id, [{ from: members[0].id, variant: { State: "Hover" } }]),
     { kind: "authoring", message: /"State=Hover", the same combination as the existing variant "State=Hover"/ });
   await assert.rejects(addVariants(set.id, [

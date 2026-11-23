@@ -66,7 +66,6 @@ export const WORD_GROUPS = {
   variantEntry: ["component", "variant"],
   variantsOptions: ["name", "description"],
   variantAddEntry: ["from", "variant"],
-  variantsAddOptions: ["newAxes"],
   image: ["scaleMode", "placeholder", "opacity", "rotation", "filters", "blendMode"],
   // The bag a read prints, as the core codec lists it: CSS text, then the effects CSS has no word for.
   effects: CSS_EFFECTS_BAG_KEYS,

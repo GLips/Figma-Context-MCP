@@ -41,12 +41,18 @@ const setNode = await live(set);
 const [first, second] = setNode.children;
 const before = refsOf(first);
 
-// 1. A new axis: the two variants become Shape=Square, and a Round copy of each joins.
+// 1. A new axis: the two variants become Shape=Default, and a Round copy of each joins. Renaming the
+// placeholder, a reordered list renames nothing, and only the dropped value takes the added one.
 const added = await flcm.variants.add(set, [
   { from: first.id, variant: { Shape: "Round" } },
   { from: second.id, variant: { Shape: "Round" } },
-], { newAxes: { Shape: "Square" } });
+]);
 check("names", setNode.children.map((n) => n.name),
+  ["State=Default, Shape=Default", "State=Hover, Shape=Default", "State=Default, Shape=Round", "State=Hover, Shape=Round"]);
+await flcm.edit(set, { propertyDefinitions: { Shape: { variantOptions: ["Round", "Default"] } } });
+check("a reorder renames nothing", setNode.children.map((n) => n.name)[0], "State=Default, Shape=Default");
+await flcm.edit(set, { propertyDefinitions: { Shape: { variantOptions: ["Square", "Round"] } } });
+check("renamed placeholder", setNode.children.map((n) => n.name),
   ["State=Default, Shape=Square", "State=Hover, Shape=Square", "State=Default, Shape=Round", "State=Hover, Shape=Round"]);
 const copies = await Promise.all(added.map(live));
 check("copy bindings equal the original's", refsOf(copies[0]), before);
@@ -70,10 +76,11 @@ check("no overlaps", setNode.children.some((p, i) => setNode.children.some((q, j
 check("set holds its variants", setNode.children.every((n) => n.x + n.width <= setNode.width && n.y + n.height <= setNode.height), true);
 
 // 4. A read of the grown set is clean; one with a raw clone flags the copy's unbound layers.
-check("grown set reads clean", (await flcm.get(set)).node.warnings, undefined);
+const unboundIn = async () => ((await flcm.get(set)).node.warnings ?? []).map((w) => w.message).filter((m) => m.includes("unbound"));
+check("grown set reads clean", await unboundIn(), []);
 const raw = first.clone(); setNode.appendChild(raw); raw.name = "State=Pressed, Shape=Square";
 check("raw clone drops bindings (the bug)", refsOf(raw).filter((r) => Object.keys(r).length).length, 0);
-const gaps = ((await flcm.get(set)).node.warnings ?? []).map((w) => w.message).join("\\n");
+const gaps = (await unboundIn()).join("\\n");
 check("read flags each unbound layer", ["Title", "Badge", "Icon", "Image"].map((layer) => gaps.includes('"' + layer + '" is unbound')), [true, true, true, true]);
 return { checks };
 `;
@@ -84,7 +91,7 @@ void defineLiveProbe({
     "Framelink variants.add probe: open the plugin in a scratch file and allow this project when it asks.",
   async run(probe) {
     const { checks } = await probe.evaluate<{ checks: ProbeCheck[] }>(probeCode(probe));
-    reportProbeChecks(probe, checks, 12);
+    reportProbeChecks(probe, checks, 14);
     return "every variants.add check held in live Figma.";
   },
 });

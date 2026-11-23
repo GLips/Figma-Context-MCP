@@ -45,6 +45,7 @@ import type { ApplySpan } from "./apply-span.js";
 import { assertNodeStillOnCanvas, createLoadedPages, loadPageForWrite, assertPageLoaded } from "./freshness.js";
 import { beginMutatingApply } from "./verb-error.js";
 import { growToHoldChildren } from "./sizing-diagnostics.js";
+import { warnings } from "./warnings.js";
 import { FlcmError, describeNodeIdentity, errorNodeOf } from "./flcm-error.js";
 import { recordObligations, supersedeObligations } from "./obligation.js";
 import { deriveDeclarationObligations, obligationsOnTarget } from "./obligation-derivation.js";
@@ -53,7 +54,7 @@ import { captureCloneBindings, restoreCloneBindings } from "./clone-bindings.js"
 import { spellVariantName, variantKeyOf, variantPairsOf } from "./variant-name.js";
 import { own, rejectUnknownKeys } from "./validate.js";
 
-import type { ComponentOptions, VariantsOptions, VariantsAddOptions } from "./schema.js";
+import type { ComponentOptions, VariantsOptions } from "./schema.js";
 import { wordsOf } from "./vocabulary.js";
 
 const SUBJECT = "flcm.component";
@@ -657,7 +658,9 @@ export function variants(entries: VariantEntryInput[], options: VariantsOptions)
 
 const VARIANTS_ADD_SUBJECT = "flcm.variants.add";
 const VARIANT_ADD_ENTRY_KEYS = wordsOf(["variantAddEntry"]);
-const VARIANTS_ADD_OPTION_KEYS = wordsOf(["variantsAddOptions"]);
+// What every current variant takes on an axis an entry adds. Figma has no convention of its own:
+// its API makes the caller name the value (addComponentProperty(name, "VARIANT", value)).
+const NEW_AXIS_PLACEHOLDER = "Default";
 
 /** One entry, shape-checked: the member it copies, and the axis values it changes. */
 interface AuthoredVariantAdd {
@@ -668,7 +671,6 @@ interface AuthoredVariantAdd {
 interface PreparedVariantsAdd {
   set: any;
   entries: { from: any; variant: Record<string, string> }[];
-  newAxes: Record<string, string>;
 }
 
 function compileVariantAxisValues(raw: unknown, at: string, example: string): Record<string, string> {
@@ -707,57 +709,66 @@ function compileVariantAddEntries(raw: unknown): AuthoredVariantAdd[] {
   });
 }
 
-function compileVariantsAddOptions(raw: unknown): Record<string, string> {
-  if (raw == null) return {};
-  rejectUnknownKeys(raw, VARIANTS_ADD_OPTION_KEYS, VARIANTS_ADD_SUBJECT + ".options", { reference: "components" });
-  const newAxes = (raw as { newAxes?: unknown }).newAxes;
-  return newAxes == null ? {} : compileVariantAxisValues(newAxes, VARIANTS_ADD_SUBJECT + ".options.newAxes", '{ Shape: "Square" }');
+/** What the call leaves in the set, decided before any write. */
+interface VariantNamePlan {
+  /** Current variants renamed to carry the new axes. */
+  renames: Map<any, string>;
+  copies: string[];
+  /** Axes an entry named that the set lacked, in the order entries first name them. */
+  newAxes: string[];
 }
 
 /**
- * Every name the call leaves in the set, decided before any write: each current member's (grown by
- * `newAxes`) and each copy's (its `from`'s values, the entry's over them). Refuses an entry that
- * names an axis the set won't have, and any two members that would be one variant.
+ * Every name the call leaves in the set: each copy's is its `from`'s values with the entry's over
+ * them. An axis the set lacks is added, every current variant taking the placeholder value, and the
+ * reply says so (ADR 0016: a visible, renamable guess, not a refusal). Refuses only two variants
+ * that would be one: Figma's set breaks, and no guess picks which value the agent meant.
  */
-function planVariantNames(set: any, prepared: PreparedVariantsAdd): { renames: Map<any, string>; copies: string[] } {
+function planVariantNames(set: any, prepared: PreparedVariantsAdd): VariantNamePlan {
   const members: any[] = set.children;
   const axes = variantPairsOf(members[0].name).map(([axis]) => axis);
-  for (const axis of Object.keys(prepared.newAxes)) {
-    if (axes.indexOf(axis) !== -1) {
-      throw new FlcmError("authoring",
-        JSON.stringify(axis) + " is already an axis of this set. newAxes adds an axis; to vary an existing one, name it in an entry's variant.",
-        { path: VARIANTS_ADD_SUBJECT + ".options.newAxes", node: errorNodeOf(set) },
-      );
-    }
+  const newAxes: string[] = [];
+  for (const { variant } of prepared.entries) {
+    for (const axis of Object.keys(variant)) if (axes.indexOf(axis) === -1 && newAxes.indexOf(axis) === -1) newAxes.push(axis);
   }
-  const grown = (name: string) => spellVariantName([...variantPairsOf(name), ...Object.entries(prepared.newAxes)]);
+  const grown = (name: string) => spellVariantName([...variantPairsOf(name), ...newAxes.map((axis) => [axis, NEW_AXIS_PLACEHOLDER] as [string, string])]);
   const renames = new Map<any, string>();
-  if (Object.keys(prepared.newAxes).length) for (const member of members) renames.set(member, grown(member.name));
-  const all = [...axes, ...Object.keys(prepared.newAxes)];
+  if (newAxes.length) for (const member of members) renames.set(member, grown(member.name));
   const taken = new Map<string, string>();
-  for (const member of members) taken.set(variantKeyOf(renames.get(member) ?? member.name), "the existing variant " + JSON.stringify(member.name));
+  for (const member of members) {
+    const name = renames.get(member) ?? member.name;
+    taken.set(variantKeyOf(name), "the existing variant " + JSON.stringify(name));
+  }
   const copies = prepared.entries.map(({ from, variant }, i) => {
-    const at = VARIANTS_ADD_SUBJECT + ".entries[" + i + "]";
-    const unknown = Object.keys(variant).filter((axis) => all.indexOf(axis) === -1);
-    if (unknown.length) {
-      throw new FlcmError("authoring",
-        "this set's axes are " + quoted(all) + ", and this entry names " + quoted(unknown) + ". " +
-          "To add an axis, give the value every current variant takes: flcm.variants.add(set, entries, { newAxes: { " + JSON.stringify(unknown[0]) + ': "<value>" } }).',
-        { path: at + ".variant" },
-      );
-    }
     const name = spellVariantName(variantPairsOf(renames.get(from) ?? from.name).map(([axis, value]) => [axis, variant[axis] ?? value]));
     const twin = taken.get(variantKeyOf(name));
     if (twin) {
       throw new FlcmError("authoring",
-        "this copy would be " + JSON.stringify(name) + ", the same combination as " + twin + ", and each variant in a set needs its own. Change another axis in its variant.",
-        { path: at },
+        "this copy would be " + JSON.stringify(name) + ", the same combination as " + twin + ", and each variant in a set needs its own. " +
+          (newAxes.length ? "Every existing variant takes " + newAxes.map((axis) => axis + "=" + NEW_AXIS_PLACEHOLDER).join(", ") + " on the axes this call adds. " : "") +
+          "Change another axis in its variant.",
+        { path: VARIANTS_ADD_SUBJECT + ".entries[" + i + "]" },
       );
     }
     taken.set(variantKeyOf(name), "entries[" + i + "]");
     return name;
   });
-  return { renames, copies };
+  return { renames, copies, newAxes };
+}
+
+/** The reply's line for each added axis, with the one call that renames its placeholder value. */
+function describeAddedAxes(set: any, plan: VariantNamePlan): string[] {
+  const names = [...set.children].map((member: any) => plan.renames.get(member) ?? member.name);
+  return plan.newAxes.map((axis) => {
+    const values: string[] = [];
+    for (const name of names) {
+      const value = variantPairsOf(name).find(([a]) => a === axis)?.[1];
+      if (value !== undefined && values.indexOf(value) === -1) values.push(value);
+    }
+    const options = values.map((value) => JSON.stringify(value === NEW_AXIS_PLACEHOLDER ? "<value>" : value)).join(", ");
+    return VARIANTS_ADD_SUBJECT + ": added axis " + JSON.stringify(axis) + "; the " + plan.renames.size + " existing variants are " + axis + "=" + NEW_AXIS_PLACEHOLDER +
+      ". Rename the value with flcm.edit(" + JSON.stringify(set.id) + ", { propertyDefinitions: { " + JSON.stringify(axis) + ": { variantOptions: [" + options + "] } } }).";
+  });
 }
 
 // A free-form set doesn't arrange what joins it: a copy keeps its original's position, exactly on
@@ -785,22 +796,20 @@ function arrangeAddedVariants(set: any, before: readonly any[], copies: readonly
 }
 
 /**
- * flcm.variants.add(set, entries, options?) — grow a live COMPONENT_SET by copying its own members.
- * Each copy keeps every binding its `from` has (text, boolean, instance swap, slot), which a raw
- * `node.clone()` into the set silently drops. `newAxes` adds axes, naming the value each current
- * member takes. Existing instances stay on the members they show. Returns the new variants' handles
- * in entry order.
+ * flcm.variants.add(set, entries) — grow a live COMPONENT_SET by copying its own members. Each copy
+ * keeps every binding its `from` has (text, boolean, instance swap, slot), which a raw `node.clone()`
+ * into the set silently drops. An axis the set lacks is added (planVariantNames). Existing instances
+ * stay on the members they show. Returns the new variants' handles in entry order.
  */
-export function addVariants(set: Target, entries: VariantAddEntryInput[], options?: VariantsAddOptions): Promise<Handle[]> {
+export function addVariants(set: Target, entries: VariantAddEntryInput[]): Promise<Handle[]> {
   return enterMutatingVerb(
     "variants.add",
     async () => {
       const authored = compileVariantAddEntries(entries);
-      const newAxes = compileVariantsAddOptions(options);
       const setNode: any = await resolveTarget(set);
       const resolved = [];
       for (const entry of authored) resolved.push({ from: await resolveTarget(entry.from), variant: entry.variant });
-      return { set: setNode, entries: resolved, newAxes };
+      return { set: setNode, entries: resolved };
     },
     (prepared: PreparedVariantsAdd) => {
       const { set: setNode, entries: resolved } = prepared;
@@ -848,7 +857,11 @@ export function addVariants(set: Target, entries: VariantAddEntryInput[], option
           return copy;
         });
         arrangeAddedVariants(setNode, before, copies);
-        return () => copies.map((copy) => mintHandle(copy));
+        const notes = describeAddedAxes(setNode, names);
+        return () => {
+          for (const message of notes) warnings.add({ id: setNode.id, message });
+          return copies.map((copy) => mintHandle(copy));
+        };
       } catch (cause) {
         throw fail(cause);
       }

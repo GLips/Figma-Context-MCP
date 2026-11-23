@@ -206,7 +206,7 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 | `await flcm.clone(target, props?, parent?)` | the copy's handle | Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover. |
 | `await flcm.component(specOrTarget, options?)` | the spec copied with ids and root type COMPONENT | Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions. |
 | `await flcm.variants(entries, options)` | a COMPONENT_SET handle | Each entry is { component: target, variant: { axis: value } }. options names the set. |
-| `await flcm.variants.add(set, entries, options?)` | the new variants' handles, in entry order | Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. options.newAxes adds axes, with the value every current variant takes. |
+| `await flcm.variants.add(set, entries)` | the new variants' handles, in entry order | Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. An axis the set lacks is added; existing variants take "Default", and the reply names the call that renames it. |
 | `await flcm.detach(target)` | a FRAME handle | Detach an instance. Root and descendant ids change. |
 | `await flcm.edit(target, changes)` | an updated handle | Apply only the named props. Structure changes use placement verbs. |
 | `await flcm.editMany(entries)` | updated handles in entry order | One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes. |
@@ -890,22 +890,20 @@ const set = await flcm.variants(
 
 ### Growing a set — `flcm.variants.add`
 
-`await flcm.variants.add(set, entries, { newAxes? })` adds variants to a live set by copying its own: each entry is `{ from, variant }`, a variant of the set and the axes its copy changes. It returns the new variants' handles in entry order.
+`await flcm.variants.add(set, entries)` adds variants to a live set by copying its own: each entry is `{ from, variant }`, a variant of the set and the axes its copy changes. It returns the new variants' handles in entry order.
 
 ```js
-// The set's two sizes become four variants: each gains Tone=Light, and a Dark copy of each joins.
-const [smallDark, largeDark] = await flcm.variants.add(
-  set,
-  [
-    { from: small.id, variant: { Tone: "Dark" } },
-    { from: large.id, variant: { Tone: "Dark" } },
-  ],
-  { newAxes: { Tone: "Light" } },
-);
+// The set's two sizes gain a Tone axis: each becomes Tone=Default, and a Dark copy of each joins.
+const [smallDark, largeDark] = await flcm.variants.add(set, [
+  { from: small.id, variant: { Tone: "Dark" } },
+  { from: large.id, variant: { Tone: "Dark" } },
+]);
+// Rename the placeholder: values match by name, so only Default → Light changes.
+await flcm.edit(set, { propertyDefinitions: { Tone: { variantOptions: ["Light", "Dark"] } } });
 ```
 
 - **Every binding comes along.** A copy's text, boolean, instance-swap and slot layers stay bound to the set's properties. Don't `clone()` a variant and `appendChild` it yourself: Figma drops those bindings, and nothing says so. A `flcm.get` of a set warns about any layer a variant leaves unbound where its siblings bind it, naming each layer to bind.
-- **`newAxes` adds an axis**, with the value every current variant takes; entries can then vary it. An entry naming an axis the set doesn't have is refused pointing at `newAxes`, and a copy matching any variant (or another entry) is refused naming it. Nothing is written until every name checks out.
+- **An entry naming an axis the set lacks adds it.** Every existing variant takes the value `"Default"`, and the reply names the `variantOptions` edit that renames it. A copy matching any variant (or another entry) is refused naming it, and nothing is written until every name checks out.
 - **Existing instances keep showing their variant.** The default variant (the set's first) stays first.
 - In a set without auto-layout, the copies fill rows below the current variants and the set grows to hold them; with auto-layout, the set arranges them. To bring in a standalone component, `flcm.clone(component, { name }, set)`.
 
