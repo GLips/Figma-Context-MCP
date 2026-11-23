@@ -92,7 +92,8 @@ function setFigmaVisible(visible: boolean): boolean {
 /**
  * How a write meets the read of a probe frame big enough to pause: an flcm verb unawaited beside it
  * or awaited before it, or a raw figma write landing at a pause 300 ms in, which only its change
- * event reveals, as a person's edit would be.
+ * event reveals, as a person's edit would be. With Figma not frontmost its timers slow, and the
+ * rename can land after the read: the line says when each happened, so "no warning" can be judged.
  */
 type WriteMeetsRead = "verb beside" | "verb before" | "raw beside";
 
@@ -101,7 +102,9 @@ function ownWriteCode(probe: LiveProbe, target: "taken" | "apart", write: WriteM
   const run = {
     "verb beside": `await Promise.all([flcm.get(read.id), flcm.edit(${node}.id, { width: 321 })]);`,
     "verb before": `await flcm.edit(${node}.id, { width: 321 });\nawait flcm.get(read.id);`,
-    "raw beside": `await Promise.all([flcm.get(read.id), new Promise((resolve) => setTimeout(resolve, 300)).then(() => { ${node}.name = "renamed mid-read"; })]);`,
+    "raw beside": `const t0 = Date.now(); let readEnd, renamed;
+await Promise.all([flcm.get(read.id).then(() => (readEnd = Date.now() - t0)), new Promise((resolve) => setTimeout(resolve, 300)).then(() => { ${node}.name = "renamed mid-read"; renamed = Date.now() - t0; })]);
+console.info("rename landed " + renamed + " ms in, the read ended " + readEnd + " ms in");`,
   }[write];
   return `
 const page = figma.root.children.find((p) => p.name === ${JSON.stringify(PAGE)});
@@ -172,7 +175,8 @@ void defineLiveProbe({
       const warned = reply.console.filter(
         (line) => line.includes("while it ran") || line.includes("while this read ran"),
       );
-      const line = `${write} the read, on ${target === "taken" ? "a node it took" : "an unrelated frame"} (expect ${expected}): ${reply.errors ?? JSON.stringify(warned)}`;
+      const when = reply.console.find((l) => l.includes("rename landed"));
+      const line = `${write} the read, on ${target === "taken" ? "a node it took" : "an unrelated frame"} (expect ${expected}): ${reply.errors ?? JSON.stringify(warned)}${when ? ` (${when.replace("[info] ", "")})` : ""}`;
       probe.log(line);
       writes.push(line);
       await probe.sweep();
