@@ -48,7 +48,9 @@ export interface ThreadPacer {
 export function createThreadPacer(interrupt?: (pause: Promise<void>) => Promise<void>): ThreadPacer {
   let resumedAt = Date.now();
   let pending: Promise<void> | undefined;
-  let stopped = false;
+  // A diagnostic, read per pacer: a live probe sets it from agent code (the sandbox shares the host's
+  // global) to time the same read unpaced, the before of a before/after (scripts/probes/read-pacing.ts).
+  let stopped = (globalThis as { __flcmThreadPacingOff?: boolean }).__flcmThreadPacingOff === true;
   const stats: ThreadPaceStats = { pauses: 0, pausedMs: 0, longestStretchMs: 0 };
   const pause = (): Promise<void> | undefined => {
     if (pending || stopped) return pending;
