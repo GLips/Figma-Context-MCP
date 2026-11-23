@@ -267,14 +267,16 @@ export function createLocalImageReader(
   readContained: ContainedFileReader,
   { uploadsAccepted }: { uploadsAccepted: boolean },
 ): LocalImageReader {
-  // Only a runtime that holds uploads can send the agent to the upload command; a CLI execute run
-  // reads its own --asset-root, which the agent chose on the command line.
-  const outOfRootRemedy = uploadsAccepted
-    ? `With shell access, run \`npx ${CLI_NAME} upload <file>\`, which reads the file on your side ` +
-      "and prints a handle to pass to flcm.image in its place. If the root itself is wrong, report " +
-      "it to the user: the server's --asset-root sets it"
-    : "Move the file under the asset root, or rerun execute with --asset-root set to a directory " +
-      "that holds it";
+  // The agent's fix is to bring the file to the root, never to move the root: the root is the
+  // user's boundary. Only a runtime that holds uploads can send the agent to the upload command; a
+  // CLI execute run reads its own --asset-root, which the agent chose on the command line.
+  const outOfRootRemedy = (assetRoot: string) =>
+    `Copy the file into ${assetRoot} (the asset root) and pass its new path` +
+    (uploadsAccepted
+      ? `, or, with shell access, run \`npx ${CLI_NAME} upload <file>\`, which reads the file on ` +
+        "your side and prints a handle to pass to flcm.image in its place. The asset root is the " +
+        "user's own setting (--asset-root or FRAMELINK_ASSET_ROOT on the server): leave it as it is"
+      : ", or rerun execute with --asset-root set to a directory that holds it");
   // Still authoring: the agent's next call can carry an https url (or an upload handle) instead.
   const unusableRootRemedy = uploadsAccepted
     ? "Report it to the user: the server's --asset-root must name a directory. Until then, pass " +
@@ -292,7 +294,7 @@ export function createLocalImageReader(
         source,
         err,
         err instanceof OutsideAssetRootError
-          ? outOfRootRemedy
+          ? outOfRootRemedy(err.assetRoot)
           : err instanceof AssetRootUnusableError
             ? unusableRootRemedy
             : readRemedy,

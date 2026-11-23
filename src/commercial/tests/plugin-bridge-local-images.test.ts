@@ -41,8 +41,11 @@ async function withRoot(body: (root: string, outer: string) => Promise<void>): P
 const imageReaderFor = (root: string) =>
   createLocalImageReader(createContainedFileReader(root), { uploadsAccepted: true });
 
+// The remedy brings the file to the root, naming it, and leaves the user's --asset-root alone.
 const refusesOutsideRoot = (root: string) => (err: Error) =>
-  err.message.includes("outside the asset root") && err.message.includes(root);
+  err.message.includes(`outside the asset root (${root})`) &&
+  err.message.includes(`Copy the file into ${root} (the asset root) and pass its new path`) &&
+  err.message.includes("user's own setting");
 
 test("imageSourceKind: http(s) urls are remote, upload handles are uploads, the rest are paths", () => {
   assert.equal(imageSourceKind("https://cdn.example.com/a.png"), "url");
