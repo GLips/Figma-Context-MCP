@@ -650,7 +650,9 @@ function deriveComponentEditObligations(node: SceneNode, words: ComponentEditWor
       out.push(draft("propertyDefinition", { declare: entry.name.trim(), figmaType: live[matches[0]].type, replaces: matches[0] }, path, "definitions", [{ word: `definition:${name}` }]));
       continue;
     }
-    if (entry.type !== undefined) out.push(draft("propertyDefinition", { declare: bareName(name), figmaType: DEFINITION_TYPES[entry.type] }, path, "definitions", [{ word: `definition:${name}` }]));
+    // A set's axis is never declared: its type restates the read, and its values are member names.
+    const axis = matchPropertyNames(name, live).some((full) => live[full].type === "VARIANT");
+    if (entry.type !== undefined && !axis) out.push(draft("propertyDefinition", { declare: bareName(name), figmaType: DEFINITION_TYPES[entry.type] }, path, "definitions", [{ word: `definition:${name}` }]));
   }
   out.push(...deriveBindingObligations(words.componentPropertyReferences));
   return out;

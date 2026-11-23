@@ -756,18 +756,22 @@ function planVariantNames(set: any, prepared: PreparedVariantsAdd): VariantNameP
   return { renames, copies, newAxes };
 }
 
-/** The reply's line for each added axis, with the one call that renames its placeholder value. */
+/**
+ * The reply's line for each added axis, with the one call that renames its placeholder. The call
+ * lists the axis's values as they stand, so pasting it unchanged renames nothing.
+ */
 function describeAddedAxes(set: any, plan: VariantNamePlan): string[] {
   const names = [...set.children].map((member: any) => plan.renames.get(member) ?? member.name);
+  const count = plan.renames.size;
   return plan.newAxes.map((axis) => {
     const values: string[] = [];
     for (const name of names) {
       const value = variantPairsOf(name).find(([a]) => a === axis)?.[1];
       if (value !== undefined && values.indexOf(value) === -1) values.push(value);
     }
-    const options = values.map((value) => JSON.stringify(value === NEW_AXIS_PLACEHOLDER ? "<value>" : value)).join(", ");
-    return VARIANTS_ADD_SUBJECT + ": added axis " + JSON.stringify(axis) + "; the " + plan.renames.size + " existing variants are " + axis + "=" + NEW_AXIS_PLACEHOLDER +
-      ". Rename the value with flcm.edit(" + JSON.stringify(set.id) + ", { propertyDefinitions: { " + JSON.stringify(axis) + ": { variantOptions: [" + options + "] } } }).";
+    return VARIANTS_ADD_SUBJECT + ": added axis " + JSON.stringify(axis) + "; the " + (count === 1 ? "1 existing variant is " : count + " existing variants are ") +
+      axis + "=" + NEW_AXIS_PLACEHOLDER + ". Rename the value with flcm.edit(" + JSON.stringify(set.id) + ", { propertyDefinitions: { " + JSON.stringify(axis) +
+      ": { variantOptions: " + JSON.stringify(values) + " } } }), " + JSON.stringify(NEW_AXIS_PLACEHOLDER) + " replaced by its name.";
   });
 }
 
@@ -859,7 +863,8 @@ export function addVariants(set: Target, entries: VariantAddEntryInput[]): Promi
         arrangeAddedVariants(setNode, before, copies);
         const notes = describeAddedAxes(setNode, names);
         return () => {
-          for (const message of notes) warnings.add({ id: setNode.id, message });
+          // Unpinned: a note on the set would ride every later read of it, still after the rename.
+          for (const message of notes) warnings.add({ id: null, message });
           return copies.map((copy) => mintHandle(copy));
         };
       } catch (cause) {

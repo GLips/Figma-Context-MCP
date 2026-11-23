@@ -51,7 +51,7 @@ check("names", setNode.children.map((n) => n.name),
   ["State=Default, Shape=Default", "State=Hover, Shape=Default", "State=Default, Shape=Round", "State=Hover, Shape=Round"]);
 await flcm.edit(set, { propertyDefinitions: { Shape: { variantOptions: ["Round", "Default"] } } });
 check("a reorder renames nothing", setNode.children.map((n) => n.name)[0], "State=Default, Shape=Default");
-await flcm.edit(set, { propertyDefinitions: { Shape: { variantOptions: ["Square", "Round"] } } });
+await flcm.edit(set, { propertyDefinitions: { Shape: { type: "variant", variantOptions: ["Square", "Round"] } } });
 check("renamed placeholder", setNode.children.map((n) => n.name),
   ["State=Default, Shape=Square", "State=Hover, Shape=Square", "State=Default, Shape=Round", "State=Hover, Shape=Round"]);
 const copies = await Promise.all(added.map(live));
@@ -77,7 +77,7 @@ check("set holds its variants", setNode.children.every((n) => n.x + n.width <= s
 
 // 4. A read of the grown set is clean; one with a raw clone flags the copy's unbound layers.
 const unboundIn = async () => ((await flcm.get(set)).node.warnings ?? []).map((w) => w.message).filter((m) => m.includes("unbound"));
-check("grown set reads clean", await unboundIn(), []);
+check("grown set reads clean", (await flcm.get(set)).node.warnings, undefined);
 const raw = first.clone(); setNode.appendChild(raw); raw.name = "State=Pressed, Shape=Square";
 check("raw clone drops bindings (the bug)", refsOf(raw).filter((r) => Object.keys(r).length).length, 0);
 const gaps = (await unboundIn()).join("\\n");

@@ -65,7 +65,7 @@ test("a set grows a new axis by copying its own variants, every binding kept and
   ]);
   // The reply says what was guessed, with the one call that renames it.
   assert.ok(warnings.summary().some((line) => line.includes('added axis "Shape"; the 2 existing variants are Shape=Default') &&
-    line.includes("flcm.edit(" + JSON.stringify(set.id) + ', { propertyDefinitions: { "Shape": { variantOptions: ["<value>", "Round"] } } })')));
+    line.includes("flcm.edit(" + JSON.stringify(set.id) + ', { propertyDefinitions: { "Shape": { variantOptions: ["Default","Round"] } } }), "Default" replaced by its name')));
   const copies = await Promise.all(added.map((handle) => figma.getNodeByIdAsync(handle.id)));
   for (const copy of copies) {
     assert.deepEqual(copy.children.map((n: any) => n.componentPropertyReferences), [
@@ -84,8 +84,7 @@ test("a set grows a new axis by copying its own variants, every binding kept and
   assert.notEqual(copies[0].x, copies[1].x);
   assert.ok(set.height >= Math.max(...copies.map((copy) => copy.y + copy.height)));
   assert.equal(placed.mainComponent, members[1]);
-  const gaps = ((await get(set.id)).node.warnings ?? []).filter((w: any) => w.message.includes("unbound"));
-  assert.deepEqual(gaps, [], "no variant is left unbound");
+  assert.equal((await get(set.id)).node.warnings, undefined, "no variant is left unbound, and the axis note isn't pinned to the set");
 });
 
 test("an entry the set can't hold is refused before anything is written", async () => {
@@ -121,7 +120,8 @@ test("variantOptions renames a set axis's values by name, so a reorder renames n
   await edit(set.id, { propertyDefinitions: { State: { variantOptions: ["Hover", "Default"] } } } as any);
   assert.deepEqual(set.children.map((n: any) => n.name), ["State=Default", "State=Hover"]);
 
-  await edit(set.id, { propertyDefinitions: { State: { variantOptions: ["Rest", "Hover"] } } } as any);
+  // A read's own spelling, type included, renames too.
+  await edit(set.id, { propertyDefinitions: { State: { type: "variant", variantOptions: ["Rest", "Hover"] } } } as any);
   assert.deepEqual(set.children.map((n: any) => n.name), ["State=Rest", "State=Hover"]);
   assert.equal(placed.mainComponent, members[1], "an instance stays on its variant");
 
