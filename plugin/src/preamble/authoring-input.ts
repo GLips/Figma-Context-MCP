@@ -9,7 +9,7 @@ import { normalizeInputAliases } from "./input-aliases.js";
 import { rejectUnknownKeys, own, type UnknownKeyOptions } from "./validate.js";
 import { FlcmError } from "./flcm-error.js";
 import {
-  WORD_GROUPS, LAYOUT_WORD_DISPOSITIONS, LAYOUT_VOCABULARY, aNodeOfType, hasContainerLayout, nodeBagVocabulary, nodeWordDisposition, referenceSectionOfType,
+  WORD_GROUPS, LAYOUT_WORD_DISPOSITIONS, LAYOUT_VOCABULARY, aNodeOfType, hasContainerLayout, nodeBagVocabulary, nodeWordDisposition, referenceSectionOfType, type ReadWordDisposition,
 } from "./vocabulary.js";
 
 interface AuthoringEntry {
@@ -118,7 +118,8 @@ function readyLayout(raw: unknown, path: string): unknown {
   for (const word of Object.keys(raw)) {
     const value = (raw as Record<string, unknown>)[word];
     if (value == null) continue; // an explicitly-undefined word is absence, not a claim
-    const disposition = own(LAYOUT_WORD_DISPOSITIONS, word);
+    // Widened: no layout word is refused today, but a read-only one added to the table must be.
+    const disposition = own(LAYOUT_WORD_DISPOSITIONS, word) as ReadWordDisposition | undefined;
     if (disposition && typeof disposition === "object") throw refuse(path + "." + word, disposition.refuse);
     l[word] = value;
   }

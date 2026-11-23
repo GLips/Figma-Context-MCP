@@ -18,7 +18,7 @@ import {
 } from "@framelink/core";
 import {
   BuiltNode, WriteProps, WriteLayout, WritePaintStack, Sizing, Edges, ConstraintX, ConstraintY, Justify, Align,
-  WriteType, Bindable, CornerRadii, isTokenRef,
+  WriteType, Bindable, CornerRadii, isTokenRef, type ScrollAxes,
 } from "./ir.js";
 import { assertLayoutRealizableForType, assertGridSizing } from "./layout-legality.js";
 import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js";
@@ -373,6 +373,10 @@ export function compileNodeLocalProps(wn: WriteProps, props: AppearanceProps, op
   if (opts.radius && props.borderRadius != null) wn.borderRadius = compileBorderRadius(props.borderRadius, at + ".borderRadius");
   const clip = (props as FrameProps).clip;
   if (opts.clip && clip != null) { assertScalarType(clip, "boolean", at + ".clip"); wn.clip = clip; }
+  if (opts.clip) {
+    const scrolls = compileScrollAxes(props as FrameProps, at);
+    if (scrolls) wn.scrolls = scrolls;
+  }
   const modes = (props as FrameProps).variableModes;
   if (opts.variableModes && modes !== undefined) wn.variableModes = compileVariableModes(modes, at + ".variableModes");
   if (props.rotation != null) { assertScalarType(props.rotation, "number", at + ".rotation"); wn.rotation = props.rotation; }
@@ -457,6 +461,27 @@ export function compileEffectsSlot(wn: WriteProps, value: unknown, nodeType: str
   }
   refuseTokenInput(value, at, "effects bind an effect style ({ style }), not a variable");
   wn.effects = value === "none" ? [] : normalizeEffects(value, at, nodeType);
+}
+
+const OVERFLOW_VALUES: ReadonlySet<WordValue<"overflow">> = new Set(WORD_VALUES.overflow);
+
+// One axis's overflow word. "hidden" is refused because clipping is `clip`'s alone: one spelling per
+// fact, and Figma's scrolling and clipping are separate settings.
+function scrollsOnAxis(value: unknown, at: string): boolean {
+  if (value === "hidden") {
+    throw new FlcmError("authoring", 'overflow "hidden" is `clip: true` in flcm; overflow only says whether the frame scrolls ("auto"/"scroll" or "visible").', { path: at });
+  }
+  return assertEnum(at, value, OVERFLOW_VALUES) !== "visible";
+}
+
+// `overflow` sets both axes and `overflowX`/`overflowY` one each, the axis word winning as CSS's
+// longhand does after its shorthand. An axis none of them names is absent, so edit keeps it.
+function compileScrollAxes(props: Pick<FrameProps, "overflow" | "overflowX" | "overflowY">, at: string): ScrollAxes | undefined {
+  const both = props.overflow == null ? undefined : scrollsOnAxis(props.overflow, at + ".overflow");
+  const x = props.overflowX == null ? both : scrollsOnAxis(props.overflowX, at + ".overflowX");
+  const y = props.overflowY == null ? both : scrollsOnAxis(props.overflowY, at + ".overflowY");
+  if (x === undefined && y === undefined) return undefined;
+  return { ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }) };
 }
 
 // Which side of the edge a border sits on. Lowercase on both sides of the surface (the read shape emits

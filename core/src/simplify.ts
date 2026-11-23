@@ -261,6 +261,12 @@ async function extractNode(
   if (node.visible === false) result.visible = false;
   if (node.locked) result.locked = true;
   if (isFrameFamily(node) && node.clipsContent !== undefined) result.clip = node.clipsContent;
+  // The CSS-canonical print: the shorthand when both axes scroll.
+  const scrolls = node.overflowDirection;
+  if (isFrameFamily(node) && scrolls === "HORIZONTAL_AND_VERTICAL_SCROLLING")
+    result.overflow = "auto";
+  if (isFrameFamily(node) && scrolls === "HORIZONTAL_SCROLLING") result.overflowX = "auto";
+  if (isFrameFamily(node) && scrolls === "VERTICAL_SCROLLING") result.overflowY = "auto";
   const mixBlendMode = cssBlendModeFromFigma(node.blendMode);
   if (mixBlendMode) result.mixBlendMode = mixBlendMode;
   if (node.constraints) {

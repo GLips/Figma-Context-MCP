@@ -539,7 +539,7 @@ function pivots(plan: AuthorizedEditPlan): boolean {
 
 const APPEARANCE_PROPS: readonly (keyof WriteProps)[] = [
   "annotations", "variableModes", "name", "visible", "locked", "blendMode", "opacity", "fills", "strokes", "strokeWeight", "strokeAlign",
-  "borderRadius", "effects", "styles", "clip", "rotation",
+  "borderRadius", "effects", "styles", "clip", "scrolls", "rotation",
 ];
 // A run-styled text's base paint is part of the text write: runs land over it, never under.
 const TEXT_PAINT_PROPS: readonly (keyof WriteProps)[] = ["fills", "styles"];

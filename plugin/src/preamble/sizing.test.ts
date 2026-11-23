@@ -345,6 +345,15 @@ test("a root moved clear later in the call no longer reports landing on top of o
   assert.deepEqual(warnings(), []);
 });
 
+test("overflow along an axis the frame scrolls on is not reported, and the other axis still is", async () => {
+  const list = await render({ type: "FRAME", name: "List", width: 100, height: 100, overflowY: "auto", children: [
+    { type: "RECTANGLE", name: "Rows", width: 100, height: 400 },
+  ] });
+  assert.deepEqual(warnings(), []);
+  await edit(list.children![0], { width: 150 });
+  assert.match(warnings().join("\n"), /"Rows" overflows .* by 50px on x;/);
+});
+
 // createComponentFromNode replaces the frame the build sized with a new COMPONENT node, and live
 // throws on every read of the frame it destroyed. Diagnostics must judge the component instead.
 test("a built or promoted component's sizing diagnostics follow the component, not the frame it replaced", async () => {

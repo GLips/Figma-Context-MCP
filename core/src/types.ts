@@ -186,6 +186,13 @@ export interface SimplifiedNode extends NodeGeometry {
   vectorPaths?: { data: string; windingRule: "NONZERO" | "EVENODD" | "NONE" }[];
   locked?: boolean;
   clip?: boolean;
+  /**
+   * The axes a frame scrolls on (Figma's overflowDirection), as CSS prints them: `overflow` for both,
+   * `overflowX` or `overflowY` for one. Absent means it scrolls on neither. Clipping is `clip`'s.
+   */
+  overflow?: "auto";
+  overflowX?: "auto";
+  overflowY?: "auto";
   mixBlendMode?: string;
   constraints?: {
     x?: "left" | "center" | "right" | "stretch" | "scale";

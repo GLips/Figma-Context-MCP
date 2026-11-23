@@ -40,7 +40,7 @@ import { warnBackgroundBlurWithoutFill } from "./background-blur-diagnostics.js"
 // noise without safety.
 
 import { applyAnnotations } from "./annotation-categories.js";
-import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns } from "./ir.js";
+import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns, overflowDirectionFor } from "./ir.js";
 import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, variableModeFor, type ResolvedTokens } from "./tokens.js";
 import { applyVariableModes } from "./variable-modes.js";
 import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
@@ -338,6 +338,7 @@ export function applyPaint(node: any, wn: WriteProps, ctx: ApplyResources, fail?
   // The `in` guard matters for edit targets: a SliceNode carries no MinimalBlendMixin at all.
   if (wn.opacity !== undefined && "opacity" in node) writeBindable(node, "opacity", wn.opacity, ctx.tokens);
   if (typeof wn.clip === "boolean" && "clipsContent" in node) node.clipsContent = wn.clip;
+  if (wn.scrolls && "overflowDirection" in node) node.overflowDirection = overflowDirectionFor(wn.scrolls, node.overflowDirection);
   // Judged after the paints land, and only when this write was about appearance: the diagnostic asks
   // the LIVE node whether blur and fill ended up contradicting each other, so an edit naming one of
   // them is judged against the other's existing value. Gated on presence so a layout-only edit doesn't

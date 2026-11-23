@@ -190,7 +190,7 @@ class Node {
     this.visible = true;
     this.effects = [];
     this.rotation = 0;
-    if (["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE", "SLOT"].includes(type)) this.clipsContent = false;
+    if (["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE", "SLOT"].includes(type)) { this.clipsContent = false; this.overflowDirection = "NONE"; }
     // position: x/y honored directly; layoutPositioning='ABSOLUTE' lifts a child out of an auto-layout
     // parent's flow (so x/y apply, it can overlap, and it's excluded from the parent's hug measurement).
     this.x = 0;
@@ -1392,7 +1392,7 @@ const MIRRORED_FIELDS = ["name", "layoutMode", "itemSpacing", "paddingTop", "pad
   "paddingLeft", "primaryAxisAlignItems", "counterAxisAlignItems", "primaryAxisSizingMode",
   "counterAxisSizingMode", "_layoutGrow", "_layoutAlign", "layoutPositioning", "_strokeWeights", "strokeAlign",
   "_corners", "opacity", "visible", "rotation", "_characters", "fontSize", "textAutoResize",
-  "fills", "strokes", "effects", "clipsContent", "_fixedW", "_fixedH"];
+  "fills", "strokes", "effects", "clipsContent", "overflowDirection", "_fixedW", "_fixedH"];
 
 const MIRRORED_SUBLAYER_FIELDS = ["_x", "_y"];
 

@@ -13,6 +13,7 @@ import { describePageRootOverlap, takeLandedPageRoots } from "./page-root-landin
 import { describeFailure } from "./flcm-error.js";
 import { measureTextLayout, textCanOutgrowItsBox } from "./text-measure.js";
 import { printCssPx } from "@framelink/core";
+import { scrollAxesOf } from "./ir.js";
 
 /** Rules that only read the canvas: cheap enough to re-judge once more at the run's end. The text
  *  rules measure on a scratch copy, which needs an undo step of its own, so they are only pruned. */
@@ -63,17 +64,19 @@ function projectedBox(container: Box, child: Box): { left: number; top: number; 
 
 interface Offender { child: SceneNode; axis: "x" | "y"; amount: number; hidden: boolean }
 
+// Content past the edge on an axis the frame scrolls on is reached by scrolling, so it never offends.
 function offendersOf(container: SceneNode & ChildrenMixin): Offender[] {
+  const scrolls = scrollAxesOf((container as FrameNode).overflowDirection);
   const offenders: Offender[] = [];
   for (const child of container.children) {
     if (child.visible === false) continue;
     const box = projectedBox(container as unknown as Box, child as unknown as Box);
     if (!box) continue;
-    const x = Math.max(0, -box.left, box.right - container.width);
-    const y = Math.max(0, -box.top, box.bottom - container.height);
+    const x = scrolls.x ? 0 : Math.max(0, -box.left, box.right - container.width);
+    const y = scrolls.y ? 0 : Math.max(0, -box.top, box.bottom - container.height);
     const amount = Math.max(x, y);
     if (amount <= TOLERANCE) continue;
-    const hidden = box.right <= 0 || box.left >= container.width || box.bottom <= 0 || box.top >= container.height;
+    const hidden = !scrolls.x && (box.right <= 0 || box.left >= container.width) || !scrolls.y && (box.bottom <= 0 || box.top >= container.height);
     offenders.push({ child, axis: x >= y ? "x" : "y", amount, hidden });
   }
   return offenders.sort((a, b) => b.amount - a.amount);

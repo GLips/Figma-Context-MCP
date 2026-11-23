@@ -273,6 +273,12 @@ const FRAME_FIELDS = fieldsFor(WORD_GROUPS.frame)({
   ["clipsContent" satisfies keyof typeof INPUT_ALIASES]: inputAlias(z.boolean()),
   layout: prop(z.object(LAYOUT_FIELDS), 'Container settings plus placement under the parent; both tables follow.', '{ mode?, gridTemplateColumns?, gridTemplateRows?, gap?, wrap?, padding?, justifyContent?, alignItems?, gridColumn?, gridRow?, justifySelf?, alignSelf?, zIndex? }'),
   clip: prop(z.boolean(), "Default false."),
+  overflow: prop(
+    z.enum(WORD_VALUES.overflow),
+    'Whether the frame scrolls (in a prototype) on both axes: "auto" or "scroll" scrolls, "visible" doesn\'t (default). Scrolling never clips: that is `clip`, so "hidden" is refused in favour of `clip: true`. A read prints the shortest form: `overflow` when both axes scroll, else `overflowX` or `overflowY`.',
+  ),
+  overflowX: prop(z.enum(WORD_VALUES.overflow), "As `overflow`, for the horizontal axis alone. Under edit, an axis the call doesn't name keeps its scrolling; beside `overflow`, the axis word wins."),
+  overflowY: prop(z.enum(WORD_VALUES.overflow), "As `overflowX`, for the vertical axis."),
   variableModes: prop(
     z.record(z.string(), z.union([z.string(), z.null()])),
     "Which mode of a variable collection this frame and everything inside it shows, overriding the mode it inherits: collection → mode, each a name or an id, as a read prints them. Library collections work too. `null` hands a collection back to the parent's mode; collections left out keep theirs. A read shows only the modes a frame sets itself, never inherited ones.",
@@ -570,6 +576,9 @@ const EDIT_FIELDS = fieldsFor([] as EditWord[])({
   rotation: APPEARANCE_FIELDS.rotation,
   clip: FRAME_FIELDS.clip,
   clipsContent: FRAME_FIELDS.clipsContent,
+  overflow: FRAME_FIELDS.overflow,
+  overflowX: FRAME_FIELDS.overflowX,
+  overflowY: FRAME_FIELDS.overflowY,
   variableModes: FRAME_FIELDS.variableModes,
   minWidth: SIZE_FIELDS.minWidth,
   maxWidth: SIZE_FIELDS.maxWidth,
