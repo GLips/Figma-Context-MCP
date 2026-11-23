@@ -6,12 +6,12 @@ import { sceneFigma as figma } from "./scene-access.js";
 import { isReadableSceneNode } from "./scene-readability.js";
 // A render root lands on the PAGE, and a page has no layout — nothing moves aside to make room. With
 // no `left`/`top` a root goes to the page origin, so a second render lands exactly on top of the
-// first, and the agent (which gets back a handle, not a canvas) has no way to notice. This note is
-// the only channel that tells it.
+// first, and the agent (which gets back a handle, not a canvas) has no way to notice. This line is
+// the only channel that tells it: a condition on the root (canvas-conditions.ts), gone once a later
+// verb in the call moves the root clear.
 //
-// Deliberately not a warning and never an error: a placement that overlaps is a fact, not a mistake,
-// and the agent is the one who knows whether it meant it. State the geometry, name the prop that
-// moves it, stop.
+// Never an error: a placement that overlaps is a fact, not a mistake, and the agent is the one who
+// knows whether it meant it. State the geometry, name the prop that moves it, stop.
 //
 // PAGE LEVEL ONLY, and only for a freshly-rendered root. Overlap between children inside a frame is
 // left alone — layering there is ordinary design (scrims, badges, stacked icons) and a note would

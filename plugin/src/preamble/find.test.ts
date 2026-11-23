@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { find, findOne, get, selection } from "./read.js";
 import { render } from "./structure.js";
-import { warnings } from "./warnings.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 import { FlcmError } from "./flcm-error.js";
 import * as flcm from "./runtime.js";
 
@@ -296,7 +296,7 @@ test("a predicate-only find fails loud past the predicate cap, naming it", async
 // or hide its siblings, even though Figma's indexed search disagrees with the child list about it.
 test("find skips nodes Figma lists but cannot read, and names them in a warning", async () => {
   createFigmaMock();
-  warnings.discardFrom(0);
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const built = await render({
     type: "FRAME",
     children: [

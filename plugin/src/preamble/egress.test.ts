@@ -9,9 +9,9 @@ import { TOKEN_ENTRY_MARK } from "./token-mark.js";
 import { warnings } from "./warnings.js";
 
 function undefinedFieldsWarningOf(raw: unknown): string | null {
-  const before = warnings.records.length;
+  const before = warnings.events.length;
   projectForEgress(raw, "result");
-  return warnings.records.slice(before).find((record) => /undefined and dropped/.test(record.message))?.message ?? null;
+  return warnings.events.slice(before).find((record) => /undefined and dropped/.test(record.message))?.message ?? null;
 }
 
 test("an untouched read leaves projected; an edit anywhere inside it makes it the agent's, whole", () => {

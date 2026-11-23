@@ -6,7 +6,7 @@
 // one (render and the insert verbs in structure.ts, flcm.component).
 
 import { attachBuiltChild, liveParentAttachFacts, settleApplySpan, type RenderCtx } from "./bridge.js";
-import { describeRootOverlap } from "./root-overlap.js";
+import { noteLandedPageRoot } from "./canvas-conditions.js";
 import { landPlacedLiveOperations } from "./edit-apply.js";
 import type { WriteNode } from "./ir.js";
 
@@ -17,21 +17,14 @@ import type { WriteNode } from "./ir.js";
  * verbs into their destination, flcm.component onto the page (or a live root where it stands, with a
  * `place` that leaves it there) — so a root lands the same way whichever verb placed it.
  *
- * `noteOverlap` is for a root the agent placed on the page without seeing it: the note goes through
- * the CONSOLE channel, which every installed plugin already returns. A new field on
- * EXECUTE_CODE_RESULT would be a protocol bump (every open plugin refused until reopened) for an advisory;
- * ADR-0010 buys exactly this — placement feedback ships with the server.
+ * `noteOverlap` is for a root the agent placed on the page without seeing it: the verb's end judges
+ * whether it landed on top of other work, as a condition a later move can clear (canvas-conditions.ts).
  */
 export function landTree(parent: any, place: (node: any) => void, tree: WriteNode, ctx: RenderCtx, path: string, noteOverlap: boolean): any {
   const root = attachBuiltChild(parent, tree, ctx, liveParentAttachFacts(parent, path), place);
   // The live nodes the walk placed land their geometry and children in the tree's schedule.
   landPlacedLiveOperations(ctx);
   settleApplySpan(ctx.span);
-  if (noteOverlap) {
-    // Printed now, from the settled geometry, so it can outlive a call the finalizer later rolls
-    // back: the console line is advisory, and the verb's rejection says nothing landed.
-    const overlap = describeRootOverlap(root);
-    if (overlap) console.log(overlap);
-  }
+  if (noteOverlap) noteLandedPageRoot(root);
   return root;
 }

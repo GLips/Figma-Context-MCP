@@ -133,13 +133,14 @@ test("a font the file can't honour still renders, and the handle says what it be
   // The mock offers Inter alone, on the 100-step ladder, so both words below must diverge.
   const out = await render({ type: "TEXT", text: "Hi", textStyle: { fontFamily: "Roboto", fontWeight: 680 } });
   assert.deepEqual(
-    (out.warnings ?? []).map((w) => [w.prop, w.authored, w.realized]),
+    // Property divergences only: the root may also land on an earlier test's root.
+    (out.warnings ?? []).filter((w) => w.prop !== undefined).map((w) => [w.prop, w.authored, w.realized]),
     [
       ["textStyle.fontFamily", "Roboto", "Inter"],
       ["textStyle.fontWeight", 680, "Bold"],
     ],
   );
 
-  const exact = await render({ type: "TEXT", text: "Hi", textStyle: { fontFamily: "Inter", fontWeight: "bold" } });
+  const exact = await render({ type: "TEXT", text: "Hi", left: 900, textStyle: { fontFamily: "Inter", fontWeight: "bold" } });
   assert.equal(exact.warnings, undefined, "a font the file has is no divergence");
 });

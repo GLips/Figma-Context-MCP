@@ -9,14 +9,14 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import * as flcm from "./runtime.js";
-import { warnings } from "./warnings.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 import { beginMovedOutDiagnostics, recordLiveMoveIntoNewNode, finishMovedOutDiagnostics } from "./moved-out-diagnostics.js";
 
 const movedWarnings = () => warnings.summary().filter((line) => line.includes("Moved "));
 
 beforeEach(() => {
   createFigmaMock();
-  warnings.discardFrom(0);
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
 });
 
 async function renderCard(name: string) {
@@ -62,7 +62,7 @@ test("a source split across new containers is counted once and not called empty 
   assert.deepEqual(movedWarnings(), [
     "[warn] Moved 2 nodes out of \"Card\" (id " + JSON.stringify(card.id) + ") into 2 new containers; the source is now empty. If you intended a copy, restore the moved nodes and use flcm.clone.",
   ]);
-  warnings.discardFrom(0);
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const other = await renderCard("Other");
   await flcm.render({ type: "FRAME", name: "One", width: 100, height: 100, children: [{ id: other.children![0].id }] });
   assert.match(movedWarnings()[0], /Moved 1 node out of "Other" .* into new "One" \(id "[^"]+"\)\. If you intended/);

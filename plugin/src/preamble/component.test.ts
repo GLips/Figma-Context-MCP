@@ -16,6 +16,7 @@ import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { component, variants } from "./component.js";
 import { render, append } from "./structure.js";
 import { edit } from "./edit.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
 // A refusal pinned by its fields and the words that make it actionable, not by its whole sentence.
 function refused(fields: { kind?: string; path?: string; node?: Record<string, unknown> }, reason: RegExp) {
@@ -219,16 +220,10 @@ test("several binders that show the same content share it as the default", async
 
 test("a node promoted onto an occupied page says so, exactly as render does", async () => {
   createFigmaMock();
-  const said: string[] = [];
-  const log = console.log;
-  console.log = (...args: unknown[]) => void said.push(args.map(String).join(" "));
-  try {
-    await render({ type: "FRAME", name: "first", width: 100, height: 100 });
-    await component({ type: "FRAME", name: "second", width: 100, height: 100 }, { name: "Card" });
-  } finally {
-    console.log = log;
-  }
-  assert.match(said.join("\n"), /"second" at 0,0 \(100×100\) landed on top of 1 node/);
+  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
+  await render({ type: "FRAME", name: "first", width: 100, height: 100 });
+  await component({ type: "FRAME", name: "second", width: 100, height: 100 }, { name: "Card" });
+  assert.match(warnings.summary().join("\n"), /"Card" at 0,0 \(100×100\) landed on top of 1 node/);
 });
 
 test("a live frame is promoted where it stands, keeping its keys", async () => {

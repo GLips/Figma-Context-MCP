@@ -282,6 +282,7 @@ export function createRunExecutor({
         if (
           typeof built.mutationQueueIdle !== "function" ||
           typeof built.committedVerbCount !== "function" ||
+          typeof built.settleCanvasConditions !== "function" ||
           typeof built.projectForEgress !== "function" ||
           typeof built.agentFigma !== "function"
         ) {
@@ -314,7 +315,11 @@ export function createRunExecutor({
         //     still refuse the verbs behind it (mutation-lock refuseIfCancelled);
         //   • BEFORE `settled`, or the run's own queued verbs would be refused as a stale runtime's.
         // A preamble that never evaluated leaves no queue to drain.
-        if (runtime) landedAfterReturn = await runtime.mutationQueueIdle();
+        if (runtime) {
+          landedAfterReturn = await runtime.mutationQueueIdle();
+          // Once nothing is left to land: warnings about the canvas describe it as the run leaves it.
+          runtime.settleCanvasConditions();
+        }
         // After the drain, so writes that landed after the agent's code returned count too. A committed
         // flcm verb is a change by construction; it is OR'd in because it is known synchronously,
         // while change events arrive in asynchronous batches (document-changes.ts). The answer is

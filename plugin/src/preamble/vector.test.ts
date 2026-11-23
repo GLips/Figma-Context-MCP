@@ -16,7 +16,7 @@ createFigmaMock();
 const artOf = (frame: any): any[] =>
   (frame.children ?? []).flatMap((child: any) => (child.type === "VECTOR" ? [child] : artOf(child)));
 
-import { warnings as diagnostics } from "./warnings.js";
+import { EMPTY_WARNING_CHECKPOINT, warnings as diagnostics } from "./warnings.js";
 
 test("VECTOR builds a VECTOR carrying the path data, themed by fill", async () => {
   const out = await render({ type: "VECTOR", d: "M8 5 L19 12 L8 19 Z", fill: "#6366F1" });
@@ -29,13 +29,14 @@ test("VECTOR builds a VECTOR carrying the path data, themed by fill", async () =
 test("a path's box is the path's bounding box; width/height are ignored with property divergences on the node", async () => {
   // The bug this exists for: a 6x12 chevron authored "on a 24 grid" used to be stretched to 24x24,
   // non-uniformly, and the reply echoed 24x24 as though it had meant something.
-  diagnostics.discardFrom(0);
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const out = await render({ type: "VECTOR", d: "M15 18 L9 12 L15 6", stroke: "#111", width: 24, height: 24 });
   const node = await figma.getNodeByIdAsync(out.id);
   assert.equal(node.width, 6);
   assert.equal(node.height, 12);
 
-  assert.deepEqual(out.warnings?.map(({ id, prop, authored, realized }) => ({ id, prop, authored, realized })), [
+  // Property divergences only: the root may also land on an earlier test's root.
+  assert.deepEqual(out.warnings?.filter((w) => w.prop !== undefined).map(({ id, prop, authored, realized }) => ({ id, prop, authored, realized })), [
     { id: out.id, prop: "width", authored: 24, realized: 6 },
     { id: out.id, prop: "height", authored: 24, realized: 12 },
   ]);
@@ -44,8 +45,8 @@ test("a path's box is the path's bounding box; width/height are ignored with pro
 
 test("a path re-authored at its own (pixel-rounded) size is no divergence, so it warns nothing", async () => {
   // A `get` round-trip echoes every vector's realized size back; warning on each buried real warnings.
-  diagnostics.discardFrom(0);
-  const out = await render({ type: "VECTOR", d: "M15 18 L9 12 L15 6", stroke: "#111", width: 6.0001, height: 12 });
+  diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
+  const out = await render({ type: "VECTOR", d: "M15 18 L9 12 L15 6", stroke: "#111", width: 6.0001, height: 12, left: 500 });
   assert.equal(out.warnings, undefined);
 });
 

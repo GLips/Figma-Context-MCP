@@ -4,7 +4,7 @@
  */
 import { warnings } from "./warnings.js";
 import type { AuthorizedLayout } from "./instance-write-authorization.js";
-import { concedeRealization } from "./obligation.js";
+import { concedeRealization, obligationsInCall, resolveObligationTarget } from "./obligation.js";
 import { FlcmError, describeFailure } from "./flcm-error.js";
 // One accumulator per synchronous mutation span. Diagnostics observe final geometry after all
 // entries, overrides and percent sizing settle; they never turn a successful write into a failure,
@@ -25,9 +25,6 @@ interface SizingNode {
   maxHeight?: number | null;
   parent?: SizingNode | null;
   children?: readonly SizingNode[];
-  clipsContent?: boolean;
-  absoluteTransform?: readonly (readonly number[])[];
-  relativeTransform?: readonly (readonly number[])[];
   resize(width: number, height: number): void;
 }
 interface Measurement { node: SizingNode; width: number; height: number }
@@ -140,29 +137,6 @@ export function resizeToPlannedSize(
 export function restoreSizeAfterFlip(node: SizingNode, size: { width: number; height: number }): void {
   if (Math.abs(size.width - node.width) > 0.01 || Math.abs(size.height - node.height) > 0.01) node.resize(size.width, size.height);
 }
-// Project each child's own corners into the container's coordinates. Absolute transforms avoid
-// the special coordinate convention of children under groups and handle rotated containers.
-function overflow(container: SizingNode, child: SizingNode): { axis: "x" | "y"; amount: number } {
-  const a = container.absoluteTransform, b = child.absoluteTransform;
-  let transform: readonly (readonly number[])[];
-  if (a && b) {
-    const determinant = a[0][0] * a[1][1] - a[0][1] * a[1][0];
-    if (Math.abs(determinant) < 1e-10) return { axis: "x", amount: 0 };
-    const inverse = [[a[1][1] / determinant, -a[0][1] / determinant], [-a[1][0] / determinant, a[0][0] / determinant]];
-    transform = inverse.map(row => [row[0] * b[0][0] + row[1] * b[1][0], row[0] * b[0][1] + row[1] * b[1][1], row[0] * (b[0][2] - a[0][2]) + row[1] * (b[1][2] - a[1][2])]);
-  } else {
-    transform = child.relativeTransform || [[1, 0, child.x], [0, 1, child.y]];
-  }
-  let xExcess = 0, yExcess = 0;
-  for (const [x, y] of [[0, 0], [child.width, 0], [0, child.height], [child.width, child.height]]) {
-    const cx = transform[0][0] * x + transform[0][1] * y + transform[0][2];
-    const cy = transform[1][0] * x + transform[1][1] * y + transform[1][2];
-    xExcess = Math.max(xExcess, -cx, cx - container.width);
-    yExcess = Math.max(yExcess, -cy, cy - container.height);
-  }
-  return xExcess >= yExcess ? { axis: "x", amount: xExcess } : { axis: "y", amount: yExcess };
-}
-
 /**
  * Accept every clamp the call's last resize of a node ended in. Measured once all writes have
  * landed, before the finalizer observes: a built node is sized before it is attached, and Figma
@@ -178,7 +152,11 @@ export function concedeSizeBoundClamps(): void {
   }
 }
 
-export function finishSizingDiagnostics(verb: string): void {
+/**
+ * Record the verb's size events and return the nodes it changed: the one changed set every condition
+ * rule re-judges (canvas-conditions.ts). Empty when the sizes couldn't be read.
+ */
+export function finishSizingDiagnostics(verb: string): SceneNode[] {
   try {
     if (inspectionError) throw inspectionError;
     for (const { node, prop, authored, realized, message } of misses) {
@@ -197,29 +175,18 @@ export function finishSizingDiagnostics(verb: string): void {
       }
     }
     for (const { node, width, height } of measured.values()) {
-      if (onCanvas(node) && (node.width !== width || node.height !== height)) {
-        affected.set(node.id, node);
-        if (node.parent && node.parent.type !== "PAGE") affected.set(node.parent.id, node.parent);
-      }
+      if (onCanvas(node) && (node.width !== width || node.height !== height)) affected.set(node.id, node);
     }
-    for (const node of affected.values()) {
-      if (!node.children || node.visible === false || !onCanvas(node)) continue;
-      // A child of an on-canvas container is on the canvas by construction — visibility is the only
-      // question left to ask about it.
-      const offenders = node.children.filter(child => child.visible !== false)
-        .map(child => ({ child, ...overflow(node, child) }))
-        .filter(hit => hit.amount > 0.01).sort((a, b) => b.amount - a.amount);
-      const worst = offenders[0];
-      if (worst) warnings.add({
-        id: null,
-        message: worst.child.id + " " + JSON.stringify(worst.child.name ?? "") + " overflows " +
-          node.id + " " + JSON.stringify(node.name ?? "") + " by " + Number(worst.amount.toFixed(2)) + "px on " + worst.axis +
-          (offenders.length > 1 ? " and " + (offenders.length - 1) + " more" : "") +
-          (node.clipsContent ? "; the parent clips, so the excess is invisible." : "; the parent does not clip, so the excess paints outside it."),
-      });
+    // Every node the verb authored a word on, sized or not: a text whose characters changed, a root
+    // moved by left/top.
+    for (const { target } of obligationsInCall()) {
+      const node = resolveObligationTarget(target);
+      if (node) affected.set(node.id, node as unknown as SizingNode);
     }
+    return [...affected.values()].filter(onCanvas) as unknown as SceneNode[];
   } catch (error) {
     warnings.add({ id: null, message: "flcm." + verb + ": the change was made, but flcm could not check the sizes it ended with: " + describeFailure(error) });
+    return [];
   } finally {
     beginSizingDiagnostics();
   }

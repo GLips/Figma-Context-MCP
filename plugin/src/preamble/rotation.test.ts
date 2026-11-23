@@ -129,7 +129,9 @@ test("a rotated hug node keeps its unrotated corner when what it hugs grows", as
     children: [{ type: "RECTANGLE", key: "a", width: 40, height: 40 }] }));
   const chip = await liveNode("chip");
   await render({ id: chip.id, children: [{ id: (await liveNode("a")).id }, { type: "RECTANGLE", width: 40, height: 40 }] } as never);
-  assert.deepEqual(await measure("chip"), { x: 100, y: 50, width: 80, height: 40 });
+  // The box alone: the re-rendered root also lands on top of the board, which its warnings say.
+  const { warnings: _overlap, ...chipBox } = await measure("chip");
+  assert.deepEqual(chipBox, { x: 100, y: 50, width: 80, height: 40 });
 
   // An instance resized by its own component property and by an override: both land after the
   // edit's layout stages, and the pivot waits for them.
