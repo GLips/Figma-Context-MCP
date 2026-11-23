@@ -7,8 +7,8 @@
 // arrays pasted as input aliases (ADR 0015: accepted, never documented).
 
 import { CSS_EFFECTS_BAG_KEYS, cssEffectFromNativeAlias, CssValueError, parseCssEffectsBag, type CssEffect } from "@framelink/core";
+import type { SnapshotEffect } from "@framelink/core/snapshot";
 import type { WriteEffect } from "./ir.js";
-import { decodeSceneEffects, type SceneEffect } from "./node-to-snapshot.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
 import { rejectUnknownKeys } from "./validate.js";
 
@@ -54,7 +54,6 @@ const NATIVE_KEYS: Readonly<Record<string, readonly string[]>> = {
 // The objects decoding reads through: checked for shape here, their numbers by the codec.
 const NATIVE_COLORS: Readonly<Record<string, readonly string[]>> = { DROP_SHADOW: ["color"], INNER_SHADOW: ["color"], NOISE: ["color", "secondaryColor"] };
 const NATIVE_POINTS: Readonly<Record<string, readonly string[]>> = { DROP_SHADOW: ["offset"], INNER_SHADOW: ["offset"] };
-const NOISE_TYPES: ReadonlySet<string> = new Set(["MONOTONE", "DUOTONE", "MULTITONE"]);
 
 function nativeRefusal(path: string, what: string): FlcmError {
   return new FlcmError("authoring", "this Figma effect object can't be written: " + what + ".", { path });
@@ -91,23 +90,19 @@ function nativeEffect(input: unknown, at: string): WriteEffect {
   if (effect.boundVariables !== undefined && !(isPlainObject(effect.boundVariables) && !Object.keys(effect.boundVariables).length)) {
     throw nativeRefusal(at + ".boundVariables", "an effect's own fields don't bind variables; bind a whole effect style with { style }");
   }
+  // A noise's secondaryColor is optional here: the codec decides which noise type needs it.
   for (const key of NATIVE_COLORS[type] ?? []) {
-    if (key !== "secondaryColor" || effect.noiseType === "DUOTONE") requireObject(effect, key, at, "an { r, g, b, a } object of numbers 0–1");
+    if (key !== "secondaryColor" || effect[key] !== undefined) requireObject(effect, key, at, "an { r, g, b, a } object of numbers 0–1");
   }
   for (const key of NATIVE_POINTS[type] ?? []) requireObject(effect, key, at, "an { x, y } object of numbers");
   if (type === "NOISE") checkNoise(effect, at);
   if (type === "LAYER_BLUR" || type === "BACKGROUND_BLUR") checkBlur(effect, at);
-  const [decoded] = decodeSceneEffects([effect as unknown as SceneEffect]);
-  const css: CssEffect = located(() => cssEffectFromNativeAlias(decoded), at);
+  // Undecoded on purpose: the codec refuses a field the effect's type ignores, which decoding drops.
+  const css: CssEffect = located(() => cssEffectFromNativeAlias(effect as unknown as SnapshotEffect), at);
   return effect.visible === false ? { kind: "hidden", effect: css } : css;
 }
 
 function checkNoise(effect: Record<string, unknown>, at: string): void {
-  const { noiseType } = effect;
-  if (typeof noiseType !== "string" || !NOISE_TYPES.has(noiseType)) throw nativeRefusal(at + ".noiseType", 'noiseType must be "MONOTONE", "DUOTONE" or "MULTITONE"');
-  if (noiseType !== "DUOTONE" && effect.secondaryColor !== undefined) throw nativeRefusal(at + ".secondaryColor", "a " + noiseType + " noise has no secondaryColor");
-  if (noiseType !== "MULTITONE" && effect.opacity !== undefined) throw nativeRefusal(at + ".opacity", "a " + noiseType + " noise has no opacity");
-  if (noiseType === "MULTITONE" && effect.opacity === undefined) throw nativeRefusal(at + ".opacity", "a MULTITONE noise needs its opacity");
   // A uniform grain is the only one the read and the codec carry.
   const vector = effect.noiseSizeVector;
   if (vector !== undefined && !(isPlainObject(vector) && vector.x === effect.noiseSize && vector.y === effect.noiseSize)) {

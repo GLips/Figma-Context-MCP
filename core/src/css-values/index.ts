@@ -69,6 +69,7 @@ export {
   CSS_EFFECTS_BAG_KEYS,
   cssEffectFromNativeAlias,
   cssEffectFromSnapshot,
+  figmaNoiseTypeFromCss,
   parseCssEffectsBag,
   printCssEffectStack,
 } from "./effects.js";

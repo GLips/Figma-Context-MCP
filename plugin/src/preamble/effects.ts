@@ -5,7 +5,7 @@
 // effects — the codec's neutral effects as Figma native effects. Core owns what CSS means (blur()'s
 // factor, which shadow is which); this module owns only the native effect shapes.
 
-import { dispatchByKind, type CssEffect, type KindHandlerTable } from "@framelink/core";
+import { dispatchByKind, figmaNoiseTypeFromCss, type CssEffect, type KindHandlerTable } from "@framelink/core";
 import type { WriteEffect } from "./ir.js";
 
 type Shadow = Extract<CssEffect, { kind: "dropShadow" | "innerShadow" }>;
@@ -27,7 +27,7 @@ const FIGMA_EFFECT_WRITERS: KindHandlerTable<WriteEffect, [], Effect> = {
     ({ type: "GLASS", lightIntensity, lightAngle, refraction, depth, dispersion, radius, visible: true }) as Effect,
   noise: ({ color, noiseSize, density, variant }) =>
     ({
-      type: "NOISE", noiseType: variant.type.toUpperCase(), color: { r: color.r, g: color.g, b: color.b, a: color.a }, noiseSize, density,
+      type: "NOISE", noiseType: figmaNoiseTypeFromCss(variant.type), color: { r: color.r, g: color.g, b: color.b, a: color.a }, noiseSize, density,
       ...(variant.type === "duotone" ? { secondaryColor: { r: variant.secondaryColor.r, g: variant.secondaryColor.g, b: variant.secondaryColor.b, a: variant.secondaryColor.a } } : {}),
       ...(variant.type === "multitone" ? { opacity: variant.opacity } : {}),
       visible: true,

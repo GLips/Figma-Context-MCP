@@ -38,12 +38,16 @@ test("a Figma effects array is an input alias: read bottom first, its hidden eff
 
 test("a native effect flcm can't write is refused by name, before anything is decoded", () => {
   const shadow = { type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 1 }, offset: { x: 0, y: 1 }, radius: 2, spread: 0 };
+  const noise = { type: "NOISE", color: { r: 0, g: 0, b: 0, a: 1 }, noiseSize: 1, density: 0.5 };
   const cases: [unknown, RegExp][] = [
     [[{ ...shadow, blendMode: "MULTIPLY" }], /effects\[0\]\.blendMode/],
     [[{ ...shadow, showShadowBehindNode: true }], /effects\[0\]\.showShadowBehindNode/],
     [[{ ...shadow, color: "#000" }], /effects\[0\]\.color/],
     [[{ ...shadow, radius: -1 }], /effects\[0\]\.radius/],
-    [[{ type: "NOISE", noiseType: "MONOTONE", color: { r: 0, g: 0, b: 0, a: 1 }, noiseSize: 1, density: 0.5, opacity: 0.5 }], /effects\[0\]\.opacity/],
+    [[{ ...noise, noiseType: "MONOTONE", opacity: 0.5 }], /effects\[0\]\.opacity/],
+    [[{ ...noise, noiseType: "MULTITONE" }], /effects\[0\]\.opacity/],
+    [[{ ...noise, noiseType: "DUOTONE" }], /effects\[0\]\.secondaryColor/],
+    [[{ ...noise, noiseType: "GRAINY" }], /effects\[0\]\.noiseType/],
     [[{ type: "SHADER" }], /Figma effect objects/],
   ];
   for (const [input, path] of cases) assert.throws(() => normalizeEffects(input, "effects", "FRAME"), path, JSON.stringify(input));

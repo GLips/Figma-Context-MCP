@@ -132,6 +132,7 @@ export {
   parseCssEffectsBag,
   printCssEffectStack,
   cssEffectFromNativeAlias,
+  figmaNoiseTypeFromCss,
 } from "./css-values/index.js";
 export type {
   CssPxLength,

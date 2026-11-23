@@ -1,6 +1,5 @@
 import type {
   SnapshotBackgroundBlurEffect,
-  SnapshotColor,
   SnapshotEffect,
   SnapshotLayerBlurEffect,
   SnapshotNoiseEffect,
@@ -261,6 +260,32 @@ function checkedBoolean(value: unknown, field: string): boolean {
   return value;
 }
 
+const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+
+/** `input` as an object holding only keys of `fields`, an unknown key refused by name. */
+function refuseUnknownFields(
+  input: unknown,
+  name: string,
+  fields: object,
+): Readonly<Record<string, unknown>> {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw fieldError(
+      name,
+      input,
+      `an object of ${name} fields (${Object.keys(fields).join(", ")})`,
+    );
+  }
+  const unknown = Object.keys(input).find((key) => !has(fields, key));
+  if (unknown !== undefined) {
+    throw fieldError(
+      `${name}.${unknown}`,
+      unknown,
+      `one of ${name}'s fields: ${Object.keys(fields).join(", ")}`,
+    );
+  }
+  return input as Readonly<Record<string, unknown>>;
+}
+
 /** Every field of `fields` in `rules`, a gap taking `defaults`, an unknown key refused by name. */
 function readFields<T extends object>(
   input: unknown,
@@ -268,19 +293,7 @@ function readFields<T extends object>(
   defaults: T,
   rules: { readonly [K in keyof T]: (value: unknown, field: string) => T[K] },
 ): T {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw fieldError(name, input, `an object of ${name} fields (${Object.keys(rules).join(", ")})`);
-  }
-  const unknown = Object.keys(input).filter(
-    (key) => !Object.prototype.hasOwnProperty.call(rules, key),
-  );
-  if (unknown.length) {
-    throw fieldError(
-      `${name}.${unknown[0]}`,
-      unknown[0],
-      `one of ${name}'s fields: ${Object.keys(rules).join(", ")}`,
-    );
-  }
+  refuseUnknownFields(input, name, rules);
   const out = {} as T;
   for (const key of Object.keys(rules) as (keyof T & string)[]) {
     const given = (input as Record<string, unknown>)[key];
@@ -312,12 +325,47 @@ const PROGRESSIVE_BLUR_RULES = {
   endOffset: checkedVector,
 };
 
-const NOISE_TYPES: Readonly<Record<CssNoiseType, true>> = {
-  monotone: true,
-  duotone: true,
-  multitone: true,
+type FigmaNoiseType = SnapshotNoiseEffect["noiseType"];
+
+const FIGMA_NOISE_TYPE_BY_CSS: Readonly<Record<CssNoiseType, FigmaNoiseType>> = {
+  monotone: "MONOTONE",
+  duotone: "DUOTONE",
+  multitone: "MULTITONE",
 };
-const NOISE_FIELDS = ["type", "color", "noiseSize", "density", "secondaryColor", "opacity"];
+const CSS_NOISE_TYPE_BY_FIGMA: Readonly<Record<FigmaNoiseType, CssNoiseType>> = {
+  MONOTONE: "monotone",
+  DUOTONE: "duotone",
+  MULTITONE: "multitone",
+};
+
+/** A noise keyword as Figma's `noiseType`. */
+export function figmaNoiseTypeFromCss(type: CssNoiseType): FigmaNoiseType {
+  return FIGMA_NOISE_TYPE_BY_CSS[type];
+}
+
+/** Figma's `noiseType` as the noise keyword, or undefined for a name Figma doesn't use. */
+function cssNoiseTypeFromFigma(name: string): CssNoiseType | undefined {
+  return has(CSS_NOISE_TYPE_BY_FIGMA, name)
+    ? CSS_NOISE_TYPE_BY_FIGMA[name as FigmaNoiseType]
+    : undefined;
+}
+
+// Records, so a field added to the printed noise fails to compile here until it is listed.
+const NOISE_FIELDS: Readonly<
+  Record<keyof PrintedCssNoiseBase | "type" | "secondaryColor" | "opacity", true>
+> = {
+  type: true,
+  color: true,
+  noiseSize: true,
+  density: true,
+  secondaryColor: true,
+  opacity: true,
+};
+const NOISE_NUMBER_RULES = {
+  noiseSize: number(NON_NEGATIVE),
+  density: number(UNIT_INTERVAL),
+};
+const NOISE_OPACITY = number(UNIT_INTERVAL);
 
 function readNoiseColor(value: unknown, field: string): CssColor {
   return CssValueError.inField(field, () => parseCssColor(value));
@@ -325,19 +373,9 @@ function readNoiseColor(value: unknown, field: string): CssColor {
 
 /** A noise, its extra field checked against its type: a combination Figma would ignore is refused. */
 function readNoise(input: unknown): CssNoiseValue {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw fieldError("noise", input, `an object of noise fields (${NOISE_FIELDS.join(", ")})`);
-  }
-  const given = input as Record<string, unknown>;
-  const unknown = Object.keys(given).find((key) => !NOISE_FIELDS.includes(key));
-  if (unknown)
-    throw fieldError(
-      `noise.${unknown}`,
-      unknown,
-      `one of noise's fields: ${NOISE_FIELDS.join(", ")}`,
-    );
+  const given = refuseUnknownFields(input, "noise", NOISE_FIELDS);
   const type = given.type ?? "monotone";
-  if (typeof type !== "string" || !Object.prototype.hasOwnProperty.call(NOISE_TYPES, type)) {
+  if (typeof type !== "string" || !has(FIGMA_NOISE_TYPE_BY_CSS, type)) {
     throw fieldError("noise.type", type, '"monotone", "duotone" or "multitone"');
   }
   if (type !== "duotone" && given.secondaryColor !== undefined) {
@@ -364,24 +402,16 @@ function readNoise(input: unknown): CssNoiseValue {
           ),
         }
       : type === "multitone"
-        ? {
-            type,
-            opacity: checkedNumber(
-              given.opacity ?? NOISE_DEFAULTS.opacity,
-              "noise.opacity",
-              UNIT_INTERVAL,
-            ),
-          }
+        ? { type, opacity: NOISE_OPACITY(given.opacity ?? NOISE_DEFAULTS.opacity, "noise.opacity") }
         : { type: "monotone" };
   return {
     kind: "noise",
     color: readNoiseColor(given.color ?? NOISE_DEFAULTS.color, "noise.color"),
-    noiseSize: checkedNumber(
+    noiseSize: NOISE_NUMBER_RULES.noiseSize(
       given.noiseSize ?? NOISE_DEFAULTS.noiseSize,
       "noise.noiseSize",
-      NON_NEGATIVE,
     ),
-    density: checkedNumber(given.density ?? NOISE_DEFAULTS.density, "noise.density", UNIT_INTERVAL),
+    density: NOISE_NUMBER_RULES.density(given.density ?? NOISE_DEFAULTS.density, "noise.density"),
     variant,
   };
 }
@@ -622,7 +652,9 @@ export function parseCssEffectsBag(bag: unknown, on: { readonly text: boolean })
 
 type SnapshotEffectType = SnapshotEffect["type"];
 type SnapshotEffectReaders = {
-  readonly [T in SnapshotEffectType]: (effect: Extract<SnapshotEffect, { type: T }>) => CssEffect;
+  readonly [T in SnapshotEffectType]: (
+    effect: Extract<SnapshotEffect, { type: T }>,
+  ) => CssEffectValue;
 };
 
 const vector = (v: SnapshotVector) => ({ x: v.x, y: v.y });
@@ -631,37 +663,27 @@ function blurFromSnapshot(
   effect: SnapshotLayerBlurEffect | SnapshotBackgroundBlurEffect,
   uniform: "layerBlur" | "backgroundBlur",
   progressive: "progressiveLayerBlur" | "progressiveBackgroundBlur",
-): CssEffect {
-  if (effect.blurType !== "PROGRESSIVE")
-    return makeCssEffect({ kind: uniform, figmaRadius: effect.radius });
-  return makeCssEffect({
+): CssEffectValue {
+  if (effect.blurType !== "PROGRESSIVE") return { kind: uniform, figmaRadius: effect.radius };
+  return {
     kind: progressive,
     startRadius: effect.startRadius,
     endRadius: effect.radius,
     startOffset: vector(effect.startOffset),
     endOffset: vector(effect.endOffset),
-  });
+  };
 }
-
-const NOISE_TYPE_BY_FIGMA: Readonly<Record<SnapshotNoiseEffect["noiseType"], CssNoiseType>> = {
-  MONOTONE: "monotone",
-  DUOTONE: "duotone",
-  MULTITONE: "multitone",
-};
 
 // A field another noise type carries is one Figma ignores, so the read drops it and the print
 // stays a combination a write takes.
-function noiseFromSnapshot(
-  effect: SnapshotNoiseEffect,
-  color: (c: SnapshotColor) => CssColor,
-): CssNoiseValue {
-  const type = NOISE_TYPE_BY_FIGMA[effect.noiseType];
+function noiseFromSnapshot(effect: SnapshotNoiseEffect): CssNoiseValue {
+  const type = CSS_NOISE_TYPE_BY_FIGMA[effect.noiseType];
   const variant: CssNoiseVariant =
     type === "duotone"
       ? {
           type,
           secondaryColor: effect.secondaryColor
-            ? color(effect.secondaryColor)
+            ? cssColorFromSnapshot(effect.secondaryColor)
             : parseCssColor(NOISE_DEFAULTS.secondaryColor),
         }
       : type === "multitone"
@@ -669,7 +691,7 @@ function noiseFromSnapshot(
         : { type };
   return {
     kind: "noise",
-    color: color(effect.color),
+    color: cssColorFromSnapshot(effect.color),
     noiseSize: effect.noiseSize,
     density: effect.density,
     variant,
@@ -679,15 +701,14 @@ function noiseFromSnapshot(
 const shadowFromSnapshot = (
   kind: "dropShadow" | "innerShadow",
   effect: Extract<SnapshotEffect, { type: "DROP_SHADOW" | "INNER_SHADOW" }>,
-) =>
-  makeCssEffect({
-    kind,
-    x: effect.offset.x,
-    y: effect.offset.y,
-    blur: effect.radius,
-    spread: effect.spread ?? 0,
-    color: cssColorFromSnapshot(effect.color),
-  });
+): CssEffectValue => ({
+  kind,
+  x: effect.offset.x,
+  y: effect.offset.y,
+  blur: effect.radius,
+  spread: effect.spread ?? 0,
+  color: cssColorFromSnapshot(effect.color),
+});
 
 const CSS_EFFECT_FROM_SNAPSHOT: SnapshotEffectReaders = {
   DROP_SHADOW: (effect) => shadowFromSnapshot("dropShadow", effect),
@@ -695,84 +716,105 @@ const CSS_EFFECT_FROM_SNAPSHOT: SnapshotEffectReaders = {
   LAYER_BLUR: (effect) => blurFromSnapshot(effect, "layerBlur", "progressiveLayerBlur"),
   BACKGROUND_BLUR: (effect) =>
     blurFromSnapshot(effect, "backgroundBlur", "progressiveBackgroundBlur"),
-  GLASS: ({ lightIntensity, lightAngle, refraction, depth, dispersion, radius }) =>
-    makeCssEffect({
-      kind: "glass",
-      lightIntensity,
-      lightAngle,
-      refraction,
-      depth,
-      dispersion,
-      radius,
-    }),
-  NOISE: (effect) => makeCssEffect(noiseFromSnapshot(effect, (c) => cssColorFromSnapshot(c))),
-  TEXTURE: ({ noiseSize, radius, clipToShape }) =>
-    makeCssEffect({ kind: "texture", noiseSize, radius, clipToShape }),
+  GLASS: ({ lightIntensity, lightAngle, refraction, depth, dispersion, radius }) => ({
+    kind: "glass",
+    lightIntensity,
+    lightAngle,
+    refraction,
+    depth,
+    dispersion,
+    radius,
+  }),
+  NOISE: noiseFromSnapshot,
+  TEXTURE: ({ noiseSize, radius, clipToShape }) => ({
+    kind: "texture",
+    noiseSize,
+    radius,
+    clipToShape,
+  }),
 };
 
-function readSnapshotEffect(effect: SnapshotEffect): CssEffect {
+function effectValueFromSnapshot(effect: SnapshotEffect): CssEffectValue {
   // The table pairs each type with its member's reader; indexing by a runtime type loses that.
-  const read = CSS_EFFECT_FROM_SNAPSHOT[effect.type] as (effect: SnapshotEffect) => CssEffect;
+  const read = CSS_EFFECT_FROM_SNAPSHOT[effect.type] as (effect: SnapshotEffect) => CssEffectValue;
   return read(effect);
 }
 
 /** What a node holds, for the read to print. It never refuses. */
 export function cssEffectFromSnapshot(effect: SnapshotEffect): CssEffect {
-  return readSnapshotEffect(effect);
+  return makeCssEffect(effectValueFromSnapshot(effect));
 }
 
 /**
- * A Figma-native effect an author pasted, which the plugin has already checked key by key. The
- * codec checks every value against the same rules a written effect meets.
+ * A Figma-native effect an author pasted, which the plugin has checked for keys and shapes but
+ * not decoded: a noise still carries the fields its type ignores, so a stray one is refused here.
+ * Every value meets the same rules a written effect does, and is branded only once it has.
  */
 export function cssEffectFromNativeAlias(effect: SnapshotEffect): CssEffect {
-  const read = readSnapshotEffect(effect);
-  return dispatchByKind(NATIVE_ALIAS_CHECKS, read);
+  if (effect.type === "NOISE") refuseNativeNoiseCombination(effect);
+  const value = effectValueFromSnapshot(effect);
+  dispatchByKind(NATIVE_ALIAS_CHECKS, value);
+  return makeCssEffect(value);
 }
 
-const checkShadow = (effect: CssDropShadowValue | CssInnerShadowValue) => {
-  checkedNumber(effect.x, "offset.x", ANY_NUMBER);
-  checkedNumber(effect.y, "offset.y", ANY_NUMBER);
-  checkedNumber(effect.blur, "radius", NON_NEGATIVE);
-  checkedNumber(effect.spread, "spread", ANY_NUMBER);
-  return makeCssEffect(effect);
-};
-const checkProgressive = (
-  effect: CssProgressiveLayerBlurValue | CssProgressiveBackgroundBlurValue,
-) => {
-  checkedNumber(effect.startRadius, "startRadius", NON_NEGATIVE);
-  checkedNumber(effect.endRadius, "radius", NON_NEGATIVE);
-  checkedVector(effect.startOffset, "startOffset");
-  checkedVector(effect.endOffset, "endOffset");
-  return makeCssEffect(effect);
-};
-const checkFields = <T extends object>(
-  effect: T,
-  rules: { readonly [K in keyof T]?: (v: unknown, f: string) => unknown },
-) => {
-  for (const key of Object.keys(rules) as (keyof T & string)[]) rules[key]?.(effect[key], key);
-};
+function refuseNativeNoiseCombination(effect: SnapshotNoiseEffect): void {
+  const type = cssNoiseTypeFromFigma(effect.noiseType);
+  if (!type)
+    throw fieldError("noiseType", effect.noiseType, '"MONOTONE", "DUOTONE" or "MULTITONE"');
+  const { noiseType } = effect;
+  if (type !== "duotone" && effect.secondaryColor !== undefined)
+    throw fieldError(
+      "secondaryColor",
+      effect.secondaryColor,
+      `no secondaryColor on a ${noiseType} noise`,
+    );
+  if (type !== "multitone" && effect.opacity !== undefined)
+    throw fieldError("opacity", effect.opacity, `no opacity on a ${noiseType} noise`);
+  if (type === "duotone" && effect.secondaryColor === undefined)
+    throw fieldError("secondaryColor", undefined, "the secondaryColor a DUOTONE noise needs");
+  if (type === "multitone" && effect.opacity === undefined)
+    throw fieldError("opacity", undefined, "the opacity a MULTITONE noise needs");
+}
 
-const NATIVE_ALIAS_CHECKS: KindHandlerTable<CssEffect, [], CssEffect> = {
-  dropShadow: checkShadow,
-  innerShadow: checkShadow,
-  layerBlur: (effect) => (
-    checkedNumber(effect.figmaRadius, "radius", NON_NEGATIVE), makeCssEffect(effect)
-  ),
-  backgroundBlur: (effect) => (
-    checkedNumber(effect.figmaRadius, "radius", NON_NEGATIVE), makeCssEffect(effect)
-  ),
-  glass: (effect) => (checkFields(effect, GLASS_RULES), makeCssEffect(effect)),
+type FieldRules<T> = { readonly [K in keyof T]?: (value: unknown, field: string) => unknown };
+
+/** Runs each rule on its field, a refusal naming the field as the native effect spells it. */
+function checkFields<T extends object>(
+  effect: T,
+  rules: FieldRules<T>,
+  nativeName: Partial<Record<keyof T, string>> = {},
+): void {
+  for (const key of Object.keys(rules) as (keyof T & string)[]) {
+    rules[key]?.(effect[key], nativeName[key] ?? key);
+  }
+}
+
+const SHADOW_RULES: FieldRules<CssShadowFields> = {
+  x: number(ANY_NUMBER),
+  y: number(ANY_NUMBER),
+  blur: number(NON_NEGATIVE),
+  spread: number(ANY_NUMBER),
+};
+const SHADOW_NATIVE_NAMES = { x: "offset.x", y: "offset.y", blur: "radius" } as const;
+const UNIFORM_BLUR_RULES = { figmaRadius: number(NON_NEGATIVE) };
+const UNIFORM_BLUR_NATIVE_NAMES = { figmaRadius: "radius" } as const;
+const PROGRESSIVE_NATIVE_NAMES = { endRadius: "radius" } as const;
+
+const NATIVE_ALIAS_CHECKS: KindHandlerTable<CssEffectValue, [], void> = {
+  dropShadow: (effect) => checkFields(effect, SHADOW_RULES, SHADOW_NATIVE_NAMES),
+  innerShadow: (effect) => checkFields(effect, SHADOW_RULES, SHADOW_NATIVE_NAMES),
+  layerBlur: (effect) => checkFields(effect, UNIFORM_BLUR_RULES, UNIFORM_BLUR_NATIVE_NAMES),
+  backgroundBlur: (effect) => checkFields(effect, UNIFORM_BLUR_RULES, UNIFORM_BLUR_NATIVE_NAMES),
+  glass: (effect) => checkFields(effect, GLASS_RULES),
   noise: (effect) => {
-    checkedNumber(effect.noiseSize, "noiseSize", NON_NEGATIVE);
-    checkedNumber(effect.density, "density", UNIT_INTERVAL);
-    if (effect.variant.type === "multitone")
-      checkedNumber(effect.variant.opacity, "opacity", UNIT_INTERVAL);
-    return makeCssEffect(effect);
+    checkFields(effect, NOISE_NUMBER_RULES);
+    if (effect.variant.type === "multitone") NOISE_OPACITY(effect.variant.opacity, "opacity");
   },
-  texture: (effect) => (checkFields(effect, TEXTURE_RULES), makeCssEffect(effect)),
-  progressiveLayerBlur: checkProgressive,
-  progressiveBackgroundBlur: checkProgressive,
+  texture: (effect) => checkFields(effect, TEXTURE_RULES),
+  progressiveLayerBlur: (effect) =>
+    checkFields(effect, PROGRESSIVE_BLUR_RULES, PROGRESSIVE_NATIVE_NAMES),
+  progressiveBackgroundBlur: (effect) =>
+    checkFields(effect, PROGRESSIVE_BLUR_RULES, PROGRESSIVE_NATIVE_NAMES),
 };
 
 // ---- print ----
