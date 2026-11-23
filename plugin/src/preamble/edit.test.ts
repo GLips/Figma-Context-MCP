@@ -404,7 +404,8 @@ test("a LINE's `width` is its length: it fills under a column, and nothing else 
   await edit("rule", { width: 40 });
   assert.equal(line.width, 40);
   await assert.rejects(edit("rule", { width: "hug" }), /"hug" and "N%" have no meaning on a line/);
-  await assert.rejects(edit("rule", { width: "80" } as never), /width: .*must be a number/);
+  await assert.rejects(edit("rule", { width: "80" } as never), /width: .*expected a number, "Npx", "fill" or \{ variable \} — a bare number in a string other than 0 needs px/);
+  await assert.rejects(edit("rule", { width: "50%" } as never), /width: .*expected a number, "Npx", "fill" or \{ variable \}/);
   // Out of the flow nothing supplies the length.
   await render({ type: "FRAME", width: 100, height: 100, children: [{ type: "LINE", key: "loose", width: 20 }] });
   await assert.rejects(edit("loose", { width: "fill" }), /a LINE fills only as an in-flow child of a row or column/);

@@ -28,8 +28,16 @@ const LENGTH_FORM: Readonly<Record<CssLengthKind, string>> = {
   percent: '"N%"',
 };
 
-function lengthForms(kinds: readonly CssLengthKind[], jsNumber: boolean): string {
-  const forms = [...(jsNumber ? ["a number"] : []), ...kinds.map((kind) => LENGTH_FORM[kind])];
+function lengthForms(
+  kinds: readonly CssLengthKind[],
+  jsNumber: boolean,
+  extraForms: readonly string[] = [],
+): string {
+  const forms = [
+    ...(jsNumber ? ["a number"] : []),
+    ...kinds.map((kind) => LENGTH_FORM[kind]),
+    ...extraForms,
+  ];
   return forms.length > 1
     ? `${forms.slice(0, -1).join(", ")} or ${forms[forms.length - 1]}`
     : forms[0];
@@ -46,8 +54,9 @@ function refuseLength(
   value: CssComponentValue,
   kinds: readonly CssLengthKind[],
   jsNumber: boolean,
+  extraForms: readonly string[] = [],
 ): CssValueError {
-  const forms = lengthForms(kinds, jsNumber);
+  const forms = lengthForms(kinds, jsNumber, extraForms);
   const hint =
     value.kind === "number" && kinds.includes("px")
       ? " — a bare number in a string other than 0 needs px"
@@ -61,6 +70,7 @@ function readCssLength<K extends CssLengthKind>(
   value: CssComponentValue,
   kinds: readonly K[],
   jsNumber = false,
+  extraForms: readonly string[] = [],
 ): CssLength<K> {
   const allowed: readonly CssLengthKind[] = kinds;
   const read = (): CssLength | undefined => {
@@ -73,7 +83,7 @@ function readCssLength<K extends CssLengthKind>(
     return undefined;
   };
   const length = read();
-  if (!length) throw refuseLength(text, value, kinds, jsNumber);
+  if (!length) throw refuseLength(text, value, kinds, jsNumber, extraForms);
   return length as CssLength<K>;
 }
 
@@ -95,17 +105,19 @@ export function parseCssLength<K extends CssLengthKind>(
 
 /**
  * A length word's value as an author writes it: a JS number is px, as every flcm number is, and
- * text is one CSS length in `kinds`.
+ * text is one CSS length in `kinds`. A word that also takes keywords (`"fill"`, a variable) checks
+ * them first and names them in `extraForms`, so a refusal lists everything the word takes.
  */
 export function parseCssLengthInput<K extends CssLengthKind>(
   value: unknown,
   kinds: readonly K[],
+  extraForms: readonly string[] = [],
 ): CssLength<K | "px"> {
   if (typeof value === "number" && Number.isFinite(value))
     return makeCssLength("px", value) as CssLength<"px">;
-  const forms = lengthForms(kinds, true);
+  const forms = lengthForms(kinds, true, extraForms);
   if (typeof value !== "string") throw CssValueError.notText(value, forms);
-  return readCssLength<K | "px">(value, onlyValue(value, forms), kinds, true);
+  return readCssLength<K | "px">(value, onlyValue(value, forms), kinds, true, extraForms);
 }
 
 /** A px word's value: a number, or one `Npx` (or unitless 0) in text. */

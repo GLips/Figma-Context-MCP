@@ -58,15 +58,10 @@ export function pxAt(path: string): (literal: unknown) => number {
   return (literal) => locatedParse(() => parseCssPxInput(literal), path);
 }
 
-// A size or coordinate: a number or "Npx", or "N%" of the parent. A site whose word takes other
-// values too ("fill", a variable) gives `refusal`, the whole "must be …" phrase listing them all.
-function locatedSizeLength(value: unknown, path: string, refusal?: string) {
-  try {
-    return parseCssLengthInput(value, ["px", "percent"]);
-  } catch (cause) {
-    if (!refusal) throw locateFailure(cause, { path });
-    throw new FlcmError("authoring", refusal + " — got " + JSON.stringify(value) + ".", { path });
-  }
+// A size or coordinate: a number or "Npx", or "N%" of the parent. A word that takes keywords too
+// names them in `extraForms`, so the codec's refusal lists everything it takes.
+function locatedSizeLength(value: unknown, path: string, extraForms: readonly string[] = []) {
+  return locatedParse(() => parseCssLengthInput(value, ["px", "percent"], extraForms), path);
 }
 
 function padEdges(pad: PadInput, at: string): Edges<Bindable> {
@@ -108,7 +103,7 @@ function applySizing(props: SizeProps, layout: WriteLayout, at: string): void {
     // A number or "Npx" is a fixed size; "N%" is a fixed px once resolved against the parent (the
     // bridge folds it in at render), so it sizes "fixed" and carries only the percent intent here.
     else {
-      const size = locatedSizeLength(val, at + "." + dim, 'must be a number, "Npx", "N%", "fill", "hug", or { variable }');
+      const size = locatedSizeLength(val, at + "." + dim, ['"fill"', '"hug"', "{ variable }"]);
       sz[key] = "fixed";
       if (size.kind === "percent") pct[dim] = size.value;
       else dims[dim] = size.value;
@@ -307,11 +302,10 @@ function compileLineWidth(props: Pick<LineProps, "width">, at: string): WriteLay
   if (w == null) return undefined;
   if (w === "fill") return { sizing: { horizontal: "fill" } };
   if (isVariableInput(w)) return { sizing: { horizontal: "fixed" }, dimensions: { width: compileVariableRef(w, at + ".width", "FLOAT") } };
-  const length = w === "hug" ? undefined : locatedSizeLength(w, at + ".width", 'a LINE\'s width must be a number, "Npx", "fill", or { variable }');
-  if (!length || length.kind === "percent") {
+  if (w === "hug") {
     throw new FlcmError("authoring", 'a LINE\'s width is its length — "hug" and "N%" have no meaning on a line, which has no content to hug and no cell to measure against. Use a number, or "fill" under a row or column. Got ' + JSON.stringify(w) + ".", { path: at + ".width" });
   }
-  const px = length.value;
+  const px = locatedParse(() => parseCssLengthInput(w, ["px"], ['"fill"', "{ variable }"]), at + ".width").value;
   // The sizing intent must say "fixed": the parent policy’s clearFill keys the un-fill off it, so a width edit on a
   // live line someone set to grow (layoutGrow 1 — authorable in the Figma UI, not in flcm) actually takes
   // over from the fill.

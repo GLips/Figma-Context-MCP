@@ -74,7 +74,7 @@ test("pixel metrics work for dimensions and position; unsupported units reject",
   const out = await render({ type: "FRAME", width: "320px", height: 200, left: "16px", top: 8 });
   const node = await figma.getNodeByIdAsync(out.id);
   assert.deepEqual([node.width, node.height, node.x, node.y], [320, 200, 16, 8]);
-  await assert.rejects(render({ type: "FRAME", width: "20em" }), { kind: "authoring", path: "flcm.render.spec.width", message: /must be a number, "Npx".*got "20em"/ });
+  await assert.rejects(render({ type: "FRAME", width: "20em" }), { kind: "authoring", path: "flcm.render.spec.width", message: /"20em".*expected a number, "Npx", "N%", "fill", "hug" or \{ variable \}/ });
   await assert.rejects(render({ type: "FRAME", left: "20vw" }), { kind: "authoring", path: "flcm.render.spec.left", message: /expected a number, "Npx" or "N%"/ });
 });
 
@@ -117,7 +117,7 @@ test("a read artboard pastes back at its size, and \"contextual\" is no size", a
   assert.deepEqual([copy.width, copy.height], [402, 874]);
   await assert.rejects(
     render({ type: "FRAME", width: "contextual" as never, height: 10 }),
-    { kind: "authoring", path: "flcm.render.spec.width", message: /must be a number/ },
+    { kind: "authoring", path: "flcm.render.spec.width", message: /"contextual".*expected a number/ },
   );
   // A fill authored onto a page has nothing to fill and no recorded size to fall back on.
   await assert.rejects(render({ type: "FRAME", width: "fill", height: 80 }), /a page has no bounded size/);
