@@ -87,12 +87,22 @@ export interface PrintedCssBeyondEffects {
 export type PrintedCssEffects = PrintedCssStringEffects & PrintedCssBeyondEffects;
 
 /**
- * What a write takes: the printed bag, with every beyond-CSS field optional (a gap takes its
- * default). A partial noise is a union of partials, so its type still decides its extra field.
+ * A noise as a write takes it: every field optional, a missing type meaning monotone. Each extra
+ * field types only beside the type it belongs to, as the codec refuses it anywhere else.
  */
+export type CssNoiseInput = Partial<PrintedCssNoiseBase> &
+  (
+    | { type?: "monotone"; secondaryColor?: never; opacity?: never }
+    | { type: "duotone"; secondaryColor?: string; opacity?: never }
+    | { type: "multitone"; opacity?: number; secondaryColor?: never }
+  );
+
+/** What a write takes: the printed bag, with every beyond-CSS field optional (a gap takes its default). */
 export type CssEffectsInput = PrintedCssStringEffects & {
-  [K in keyof PrintedCssBeyondEffects]?: Partial<NonNullable<PrintedCssBeyondEffects[K]>>;
-};
+  [K in Exclude<keyof PrintedCssBeyondEffects, "noise">]?: Partial<
+    NonNullable<PrintedCssBeyondEffects[K]>
+  >;
+} & { noise?: CssNoiseInput };
 
 // Records, not arrays, so a key added to a printed shape fails to compile here until it is listed.
 const STRING_EFFECT_KEYS: Readonly<Record<keyof PrintedCssStringEffects, true>> = {

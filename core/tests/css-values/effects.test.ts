@@ -5,6 +5,7 @@ import {
   CssValueError,
   parseCssEffectsBag,
   printCssEffectStack,
+  type CssEffectsInput,
 } from "../../src/css-values/index.js";
 import type { SnapshotEffect } from "../../src/snapshot.js";
 
@@ -201,5 +202,20 @@ describe("the CSS effects codec", () => {
       printCssEffectStack([cssEffectFromNativeAlias({ ...glass, lightIntensity: 1 })], frame).glass
         ?.lightIntensity,
     ).toBe(1);
+  });
+});
+
+describe("the noise input type", () => {
+  it("types secondaryColor and opacity only beside the noise type they belong to", () => {
+    const accepted: CssEffectsInput["noise"][] = [
+      {},
+      { type: "duotone", secondaryColor: "red" },
+      { type: "multitone", opacity: 0.3 },
+    ];
+    // @ts-expect-error: a noise with no type is monotone, which has no secondaryColor
+    const noType: CssEffectsInput["noise"] = { secondaryColor: "red" };
+    // @ts-expect-error: only a multitone noise has an opacity
+    const duotone: CssEffectsInput["noise"] = { type: "duotone", opacity: 0.3 };
+    expect(accepted.length + [noType, duotone].length).toBe(5);
   });
 });
