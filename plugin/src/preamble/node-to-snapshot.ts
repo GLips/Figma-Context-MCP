@@ -278,6 +278,8 @@ export interface SceneNodeLike {
   readonly characters?: string;
   readonly textAlignHorizontal?: string;
   readonly textAlignVertical?: string;
+  readonly textTruncation?: string;
+  readonly maxLines?: number | null;
   readonly getStyledTextSegments?: (
     fields: Array<keyof Omit<SceneTextSegment, "characters">>,
   ) => ReadonlyArray<SceneTextSegment>;
@@ -789,6 +791,8 @@ function decodeSceneText(node: SceneNodeLike): SnapshotText {
   const base: SnapshotTextStyle = segments.length ? decodeSegmentStyle(segments[0]) : {};
   if (node.textAlignHorizontal !== undefined) base.textAlignHorizontal = node.textAlignHorizontal;
   if (node.textAlignVertical !== undefined) base.textAlignVertical = node.textAlignVertical;
+  if (node.textTruncation !== undefined) base.textTruncation = node.textTruncation;
+  if (node.maxLines != null) base.maxLines = node.maxLines;
 
   // Accumulated per line, projected onto SnapshotText's parallel arrays at the end.
   interface SceneLine {
