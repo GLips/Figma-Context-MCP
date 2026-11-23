@@ -20,6 +20,7 @@ import { warnings } from "./warnings.js";
 import { mapInBatches } from "./batches.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
+import { emptySceneReadTimings, recordSceneReadPhases, timeSceneReadPhase, type SceneReadTimings } from "./read-phases.js";
 import { ARTBOARD_READ_NOTE, simplify, project, projectNames, projectReadNode, readHasArtboard, type SimplifiedNode } from "@framelink/core";
 
 /**
@@ -54,10 +55,15 @@ async function simplifyScene(
   categories?: ReadonlyMap<string, string>,
   inContext = false,
 ): Promise<import("@framelink/core").SimplifyResult> {
-  const full = await simplifyLive(node, unreadable, categories, inContext, await readCommentCounts());
-  for (const node of full.nodes) registerNode(node);
-  for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
-  registerRead(full.components, () => project(full).components);
+  const timings = emptySceneReadTimings();
+  const comments = await timeSceneReadPhase("comments", timings, readCommentCounts);
+  const full = await simplifyLive(node, unreadable, categories, inContext, comments, timings);
+  await timeSceneReadPhase("register", timings, () => {
+    for (const node of full.nodes) registerNode(node);
+    for (const entry of Object.values(full.components)) for (const node of entry.children ?? []) registerNode(node);
+    registerRead(full.components, () => project(full).components);
+  });
+  recordSceneReadPhases(1, timings);
   return full;
   function registerNode(node: SimplifiedNode): void {
     registerRead(node, () => projectNames(projectReadNode(node, full)));
@@ -70,7 +76,8 @@ async function simplifyLive(
   unreadable: UnreadableSink,
   categories: ReadonlyMap<string, string> | undefined,
   inContext: boolean,
-  comments?: CommentCounts,
+  comments: CommentCounts,
+  timings: SceneReadTimings,
 ): Promise<import("@framelink/core").SimplifyResult> {
   const parent = node.parent;
   return readSceneDesign([sceneView(node)], {
@@ -79,6 +86,7 @@ async function simplifyLive(
     annotationCategories: categories ?? await readAnnotationCategoryNames(),
     unreadable,
     comments,
+    timings,
   });
 }
 

@@ -20,6 +20,7 @@ import {
   type SceneTokenResolver,
   type UnreadableSink,
 } from "./node-to-snapshot.js";
+import { timeSceneReadPhase, type SceneReadTimings } from "./read-phases.js";
 
 /** Unresolved comment threads per node id — the `comments: n` on read results. */
 export type CommentCounts = ReadonlyMap<string, number>;
@@ -32,31 +33,36 @@ export interface SceneReadOptions {
   /** Collects the ids the walk had to omit; the caller reports them. */
   unreadable?: UnreadableSink;
   comments?: CommentCounts;
+  /** Where each phase's time is added, for a caller that reports it (read-phases.ts). */
+  timings?: SceneReadTimings;
 }
 
 /** Every root read together, as siblings: one component catalog, one compression pass. */
 export async function readSceneDesign(
   roots: readonly SceneNodeLike[],
-  { parent, resolveToken, annotationCategories, unreadable, comments }: SceneReadOptions,
+  { parent, resolveToken, annotationCategories, unreadable, comments, timings }: SceneReadOptions,
 ): Promise<SimplifyResult> {
   const mainComponents: MainComponentSink = new Map();
   const snapshots: NodeSnapshot[] = [];
-  for (const root of roots) {
-    snapshots.push(
-      await sceneNodeToSnapshot(root, resolveToken, mainComponents, annotationCategories, unreadable, parent),
-    );
-  }
-  const componentDefinitions = await offTreeDefinitions(
-    snapshots,
-    mainComponents,
-    annotationCategories,
-    resolveToken,
-  );
-  if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
-  return simplify(snapshots, {
-    componentDefinitions,
-    placement: parent && scenePlacement(parent),
+  await timeSceneReadPhase("snapshot", timings, async () => {
+    for (const root of roots) {
+      snapshots.push(
+        await sceneNodeToSnapshot(root, resolveToken, mainComponents, annotationCategories, unreadable, parent),
+      );
+    }
   });
+  const componentDefinitions = await timeSceneReadPhase("definitions", timings, () =>
+    offTreeDefinitions(snapshots, mainComponents, annotationCategories, resolveToken),
+  );
+  await timeSceneReadPhase("comments", timings, () => {
+    if (comments?.size) for (const snapshot of snapshots) attachCommentCounts(snapshot, comments);
+  });
+  return timeSceneReadPhase("simplify", timings, () =>
+    simplify(snapshots, {
+      componentDefinitions,
+      placement: parent && scenePlacement(parent),
+    }),
+  );
 }
 
 /**
