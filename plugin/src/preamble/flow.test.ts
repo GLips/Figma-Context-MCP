@@ -32,6 +32,18 @@ function child(figma: any, parent: any, name: string) {
   return frame;
 }
 
+function variantSet(figma: any, name: string, values: string[]) {
+  const members = values.map((value) => {
+    const component = figma.createComponent();
+    component.name = value;
+    figma.currentPage.appendChild(component);
+    return component;
+  });
+  const set = figma.combineAsVariants(members, figma.currentPage);
+  set.name = name;
+  return { set, members };
+}
+
 // The plugin API's own shapes: durations and timers in seconds.
 const EASE_OUT = { type: "EASE_OUT" };
 const click = (destinationId: string, transition: object | null = null) => ({
@@ -173,19 +185,8 @@ test("a broken branch never hides its working sibling, and a link with no trigge
 test("a variant change names its set only when it changes another component's than its own", async () => {
   const figma = setup();
   const home = screen(figma, "Home");
-  const variants = (name: string, values: string[]) => {
-    const members = values.map((value) => {
-      const component = figma.createComponent();
-      component.name = value;
-      figma.currentPage.appendChild(component);
-      return component;
-    });
-    const set = figma.combineAsVariants(members, figma.currentPage);
-    set.name = name;
-    return { set, members };
-  };
-  const toggle = variants("Toggle", ["State=Off", "State=On"]);
-  const card = variants("Card", ["Size=Small", "Size=Large"]);
+  const toggle = variantSet(figma, "Toggle", ["State=Off", "State=On"]);
+  const card = variantSet(figma, "Card", ["Size=Small", "Size=Large"]);
   const nested = toggle.members[0].createInstance();
   card.members[0].appendChild(nested);
   const change = (destinationId: string) => ({ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId, navigation: "CHANGE_TO", transition: null }] });
@@ -198,6 +199,32 @@ test("a variant change names its set only when it changes another component's th
     { on: "click", variant: { State: "On" } },
     { on: "click", variant: { Size: "Large" }, of: card.set.id },
   ]);
+});
+
+test("a state a variant change shows lists its links once, and they count for the screen holding the instance", async () => {
+  const figma = setup();
+  const home = screen(figma, "Home");
+  const settings = screen(figma, "Settings");
+  const menu = variantSet(figma, "Menu", ["State=Closed", "State=Open"]);
+  const [closed, open] = menu.members;
+  const toggle = child(figma, closed, "Toggle");
+  const item = child(figma, open, "Settings item");
+  await toggle.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: open.id, navigation: "CHANGE_TO", transition: null }] }]);
+  await item.setReactionsAsync([click(settings.id)]);
+  await settings.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+  home.appendChild(closed.createInstance());
+  figma.currentPage.flowStartingPoints = [{ nodeId: home.id, name: "App" }];
+
+  const flow = await flcm.flow();
+
+  assert.deepEqual(flow.screens[0], { id: home.id, name: "Home", inherits: [closed.id] });
+  assert.deepEqual(flow.components, [
+    { id: closed.id, name: "Menu, State=Closed", links: [{ from: { id: toggle.id, name: "Toggle" }, on: "click", variant: { State: "Open" } }] },
+    { id: open.id, name: "Menu, State=Open", links: [{ from: { id: item.id, name: "Settings item" }, on: "click", go: settings.id }] },
+  ]);
+  // Only the open menu's item reaches Settings, and Home holds the menu.
+  assert.deepEqual(flow.deadEnds, []);
+  assert.deepEqual(flow.unreachable, []);
 });
 
 test("a section scopes screens and starts, names a screen outside it, and anything else is refused with the fix", async () => {

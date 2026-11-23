@@ -108,6 +108,10 @@ export interface FlowSnapshot {
   sources: FlowSnapshotSource[];
   /** The main component of each outermost instance a source sits in, or null when it can't be read (a library's). */
   instanceComponents: Record<string, string | null>;
+  /**
+   * Each readable main component an instance in scope draws from, and every variant a variant change
+   * reaches from those or from a source, transitively.
+   */
   components: Record<string, FlowSnapshotComponent>;
   /** Every id a reaction names; null when no live node has it. */
   destinations: Record<string, FlowSnapshotDestination | null>;
@@ -457,7 +461,9 @@ export function flowLinkWords(
 type FlowEdge =
   // `to` is the node it names, null when it names none.
   | { kind: "navigate" | "swap" | "overlay" | "scroll"; to: string | null }
-  | { kind: "back" | "close" | "url" | "change-state" | "other" };
+  // `state` is the variant it switches to, null when it names none.
+  | { kind: "change-state"; state: string | null }
+  | { kind: "back" | "close" | "url" | "other" };
 
 /**
  * Every edge a reaction's actions may take. A conditional's branches are alternatives and actions
@@ -498,8 +504,16 @@ function nodeEdge(action: Extract<FlowSnapshotAction, { type: "NODE" }>): FlowEd
     // A variant change is never broken: on a library component's instance its variants may not
     // resolve in this file at all, and a missing one changes nothing anyway.
     case "CHANGE_TO":
-      return { kind: "change-state" };
+      return { kind: "change-state", state: to };
   }
+}
+
+/**
+ * The variants a reaction's actions may switch to. Each one's own links go live once it shows, so
+ * the producer reads every variant this reaches, and the core counts their links.
+ */
+export function flowVariantChangesOf(actions: readonly FlowSnapshotAction[]): (string | null)[] {
+  return flowEdgesOf(actions).flatMap((edge) => (edge.kind === "change-state" ? [edge.state] : []));
 }
 
 /**
@@ -546,6 +560,43 @@ function unchangedInstances(snapshot: FlowSnapshot): Map<string, FlowSnapshotCom
     if (matches) unchanged.set(instanceId, component);
   }
   return unchanged;
+}
+
+/**
+ * The component states each canvas node can switch an instance into: the variants its links change
+ * to, then theirs, transitively. A state's links fire on the screen holding the instance, so a menu
+ * whose open state links onward is no dead end. The main component of an instance already on that
+ * node is left out: what it fires there is what that instance's own sources show, overrides included.
+ */
+function componentStatesOn(
+  snapshot: FlowSnapshot,
+  edgesOn: ReadonlyMap<string, FlowEdge[]>,
+  firing: (reactions: readonly FlowSnapshotReaction[]) => FlowEdge[],
+): Map<string, string[]> {
+  const shownMains = new Map<string, Set<string>>();
+  for (const source of snapshot.sources) {
+    const instanceId = flowInstanceIdOf(source);
+    const mainId = instanceId ? snapshot.instanceComponents[instanceId] : undefined;
+    if (mainId)
+      shownMains.set(source.canvasId, (shownMains.get(source.canvasId) ?? new Set()).add(mainId));
+  }
+  const statesOf = (edges: readonly FlowEdge[]) =>
+    edges.flatMap((edge) => (edge.kind === "change-state" && edge.state ? [edge.state] : []));
+  const statesOn = new Map<string, string[]>();
+  for (const [canvasId, edges] of edgesOn) {
+    const reached: string[] = [];
+    const pending = statesOf(edges);
+    while (pending.length) {
+      const stateId = pending.shift()!;
+      const state = snapshot.components[stateId];
+      if (!state || reached.includes(stateId) || shownMains.get(canvasId)?.has(stateId)) continue;
+      reached.push(stateId);
+      for (const node of Object.values(state.reactions))
+        pending.push(...statesOf(firing(node.reactions)));
+    }
+    if (reached.length) statesOn.set(canvasId, reached);
+  }
+  return statesOn;
 }
 
 // ---------------------------------------------------------------------------
@@ -595,13 +646,18 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
   // The checks count every reaction a screen holds, inherited ones included; one with no trigger
   // can't fire, so it adds no edge.
   const edgesOn = new Map<string, FlowEdge[]>();
+  const firing = (reactions: readonly FlowSnapshotReaction[]) =>
+    reactions.flatMap((reaction) => (reaction.trigger ? flowEdgesOf(reaction.actions) : []));
   for (const source of snapshot.sources)
-    for (const reaction of source.reactions)
-      if (reaction.trigger)
-        edgesOn.set(source.canvasId, [
-          ...(edgesOn.get(source.canvasId) ?? []),
-          ...flowEdgesOf(reaction.actions),
-        ]);
+    edgesOn.set(source.canvasId, [
+      ...(edgesOn.get(source.canvasId) ?? []),
+      ...firing(source.reactions),
+    ]);
+  const statesOn = componentStatesOn(snapshot, edgesOn, firing);
+  for (const [canvasId, stateIds] of statesOn)
+    for (const stateId of stateIds)
+      for (const node of Object.values(snapshot.components[stateId].reactions))
+        edgesOn.get(canvasId)!.push(...firing(node.reactions));
 
   const starts: FlowStart[] = snapshot.starts
     .filter((start) => inScope.has(start.nodeId))
@@ -663,7 +719,12 @@ export function describePrototypeFlow(snapshot: FlowSnapshot): PrototypeFlow {
       );
     else list({ screen: source.canvasId }, source.canvasId, source, source.reactions);
   }
-  const usedComponents = [...new Set([...inherits.values()].flatMap((ids) => [...ids]))];
+  const usedComponents = [
+    ...new Set([
+      ...[...inherits.values()].flatMap((ids) => [...ids]),
+      ...[...statesOn].flatMap(([canvasId, ids]) => (screenIds.has(canvasId) ? ids : [])),
+    ]),
+  ];
   for (const componentId of usedComponents)
     for (const [nodeId, node] of Object.entries(snapshot.components[componentId].reactions))
       list({ component: componentId }, componentId, { id: nodeId, ...node }, node.reactions);

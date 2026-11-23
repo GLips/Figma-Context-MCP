@@ -17,7 +17,7 @@ import { sceneFigma as figma } from "./scene-access.js";
 import { resolveTarget } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 import {
-  describePrototypeFlow, flowInstanceIdOf, isCanvasLevelParentType,
+  describePrototypeFlow, flowInstanceIdOf, flowVariantChangesOf, isCanvasLevelParentType,
   type FlowSnapshot, type FlowSnapshotAction, type FlowSnapshotReaction, type FlowSnapshotTrigger, type PrototypeFlow, type SnapshotEasing, type SnapshotTransition,
 } from "@framelink/core";
 import type { Target } from "./ir.js";
@@ -61,6 +61,25 @@ export async function flow(target?: Target): Promise<PrototypeFlow> {
     }
     instanceComponents[instanceId] = main.id;
     if (!components[main.id]) components[main.id] = await decodeComponent(main);
+  }
+
+  // A variant change shows another state of a component, and that state's links go live with it, so
+  // every variant one reaches is read too, each once. A library's can't be read here.
+  const changesOf = (reactionLists: readonly (readonly FlowSnapshotReaction[])[]) =>
+    reactionLists.flatMap((reactions) => reactions.flatMap((reaction) => flowVariantChangesOf(reaction.actions)));
+  const componentReactions = (component: FlowSnapshot["components"][string]) => Object.values(component.reactions).map((node) => node.reactions);
+  const pendingStates = changesOf([...sources.map((source) => source.reactions), ...Object.values(components).flatMap(componentReactions)]);
+  const unreadable = new Set<string>();
+  while (pendingStates.length) {
+    const id = pendingStates.shift()!;
+    if (!id || components[id] || unreadable.has(id)) continue;
+    const node = await figma.getNodeByIdAsync(id);
+    if (!node || node.removed || node.type !== "COMPONENT" || node.remote) {
+      unreadable.add(id);
+      continue;
+    }
+    components[id] = await decodeComponent(node);
+    pendingStates.push(...changesOf(componentReactions(components[id])));
   }
 
   const destinations: FlowSnapshot["destinations"] = {};
@@ -130,16 +149,11 @@ function describeDestination(node: SceneNode): FlowSnapshot["destinations"][stri
 // The set a variant change on `node` changes unless it names another: its nearest instance's or
 // component's. Read only for a node that changes a variant, since an instance's costs a lookup.
 async function variantSetFacts(node: BaseNode, reactions: readonly FlowSnapshotReaction[]): Promise<{ variantSetId?: string }> {
-  if (!reactions.some((reaction) => changesVariant(reaction.actions))) return {};
+  if (!reactions.some((reaction) => flowVariantChangesOf(reaction.actions).length)) return {};
   let at: BaseNode | null = node;
   while (at && at.type !== "INSTANCE" && at.type !== "COMPONENT") at = at.parent;
   const component = at?.type === "INSTANCE" ? await at.getMainComponentAsync() : at;
   return component?.parent?.type === "COMPONENT_SET" ? { variantSetId: component.parent.id } : {};
-}
-
-function changesVariant(actions: readonly FlowSnapshotAction[]): boolean {
-  return actions.some((action) =>
-    action.type === "CONDITIONAL" ? action.blocks.some((block) => changesVariant(block.actions)) : action.type === "NODE" && action.navigation === "CHANGE_TO");
 }
 
 function destinationIdsOf(actions: readonly FlowSnapshotAction[]): string[] {
