@@ -27,30 +27,19 @@ import {
   UNIT_CSS_BOX,
   type CssBlendMode,
   type CssBox,
-  type GradientType,
+  type PrintedCssGradientLeaf,
+  type PrintedCssSolidLeaf,
 } from "../css-values/index.js";
 
 export type { SimplifiedImageFill, SimplifiedPatternFill } from "./style/image.js";
 
 import type { SimplifiedPatternFill } from "./style/image.js";
 
-/** A gradient layer: its CSS, and the Figma type that keeps a diamond a diamond. */
-export type SimplifiedGradientFill = {
-  type: GradientType;
-  gradient: string;
-  /** CSS blend keyword (background-blend-mode); absent means normal. */
-  blendMode?: CssBlendMode;
-};
+/** A gradient layer, as the paint codec prints one. */
+export type SimplifiedGradientFill = PrintedCssGradientLeaf;
 
-/**
- * A solid that blends with its backdrop, so it can't be a bare color string. A
- * normal-blend solid is always the bare string.
- */
-export type SimplifiedSolidFill = {
-  type: "SOLID";
-  color: string;
-  blendMode: CssBlendMode;
-};
+/** A blended solid, as the paint codec prints one; a normal-blend solid is a bare color string. */
+export type SimplifiedSolidFill = PrintedCssSolidLeaf;
 
 /**
  * A variable-bound solid that can't be a bare reference: it carries a paint opacity or a blend the

@@ -68,11 +68,42 @@ export type CssPaint = CssBranded<
 /** A paint a Figma writer can take as it is: nothing left to resolve against a box. */
 export type ResolvedCssPaint = Extract<CssPaint, { kind: "solid" | "handleGradient" }>;
 
+/**
+ * A solid that blends with its backdrop, so it can't be a bare color string. A normal-blend solid
+ * is always the bare string.
+ */
+export interface PrintedCssSolidLeaf {
+  type: "SOLID";
+  color: string;
+  blendMode: CssPaintBlendMode;
+}
+
+/** A gradient layer: its CSS, and the Figma type that keeps a diamond a diamond. */
+export interface PrintedCssGradientLeaf {
+  type: GradientType;
+  gradient: string;
+  /** CSS blend keyword (background-blend-mode); absent means normal. */
+  blendMode?: CssPaintBlendMode;
+}
+
 /** A paint as the read prints it: a bare colour, a blended solid, or a gradient leaf. */
-export type PrintedCssPaint =
-  | string
-  | { type: "SOLID"; color: string; blendMode: CssPaintBlendMode }
-  | { type: GradientType; gradient: string; blendMode?: CssPaintBlendMode };
+export type PrintedCssPaint = string | PrintedCssSolidLeaf | PrintedCssGradientLeaf;
+
+// Records, not arrays, so a field added to a leaf fails to compile here until it is listed.
+const SOLID_LEAF_FIELDS: Readonly<Record<keyof PrintedCssSolidLeaf, true>> = {
+  type: true,
+  color: true,
+  blendMode: true,
+};
+const GRADIENT_LEAF_FIELDS: Readonly<Record<keyof PrintedCssGradientLeaf, true>> = {
+  type: true,
+  gradient: true,
+  blendMode: true,
+};
+
+/** Every key parseCssPaintLeaf reads on each leaf, for the caller that refuses the rest. */
+export const CSS_SOLID_LEAF_KEYS: readonly string[] = Object.keys(SOLID_LEAF_FIELDS);
+export const CSS_GRADIENT_LEAF_KEYS: readonly string[] = Object.keys(GRADIENT_LEAF_FIELDS);
 
 const makeCssPaint = (
   value: CssSolidPaintValue | CssGradientPaintValue | CssHandleGradientPaintValue,

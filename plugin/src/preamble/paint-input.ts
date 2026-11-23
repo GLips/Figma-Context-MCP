@@ -8,7 +8,7 @@
 // (ADR 0015: accepted, never documented).
 
 import {
-  cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, CssValueError, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
+  CSS_GRADIENT_LEAF_KEYS, CSS_SOLID_LEAF_KEYS, cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, CssValueError, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
   type GradientType,
 } from "@framelink/core";
 import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint } from "./ir.js";
@@ -63,8 +63,8 @@ function cssPaintLeaf(leaf: Record<string, unknown>, keys: ReadonlySet<string>, 
   }
 }
 
-const SOLID_LEAF_KEYS: ReadonlySet<string> = new Set(["type", "color", "blendMode"]);
-const GRADIENT_LEAF_KEYS: ReadonlySet<string> = new Set(["type", "gradient", "blendMode"]);
+const SOLID_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_SOLID_LEAF_KEYS);
+const GRADIENT_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_GRADIENT_LEAF_KEYS);
 const BOUND_SOLID_KEYS: ReadonlySet<string> = new Set(["type", "color", "opacity", "blendMode"]);
 
 function located<T>(parse: () => T, path: string): T {

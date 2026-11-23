@@ -33,7 +33,7 @@ import type { WriteAnnotation } from "./annotations.js";
 import type {
   SimplifiedComponentEntry, SimplifiedDimension, SimplifiedLayout, SimplifiedNode,
   SimplifiedEffects, SimplifiedFill, SimplifiedTextStyle, StyleReference, VariableReference,
-  CssPaint, FigmaBlendModeName, GradientType,
+  CssBlendMode, CssPaint, FigmaBlendModeName, PrintedCssGradientLeaf, PrintedCssSolidLeaf,
 } from "@framelink/core";
 
 // The node types createable through the plugin API, enumerated explicitly. Not every figma-mcp/REST
@@ -171,9 +171,10 @@ export function paintSitesOf(props: WriteProps): PaintSite[] {
 // { type, gradient } / { type: "SOLID", color, blendMode } objects, a variable, a read image fill, or
 // what flcm.image() returns. `blendMode` on a read-form leaf is a CSS blend keyword. They live here
 // (the figma-free type hub) so the schema can source them without the parsers. ----
-export interface WriteGradientFill { type: GradientType; gradient: string; blendMode?: string }
-// The read's spelling of a solid that doesn't blend normally — a normal solid is a bare color string.
-interface ReadSolidFill { type: "SOLID"; color: string; blendMode?: string }
+// Both are the codec's printed leaves, taken as input: a blend may also be written as normal (or
+// omitted on a solid), which the read never prints.
+export type WriteGradientFill = Omit<PrintedCssGradientLeaf, "blendMode"> & { blendMode?: CssBlendMode };
+type ReadSolidFill = Omit<PrintedCssSolidLeaf, "blendMode"> & { blendMode?: CssBlendMode };
 // The read shape's image-fill leaf. Named here (rather than sniffed inline at the parser) so the
 // normalizer can type what it hands back; the extra read-only keys it carries (css hints,
 // imageDownloadArguments) are irrelevant to the parse and deliberately unnamed.
