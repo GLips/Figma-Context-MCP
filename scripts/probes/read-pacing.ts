@@ -90,7 +90,7 @@ function setFigmaVisible(visible: boolean): boolean {
 
 /**
  * How a write meets the read of a probe frame big enough to pause: an flcm verb unawaited beside it
- * or awaited before it, or a raw figma write landing at the read's first pause, which only its change
+ * or awaited before it, or a raw figma write landing at a pause 300 ms in, which only its change
  * event reveals, as a person's edit would be.
  */
 type WriteMeetsRead = "verb beside" | "verb before" | "raw beside";
@@ -100,7 +100,7 @@ function ownWriteCode(probe: LiveProbe, target: "taken" | "apart", write: WriteM
   const run = {
     "verb beside": `await Promise.all([flcm.get(read.id), flcm.edit(${node}.id, { width: 321 })]);`,
     "verb before": `await flcm.edit(${node}.id, { width: 321 });\nawait flcm.get(read.id);`,
-    "raw beside": `await Promise.all([flcm.get(read.id), new Promise((resolve) => setTimeout(resolve, 0)).then(() => { ${node}.name = "renamed mid-read"; })]);`,
+    "raw beside": `await Promise.all([flcm.get(read.id), new Promise((resolve) => setTimeout(resolve, 300)).then(() => { ${node}.name = "renamed mid-read"; })]);`,
   }[write];
   return `
 const page = figma.root.children.find((p) => p.name === ${JSON.stringify(PAGE)});
