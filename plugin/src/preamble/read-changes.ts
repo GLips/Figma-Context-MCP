@@ -45,6 +45,7 @@ export interface ReadTaken {
  */
 const FIGMA_EVENT_DELAY_MS = 100;
 // Waited out as a read that could still count a change ends, so a change in its last stretch arrives.
+// Through the read's pauses, never a timer: a hidden window can stop firing the plugin's timers.
 const LAST_EVENTS_WAIT_MS = FIGMA_EVENT_DELAY_MS + 20;
 
 export interface ReadChangeWatch {
@@ -89,7 +90,7 @@ export function watchReadChanges(pace: ThreadPacer): ReadChangeWatch {
     async close(taken) {
       const wrote = committedVerbCount() !== committedAtStart;
       try {
-        if (madeDuringRead()) await new Promise((resolve) => setTimeout(resolve, LAST_EVENTS_WAIT_MS));
+        if (madeDuringRead()) for (const until = Date.now() + LAST_EVENTS_WAIT_MS; Date.now() < until; ) await pace.pauseNow();
       } finally {
         stop();
       }
