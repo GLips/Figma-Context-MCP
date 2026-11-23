@@ -15,9 +15,10 @@
 //      plugin/manifest.json with its own `id` and `name`; import that manifest in Figma once.
 //   2. Open that plugin in the file, then run, with a state dir of its own for pairing:
 //      FRAMELINK_STATE_DIR=<dir> PROBE_PAGE=Website pnpm probe:read-pacing
-//   3. Follow the prompts: one asks you to put Figma in the background, one to edit a layer mid-read.
+//   3. Nothing more by hand. For the background read the probe hides Figma's app for that one read
+//      (macOS, through System Events), and shows it again; elsewhere that read is skipped.
 
-import { createInterface } from "node:readline/promises";
+import { spawnSync } from "node:child_process";
 import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 
 const PAGE = process.env.PROBE_PAGE ?? "Website";
@@ -81,30 +82,36 @@ async function readPage(probe: LiveProbe, label: string): Promise<PageRead> {
   return { label, roundTripMs, timing, warnings, read: JSON.stringify(read) };
 }
 
-async function prompt(question: string): Promise<void> {
-  const lines = createInterface({ input: process.stdin, output: process.stdout });
-  await lines.question(`\n${question} [Enter] `);
-  lines.close();
+// Hide or show Figma's app: a hidden window is where Figma slows the plugin's timers.
+function setFigmaVisible(visible: boolean): boolean {
+  const script = `tell application "System Events" to set visible of process "Figma" to ${visible}`;
+  return spawnSync("osascript", ["-e", script]).status === 0;
 }
 
-// A probe frame big enough that its read pauses, and one apart from it. `write` is how the edit
-// meets the read: unawaited beside it, or awaited before it.
-function ownWriteCode(
-  probe: LiveProbe,
-  target: "taken" | "apart",
-  write: "beside" | "before",
-): string {
-  const edit = `flcm.edit(${target === "taken" ? "read.children[1500]" : "apart"}.id, { width: 321 })`;
+/**
+ * How a write meets the read of a probe frame big enough to pause: an flcm verb unawaited beside it
+ * or awaited before it, or a raw figma write landing at the read's first pause, which only its change
+ * event reveals, as a person's edit would be.
+ */
+type WriteMeetsRead = "verb beside" | "verb before" | "raw beside";
+
+function ownWriteCode(probe: LiveProbe, target: "taken" | "apart", write: WriteMeetsRead): string {
+  const node = target === "taken" ? "read.children[3000]" : "apart";
+  const run = {
+    "verb beside": `await Promise.all([flcm.get(read.id), flcm.edit(${node}.id, { width: 321 })]);`,
+    "verb before": `await flcm.edit(${node}.id, { width: 321 });\nawait flcm.get(read.id);`,
+    "raw beside": `await Promise.all([flcm.get(read.id), new Promise((resolve) => setTimeout(resolve, 0)).then(() => { ${node}.name = "renamed mid-read"; })]);`,
+  }[write];
   return `
 const page = figma.root.children.find((p) => p.name === ${JSON.stringify(PAGE)});
 await figma.setCurrentPageAsync(page);
 const read = figma.createFrame();
 read.name = ${JSON.stringify(probe.nodeName("read"))};
-for (let i = 0; i < 3000; i++) read.appendChild(figma.createRectangle());
+for (let i = 0; i < 6000; i++) read.appendChild(figma.createRectangle());
 const apart = figma.createFrame();
 apart.name = ${JSON.stringify(probe.nodeName("apart"))};
 apart.x = -10000;
-${write === "beside" ? `await Promise.all([flcm.get(read.id), ${edit}]);` : `await ${edit};\nawait flcm.get(read.id);`}
+${run}
 return null;`;
 }
 
@@ -126,17 +133,19 @@ void defineLiveProbe({
     await readPage(probe, "warm-up");
     const foreground = await readPage(probe, "foreground");
 
-    await prompt(
-      `Press Enter, then within ${BACKGROUND_LEAD_MS / 1000} s switch Figma to another tab or app, and leave it there until the next prompt.`,
-    );
-    await new Promise((resolve) => setTimeout(resolve, BACKGROUND_LEAD_MS));
-    const background = await readPage(probe, "background");
-    const same = foreground.read === background.read;
-    probe.log(`foreground and background reads ${same ? "match" : "DIFFER"}`);
+    // Hidden for this one read only: the person at the machine gets Figma back as soon as it ends.
+    let background: PageRead | null = null;
+    if (setFigmaVisible(false)) {
+      try {
+        await new Promise((resolve) => setTimeout(resolve, BACKGROUND_LEAD_MS));
+        background = await readPage(probe, "background");
+      } finally {
+        setFigmaVisible(true);
+      }
+    } else probe.log("background: couldn't hide Figma, so the background read is unverified");
+    const same = background ? (foreground.read === background.read ? "match" : "DIFFER") : "n/a";
+    probe.log(`foreground and background reads: ${same}`);
 
-    await prompt(
-      "Bring Figma back to the front, then press Enter: a read starts and is cancelled 3 s in.",
-    );
     const cancel = new AbortController();
     const cancelStarted = Date.now();
     setTimeout(() => cancel.abort(new Error("probe cancel")), CANCEL_AFTER_MS);
@@ -152,40 +161,35 @@ void defineLiveProbe({
 
     const writes: string[] = [];
     for (const [target, write, expected] of [
-      ["taken", "beside", "a warning"],
-      ["apart", "beside", "no warning"],
-      ["taken", "before", "no warning"],
+      ["taken", "verb beside", "a warning"],
+      ["apart", "verb beside", "no warning"],
+      ["taken", "verb before", "no warning"],
+      ["taken", "raw beside", "a warning"],
+      ["apart", "raw beside", "no warning"],
     ] as const) {
       const reply = await probe.execute(ownWriteCode(probe, target, write));
       const warned = reply.console.filter(
         (line) => line.includes("while it ran") || line.includes("while this read ran"),
       );
-      const line = `edit ${write} the read, on ${target === "taken" ? "a node it took" : "an unrelated frame"} (expect ${expected}): ${reply.errors ?? JSON.stringify(warned)}`;
+      const line = `${write} the read, on ${target === "taken" ? "a node it took" : "an unrelated frame"} (expect ${expected}): ${reply.errors ?? JSON.stringify(warned)}`;
       probe.log(line);
       writes.push(line);
       await probe.sweep();
     }
-
-    await prompt(
-      `Press Enter, then while the read runs (~${Math.round(foreground.timing.readMs / 1000)} s) move or rename any layer on "${PAGE}".`,
-    );
-    const byHand = await readPage(probe, "edited by hand");
 
     console.log(
       [
         "\n| read | read ms | unpaused est. ms | round trip ms | snapshot / definitions / simplify / register ms | pauses / paused ms | longest stretch ms | longest timer gap ms |",
         "|---|---|---|---|---|---|---|---|",
         row(foreground),
-        row(background),
-        row(byHand),
+        ...(background ? [row(background)] : []),
       ].join("\n"),
     );
     console.log(
       [
-        `\nforeground and background reads ${same ? "match" : "differ"}`,
+        `\nforeground and background reads: ${same}`,
         `cancel 3 s in: ${cancelOutcome}, answered ${cancelLagMs} ms later`,
         ...writes,
-        `edited by hand (expect a warning): ${JSON.stringify(byHand.warnings)}`,
       ].join("\n"),
     );
     return "see the table and lines above";
