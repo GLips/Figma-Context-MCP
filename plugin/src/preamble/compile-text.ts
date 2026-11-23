@@ -106,7 +106,7 @@ function rejectUnauthorableTextLeaves(c: object, at: string, refused: Record<str
 
 // What a text style sets on its own: the words refused beside `style` on a node, and refused on a run
 // of a node whose style this call sets (the queued style link would overwrite them).
-const TEXT_STYLE_COVERED_WORDS = [
+export const TEXT_STYLE_COVERED_WORDS = [
   "fontFamily", "fontWeight", "fontSize", "fontStyle", "lineHeight", "letterSpacing", "textDecoration",
   "textTransform", "fontVariant", "paragraphSpacing", "paragraphIndent", "listSpacing",
 ];

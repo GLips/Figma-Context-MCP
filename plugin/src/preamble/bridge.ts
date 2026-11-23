@@ -40,7 +40,7 @@ import { warnBackgroundBlurWithoutFill } from "./background-blur-diagnostics.js"
 // noise without safety.
 
 import { applyAnnotations } from "./annotation-categories.js";
-import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns } from "./ir.js";
+import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns } from "./ir.js";
 import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, type ResolvedTokens } from "./tokens.js";
 import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
 import { own } from "./validate.js";
@@ -131,7 +131,7 @@ export interface BoundLiveNode { node: any; refs: ComponentPropertyBinding }
 const TEXT_ALIGN: Record<TextAlign, "LEFT" | "CENTER" | "RIGHT" | "JUSTIFIED"> = { left: "LEFT", center: "CENTER", right: "RIGHT", justify: "JUSTIFIED" };
 // CSS text-decoration-line → Figma's TextDecoration enum. "none" is the enum's own NONE, used by a
 // per-run inverse override that clears an inherited base decoration.
-const DECORATION: Record<TextDecoration, "UNDERLINE" | "STRIKETHROUGH" | "NONE"> = { underline: "UNDERLINE", "line-through": "STRIKETHROUGH", none: "NONE" };
+export const DECORATION: Record<TextDecoration, "UNDERLINE" | "STRIKETHROUGH" | "NONE"> = { underline: "UNDERLINE", "line-through": "STRIKETHROUGH", none: "NONE" };
 // The author's vertical-alignment words → Figma's enum. Node-level only (no setRange* counterpart),
 // unlike every other text word here — see WriteTextStyle.textAlignVertical.
 const VERTICAL_ALIGN: Record<"top" | "center" | "bottom", "TOP" | "CENTER" | "BOTTOM"> = { top: "TOP", center: "CENTER", bottom: "BOTTOM" };
@@ -217,7 +217,7 @@ function stampKey(node: any, wn: BuiltNode, ctx: RenderCtx): void {
 // Resolve one WritePaint to a plugin Paint. An image paint needs raster BYTES (prefetched from the
 // server into ctx.images, keyed by url) turned into an imageHash via figma.createImage — a figma.*
 // call, so it lives HERE in the bridge, not in the figma-free paint.ts. Every other paint maps purely.
-function paintOf(paint: WritePaint, box: PaintBox, ctx: RenderResources): Paint {
+function paintOf(paint: WritePaint, box: PaintBox, ctx: PaintResources): Paint {
   if (paint.kind === "image") return imagePaint(paint, ctx);
   if (paint.kind === "hidden") return { ...paintOf(paint.paint, box, ctx), visible: false };
   // A bound solid is bound on the PAINT, before the stack is assigned: a literal paint written over a
@@ -234,12 +234,23 @@ function paintOf(paint: WritePaint, box: PaintBox, ctx: RenderResources): Paint 
 // compiled removal word — with no branch of its own. It takes a SITE, never a bare stack: only a
 // stack paintSitesOf yields was image-prefetched.
 function toFigmaPaintStack({ stack }: PaintSite, box: PaintBox, ctx: RenderResources): Paint[] {
+  return toFigmaPaints(stack, box, ctx);
+}
+
+/** What a paint stack resolves against: prefetched image bytes, and the tokens its bound solids name. */
+export type PaintResources = Pick<RenderResources, "images" | "tokens">;
+
+/**
+ * A stack as Figma stores it, for a holder that is not a node site: a paint style, whose stack names
+ * no url image (the caller refuses one) and lands on the unit box a style's read prints against.
+ */
+export function toFigmaPaints(stack: WritePaintStack, box: PaintBox, ctx: PaintResources): Paint[] {
   const paints: Paint[] = [];
   for (let i = stack.length - 1; i >= 0; i--) paints.push(paintOf(stack[i], box, ctx));
   return paints;
 }
 
-function imagePaint(paint: WriteImage, ctx: RenderResources): Paint {
+function imagePaint(paint: WriteImage, ctx: PaintResources): Paint {
   // A hash-backed paint names bytes the document already holds (a read-form fill rebuilt through the
   // compilers), so there is nothing to fetch and nothing to create — the paint just points at it.
   if ("hash" in paint) {
@@ -1327,7 +1338,7 @@ function applyRuns(t: any, runs: NonNullable<WriteProps["runs"]>, ctx: ApplyReso
 
 // A substituted family or snapped weight still renders, so it is a warning rather than an error: the
 // agent learns the text is not in the font it wrote, without losing a build over a missing font.
-function warnFontDivergences(t: any, where: string, divergences: ReturnType<typeof fontDivergences>): void {
+export function warnFontDivergences(t: { id: string }, where: string, divergences: ReturnType<typeof fontDivergences>): void {
   for (const { prop, authored, realized } of divergences) {
     warnings.add({
       id: t.id, prop: "textStyle." + prop, authored, realized,
