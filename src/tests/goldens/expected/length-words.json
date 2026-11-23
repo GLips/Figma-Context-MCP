@@ -1,0 +1,70 @@
+{
+  "name": "Length Words",
+  "nodes": [
+    {
+      "id": "60:1",
+      "name": "Card",
+      "type": "FRAME",
+      "width": 240,
+      "height": 120,
+      "layout": {
+        "mode": "column",
+        "padding": "8px 16px 4px",
+        "gap": "6px"
+      },
+      "stroke": "#CCCCCC",
+      "strokeWidth": "0px 0px 1px",
+      "borderRadius": "8px 4px",
+      "children": [
+        {
+          "id": "60:2",
+          "name": "Relative",
+          "type": "TEXT",
+          "width": 208,
+          "text": "Relative",
+          "textStyle": {
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontSize": 16,
+            "lineHeight": "1.5",
+            "letterSpacing": "-0.02em"
+          },
+          "fill": "fill_eb839f6d"
+        },
+        {
+          "id": "60:3",
+          "name": "Fixed",
+          "type": "TEXT",
+          "width": 208,
+          "text": "Fixed",
+          "textStyle": {
+            "fontFamily": "Inter",
+            "fontWeight": 400,
+            "fontSize": 14,
+            "lineHeight": "20px",
+            "letterSpacing": "0.0714em"
+          },
+          "fill": "fill_eb839f6d"
+        }
+      ]
+    },
+    {
+      "id": "60:4",
+      "name": "Grid",
+      "type": "FRAME",
+      "width": 200,
+      "height": 100,
+      "layout": {
+        "mode": "grid",
+        "gridTemplateColumns": "80px 1fr",
+        "gridTemplateRows": "1fr 1fr",
+        "gap": "8px 16px"
+      }
+    }
+  ],
+  "components": {},
+  "styles": {
+    "fill_eb839f6d": "#1A1A1A"
+  },
+  "templates": {}
+}

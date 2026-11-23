@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseCssBorderRadius,
+  parseCssBoxShorthand,
+  parseCssGap,
+  parseCssGridPlacement,
+  parseCssGridTemplate,
+  parseCssLetterSpacing,
+  parseCssLineHeight,
+  parseCssPxInput,
+  printCssBorderRadius,
+  printCssBoxShorthand,
+  printCssGap,
+  printCssGridPlacement,
+  printCssGridTemplate,
+  printCssLetterSpacing,
+  printCssLineHeight,
   parseCssEffectsBag,
   parseCssPaint,
   parseCssPaintLeaf,
@@ -122,5 +137,77 @@ describe("CSS effects round trip over the REST goldens", () => {
     for (const { at, bag, text } of all) {
       expect(printCssEffectStack(parseCssEffectsBag(bag, { text }), { text }), at).toEqual(bag);
     }
+  });
+});
+
+type PrintedLength = { at: string; key: string; value: unknown };
+
+// Each length word the read prints, by the codec pair that reads and prints it. A bare number (a
+// size, a coordinate, a bound word's literal) is px to every length word's write.
+const LENGTH_REPRINTS: Record<string, (value: unknown) => unknown> = {
+  padding: (value) => printCssBoxShorthand(parseCssBoxShorthand(value)),
+  strokeWidth: (value) => printCssBoxShorthand(parseCssBoxShorthand(value)),
+  borderRadius: (value) => printCssBorderRadius(parseCssBorderRadius(value)),
+  gap: (value) => printCssGap(parseCssGap(value)),
+  lineHeight: (value) => printCssLineHeight(parseCssLineHeight(value)),
+  letterSpacing: (value) => printCssLetterSpacing(parseCssLetterSpacing(value)),
+  gridTemplateColumns: (value) => printCssGridTemplate(parseCssGridTemplate(value)),
+  gridTemplateRows: (value) => printCssGridTemplate(parseCssGridTemplate(value)),
+  gridColumn: (value) => printCssGridPlacement(parseCssGridPlacement(value)),
+  gridRow: (value) => printCssGridPlacement(parseCssGridPlacement(value)),
+  px: parseCssPxInput,
+};
+// Sizes and coordinates print only as numbers; a size's "fill" and "hug" are sizing words.
+const NUMERIC_LENGTH_KEYS = new Set([
+  ...Object.keys(LENGTH_REPRINTS),
+  "width",
+  "height",
+  "left",
+  "top",
+]);
+
+// Every length word in the nodes and the styles table, a bound word's literal included. Only the
+// CSS spellings reprint: a per-side or per-corner object is a binding form, not a length.
+function printedLengths(design: {
+  nodes: unknown;
+  styles: Record<string, unknown>;
+}): PrintedLength[] {
+  const found: PrintedLength[] = [];
+  const walk = (value: unknown, at: string): void => {
+    if (Array.isArray(value)) return value.forEach((entry, i) => walk(entry, `${at}[${i}]`));
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value)) {
+      const literal =
+        child && typeof child === "object" && "variable" in child && "value" in child
+          ? child.value
+          : child;
+      if (key in LENGTH_REPRINTS && typeof literal === "string")
+        found.push({ at: `${at}.${key}`, key, value: literal });
+      else if (NUMERIC_LENGTH_KEYS.has(key) && typeof literal === "number")
+        found.push({ at: `${at}.${key}`, key: "px", value: literal });
+      else walk(child, `${at}.${key}`);
+    }
+  };
+  walk(design.nodes, "nodes");
+  walk(design.styles, "styles");
+  return found;
+}
+
+describe("CSS length round trip over the REST goldens", () => {
+  it("prints every read length back to the same bytes", async () => {
+    const all: PrintedLength[] = [];
+    for (const fixture of GOLDEN_FIXTURES) {
+      const design = await runFixture(fixture);
+      all.push(
+        ...printedLengths(design).map((found) => ({
+          ...found,
+          at: `${fixture.name}: ${found.at}`,
+        })),
+      );
+    }
+    // Guards the walk itself: the goldens print every length word in at least one form.
+    const keys = new Set(all.map(({ key }) => key));
+    expect([...keys].sort()).toEqual(Object.keys(LENGTH_REPRINTS).sort());
+    for (const { at, key, value } of all) expect(LENGTH_REPRINTS[key](value), at).toEqual(value);
   });
 });

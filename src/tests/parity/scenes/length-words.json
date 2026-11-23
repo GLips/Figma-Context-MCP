@@ -1,0 +1,197 @@
+{
+  "nodes": [
+    {
+      "id": "60:1",
+      "name": "Card",
+      "type": "FRAME",
+      "visible": true,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 120
+      },
+      "width": 240,
+      "height": 120,
+      "x": 0,
+      "y": 0,
+      "layoutSizingHorizontal": "FIXED",
+      "layoutSizingVertical": "FIXED",
+      "layoutMode": "VERTICAL",
+      "paddingTop": 8,
+      "paddingRight": 16,
+      "paddingBottom": 4,
+      "paddingLeft": 16,
+      "itemSpacing": 6,
+      "primaryAxisAlignItems": "MIN",
+      "counterAxisAlignItems": "MIN",
+      "cornerRadius": "figma:mixed",
+      "topLeftRadius": 8,
+      "topRightRadius": 4,
+      "bottomRightRadius": 8,
+      "bottomLeftRadius": 4,
+      "strokes": [
+        {
+          "type": "SOLID",
+          "color": {
+            "r": 0.8,
+            "g": 0.8,
+            "b": 0.8
+          },
+          "visible": true
+        }
+      ],
+      "strokeWeight": "figma:mixed",
+      "strokeTopWeight": 0,
+      "strokeRightWeight": 0,
+      "strokeBottomWeight": 1,
+      "strokeLeftWeight": 0,
+      "children": [
+        {
+          "id": "60:2",
+          "name": "Relative",
+          "type": "TEXT",
+          "visible": true,
+          "absoluteBoundingBox": {
+            "x": 16,
+            "y": 8,
+            "width": 208,
+            "height": 24
+          },
+          "width": 208,
+          "height": 24,
+          "x": 16,
+          "y": 8,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED",
+          "textAutoResize": "HEIGHT",
+          "characters": "Relative",
+          "textAlignHorizontal": "LEFT",
+          "textAlignVertical": "TOP",
+          "styledTextSegments": [
+            {
+              "characters": "Relative",
+              "fontName": {
+                "family": "Inter"
+              },
+              "fontWeight": 400,
+              "fontSize": 16,
+              "lineHeight": {
+                "unit": "PERCENT",
+                "value": 150
+              },
+              "letterSpacing": {
+                "unit": "PIXELS",
+                "value": -0.32
+              }
+            }
+          ],
+          "fills": [
+            {
+              "type": "SOLID",
+              "color": {
+                "r": 0.1,
+                "g": 0.1,
+                "b": 0.1
+              },
+              "visible": true
+            }
+          ]
+        },
+        {
+          "id": "60:3",
+          "name": "Fixed",
+          "type": "TEXT",
+          "visible": true,
+          "absoluteBoundingBox": {
+            "x": 16,
+            "y": 38,
+            "width": 208,
+            "height": 20
+          },
+          "width": 208,
+          "height": 20,
+          "x": 16,
+          "y": 38,
+          "layoutSizingHorizontal": "FIXED",
+          "layoutSizingVertical": "FIXED",
+          "textAutoResize": "HEIGHT",
+          "characters": "Fixed",
+          "textAlignHorizontal": "LEFT",
+          "textAlignVertical": "TOP",
+          "styledTextSegments": [
+            {
+              "characters": "Fixed",
+              "fontName": {
+                "family": "Inter"
+              },
+              "fontWeight": 400,
+              "fontSize": 14,
+              "lineHeight": {
+                "unit": "PIXELS",
+                "value": 20
+              },
+              "letterSpacing": {
+                "unit": "PIXELS",
+                "value": 1
+              }
+            }
+          ],
+          "fills": [
+            {
+              "type": "SOLID",
+              "color": {
+                "r": 0.1,
+                "g": 0.1,
+                "b": 0.1
+              },
+              "visible": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "60:4",
+      "name": "Grid",
+      "type": "FRAME",
+      "visible": true,
+      "absoluteBoundingBox": {
+        "x": 0,
+        "y": 140,
+        "width": 200,
+        "height": 100
+      },
+      "width": 200,
+      "height": 100,
+      "x": 0,
+      "y": 140,
+      "layoutSizingHorizontal": "FIXED",
+      "layoutSizingVertical": "FIXED",
+      "layoutMode": "GRID",
+      "gridColumnSizes": [
+        {
+          "type": "FIXED",
+          "value": 80
+        },
+        {
+          "type": "FLEX",
+          "value": 1
+        }
+      ],
+      "gridRowSizes": [
+        {
+          "type": "FLEX",
+          "value": 1
+        },
+        {
+          "type": "FLEX",
+          "value": 1
+        }
+      ],
+      "gridRowGap": 8,
+      "gridColumnGap": 16,
+      "children": []
+    }
+  ]
+}

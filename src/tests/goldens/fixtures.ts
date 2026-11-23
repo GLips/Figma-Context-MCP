@@ -1814,6 +1814,92 @@ const effectStack = fileResponse("Effect Stack", [
   }),
 ]);
 
+// ---------------------------------------------------------------------------
+// Length words — every length the read prints as CSS, in the forms that collapse or carry a unit
+// choice: a 3-value padding, corners collapsing to two values, a bottom-only border, a row/column
+// grid gap, a line height set as a percent of the font size (printed as a CSS multiplier) and one
+// in px, and letter spacing in px (printed as em).
+// ---------------------------------------------------------------------------
+const lengthWords = fileResponse("Length Words", [
+  node({
+    id: "60:1",
+    name: "Card",
+    type: "FRAME",
+    absoluteBoundingBox: { x: 0, y: 0, width: 240, height: 120 },
+    layoutSizingHorizontal: "FIXED",
+    layoutSizingVertical: "FIXED",
+    layoutMode: "VERTICAL",
+    paddingTop: 8,
+    paddingRight: 16,
+    paddingBottom: 4,
+    paddingLeft: 16,
+    itemSpacing: 6,
+    primaryAxisAlignItems: "MIN",
+    counterAxisAlignItems: "MIN",
+    rectangleCornerRadii: [8, 4, 8, 4],
+    strokes: [{ type: "SOLID", color: { r: 0.8, g: 0.8, b: 0.8, a: 1 }, visible: true }],
+    individualStrokeWeights: { top: 0, right: 0, bottom: 1, left: 0 },
+    children: [
+      node({
+        id: "60:2",
+        name: "Relative",
+        type: "TEXT",
+        characters: "Relative",
+        absoluteBoundingBox: { x: 16, y: 8, width: 208, height: 24 },
+        layoutSizingHorizontal: "FIXED",
+        layoutSizingVertical: "FIXED",
+        style: {
+          fontFamily: "Inter",
+          fontWeight: 400,
+          fontSize: 16,
+          lineHeightPercentFontSize: 150,
+          lineHeightUnit: "FONT_SIZE_%",
+          letterSpacing: -0.32,
+          textAlignHorizontal: "LEFT",
+          textAlignVertical: "TOP",
+          textAutoResize: "HEIGHT",
+        },
+        fills: [{ type: "SOLID", color: { r: 0.1, g: 0.1, b: 0.1, a: 1 }, visible: true }],
+      }),
+      node({
+        id: "60:3",
+        name: "Fixed",
+        type: "TEXT",
+        characters: "Fixed",
+        absoluteBoundingBox: { x: 16, y: 38, width: 208, height: 20 },
+        layoutSizingHorizontal: "FIXED",
+        layoutSizingVertical: "FIXED",
+        style: {
+          fontFamily: "Inter",
+          fontWeight: 400,
+          fontSize: 14,
+          lineHeightPx: 20,
+          lineHeightUnit: "PIXELS",
+          letterSpacing: 1,
+          textAlignHorizontal: "LEFT",
+          textAlignVertical: "TOP",
+          textAutoResize: "HEIGHT",
+        },
+        fills: [{ type: "SOLID", color: { r: 0.1, g: 0.1, b: 0.1, a: 1 }, visible: true }],
+      }),
+    ],
+  }),
+  node({
+    id: "60:4",
+    name: "Grid",
+    type: "FRAME",
+    absoluteBoundingBox: { x: 0, y: 140, width: 200, height: 100 },
+    layoutSizingHorizontal: "FIXED",
+    layoutSizingVertical: "FIXED",
+    layoutMode: "GRID",
+    gridColumnsSizing: "80px 1fr",
+    gridRowsSizing: "1fr 1fr",
+    gridRowGap: 8,
+    gridColumnGap: 16,
+    children: [],
+  }),
+]);
+
 export type GoldenFixture = {
   name: string;
   response: GetFileResponse | GetFileNodesResponse;
@@ -1830,6 +1916,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
   { name: "gradient-fill", response: gradientFill },
   { name: "gradient-geometry", response: gradientGeometry },
   { name: "effect-stack", response: effectStack },
+  { name: "length-words", response: lengthWords },
   { name: "image-fill", response: imageFill },
   { name: "component-instance", response: componentInstance },
   { name: "named-styles", response: namedStyles },
