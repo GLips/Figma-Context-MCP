@@ -115,11 +115,45 @@ const ON_DEMAND = new Set<SceneFieldName>([
 /** The fields read up front, each exactly once: a plain record the snapshot is built from. */
 export type SceneFields = Partial<Pick<SceneNodeLike, SceneFieldName>>;
 
+/**
+ * How a node's parent places it, which decides whether its child-layout fields can mean anything.
+ * Every type declares them, but Figma applies each only under one kind of parent, and so does the
+ * core: `getChildStretch` reads `layoutGrow`/`layoutAlign` only on a flex axis, and grid placement
+ * (`buildGridChildPositioning`, `computeGridChildOrder`) reads the grid-child fields only under a
+ * GRID parent. A read root with no placement parent counts as free.
+ *
+ * Looks incomplete: `layoutPositioning` and `layoutSizing*` stay ungated. A free child's ABSOLUTE
+ * still emits `position`, and sizing describes an auto-layout node's own hug or fill.
+ */
+export type SceneChildLayout = "flex" | "grid" | "free";
+
+export function sceneChildLayoutOf(layoutMode: string | undefined): SceneChildLayout {
+  if (layoutMode === "GRID") return "grid";
+  return layoutMode === "HORIZONTAL" || layoutMode === "VERTICAL" ? "flex" : "free";
+}
+
+const FLEX_CHILD = new Set<SceneFieldName>(["layoutAlign", "layoutGrow"]);
+const GRID_CHILD = new Set<SceneFieldName>([
+  "gridColumnAnchorIndex", "gridRowAnchorIndex", "gridColumnSpan", "gridRowSpan",
+  "gridChildHorizontalAlign", "gridChildVerticalAlign",
+]);
+function appliesUnder(field: SceneFieldName, layout: SceneChildLayout): boolean {
+  if (FLEX_CHILD.has(field)) return layout === "flex";
+  if (GRID_CHILD.has(field)) return layout === "grid";
+  return true;
+}
+
 const ALL_FIELDS = [...new Set(Object.values(SCENE_FIELDS_BY_TYPE).flat())] as SceneFieldName[];
+const LAYOUTS: readonly SceneChildLayout[] = ["flex", "grid", "free"];
+const upFront = (fields: readonly SceneFieldName[], layout: SceneChildLayout) =>
+  fields.filter((field) => !ON_DEMAND.has(field) && appliesUnder(field, layout));
+// Keyed `${type}:${layout}`, every combination built once up front.
 const UP_FRONT = new Map<string, readonly SceneFieldName[]>(
-  Object.entries(SCENE_FIELDS_BY_TYPE).map(([type, fields]) => [type, (fields as readonly SceneFieldName[]).filter((field) => !ON_DEMAND.has(field))]),
+  Object.entries(SCENE_FIELDS_BY_TYPE).flatMap(([type, fields]) =>
+    LAYOUTS.map((layout) => [`${type}:${layout}`, upFront(fields as readonly SceneFieldName[], layout)] as const),
+  ),
 );
-const UP_FRONT_UNKNOWN = ALL_FIELDS.filter((field) => !ON_DEMAND.has(field));
+const UP_FRONT_UNKNOWN = new Map(LAYOUTS.map((layout) => [layout, upFront(ALL_FIELDS, layout)]));
 const DECLARED = new Map<string, ReadonlySet<SceneFieldName>>(
   Object.entries(SCENE_FIELDS_BY_TYPE).map(([type, fields]) => [type, new Set(fields as readonly SceneFieldName[])]),
 );
@@ -130,12 +164,12 @@ export function sceneTypeDeclares(type: string, field: SceneFieldName): boolean 
 }
 
 /**
- * Read every up-front field this node's type declares, once each. A field the node answers with
- * `undefined` is left out, so the record holds only what Figma stated.
+ * Read every up-front field this node's type declares and its parent's layout applies, once each.
+ * A field the node answers with `undefined` is left out, so the record holds only what Figma stated.
  */
-export function readSceneFields(node: SceneNodeLike, type: string): SceneFields {
+export function readSceneFields(node: SceneNodeLike, type: string, layout: SceneChildLayout): SceneFields {
   const fields: Record<string, unknown> = {};
-  for (const field of UP_FRONT.get(type) ?? UP_FRONT_UNKNOWN) {
+  for (const field of UP_FRONT.get(`${type}:${layout}`) ?? UP_FRONT_UNKNOWN.get(layout)!) {
     const value = node[field];
     if (value !== undefined) fields[field] = value;
   }

@@ -21,7 +21,13 @@ import { serializeGridTracks } from "./grid-tracks.js";
 // deliberately NOT a `{...node}` spread — so undeclared plugin fields cannot ride through at runtime.
 
 import { decodeAnnotations, type SceneAnnotation } from "./annotations.js";
-import { readSceneFields, sceneTypeDeclares, type SceneFields } from "./scene-fields.js";
+import {
+  readSceneFields,
+  sceneChildLayoutOf,
+  sceneTypeDeclares,
+  type SceneChildLayout,
+  type SceneFields,
+} from "./scene-fields.js";
 import { isReadableSceneNode, readableChildren, readableName } from "./scene-readability.js";
 import { isCoordinateTransparentType, rotateIntoParentFrame, type PlacementContext } from "@framelink/core";
 import { FlcmError } from "./flcm-error.js";
@@ -390,7 +396,7 @@ export async function sceneNodeToSnapshot(
   unreadable?: UnreadableSink,
   parent?: SceneNodeLike,
 ): Promise<NodeSnapshot> {
-  const space = parent ? spaceUnder(parent.type, parent) : CONTAINER_PARENT_SPACE;
+  const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
   return sceneSubtreeToSnapshot(node, node.name, resolveToken, space, mainComponents, annotationCategories, unreadable);
 }
 
@@ -433,8 +439,8 @@ export type MainComponentSink = Map<string, MainComponentLike>;
 
 /**
  * Where a node's `x`/`y` are measured from, relative to the parent the snapshot
- * EMITS. They are the same point whenever the emitted parent is a container parent
- * — which is the common case, and what `CONTAINER_PARENT_SPACE` says.
+ * EMITS, and how that parent lays it out. They are the same point whenever the
+ * emitted parent is a container parent, which is the common case.
  *
  * They part company under a coordinate-transparent parent (see
  * `isCoordinateTransparentType`): a group child's `x`/`y` are stated in the
@@ -453,16 +459,22 @@ interface SceneParentSpace {
   readonly origin?: SnapshotPoint;
   /** That parent's own rotation in degrees, the frame its children's offsets land in. */
   readonly rotation: number;
+  /** How that parent lays its children out: which child-layout fields are worth reading. */
+  readonly childLayout: SceneChildLayout;
 }
 
-/** The ordinary case: the emitted parent IS the container parent, so `x`/`y` need no fixup. */
-const CONTAINER_PARENT_SPACE: SceneParentSpace = { transparent: false, rotation: 0 };
+/** A root with no placement parent: nothing to subtract, nothing laying it out. */
+const ROOT_SPACE: SceneParentSpace = { transparent: false, rotation: 0, childLayout: "free" };
 
 /** The space a node's children are stated in. */
-function spaceUnder(type: string, node: Pick<SceneNodeLike, "x" | "y" | "rotation">): SceneParentSpace {
+function spaceUnder(
+  type: string,
+  node: Pick<SceneNodeLike, "x" | "y" | "rotation" | "layoutMode">,
+): SceneParentSpace {
+  const childLayout = sceneChildLayoutOf(node.layoutMode);
   return isCoordinateTransparentType(type)
-    ? { transparent: true, origin: ownXY(node), rotation: node.rotation ?? 0 }
-    : CONTAINER_PARENT_SPACE;
+    ? { transparent: true, origin: ownXY(node), rotation: node.rotation ?? 0, childLayout }
+    : { transparent: false, rotation: 0, childLayout };
 }
 
 /**
@@ -483,7 +495,7 @@ async function sceneSubtreeToSnapshot(
   // Every property below comes out of `fields`, read once; only the on-demand ones (scene-fields.ts)
   // go back to the node, behind the value that asks for them.
   const type = node.type;
-  const fields = readSceneFields(node, type);
+  const fields = readSceneFields(node, type, parentSpace.childLayout);
   const text = type === "TEXT" ? decodeSceneText(node, fields) : undefined;
   const main = await mainComponentOf(node, type);
   if (main && mainComponents && !mainComponents.has(main.id)) {
