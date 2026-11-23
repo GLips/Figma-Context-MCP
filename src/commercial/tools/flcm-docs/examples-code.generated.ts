@@ -273,6 +273,9 @@ return session.screen;`,
 session.screen.children.unshift(session.screen.children.pop());
 session.screen = await flcm.append(session.root, session.screen);
 return session.screen.children.map(n => n.id);`,
+  renderBeside: `const box = await flcm.measure(card);
+return flcm.render({ type: "FRAME", name: "Card, dark", width: box.width, height: box.height,
+  left: box.x + box.width + 80, top: box.y });`,
   markdownText: `const message = { type: "TEXT", text: "Ship it **today** — see the [runbook](https://ex.co/run) first." };`,
   textRuns: `// a feed caption as ONE node: a colored @handle, plain body, a muted "more"
 const caption = { type: "TEXT", text: [

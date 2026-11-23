@@ -53,6 +53,14 @@ export async function mentalModelSamples(flcm: Flcm, session: { root: string; sc
   return [call1, call2];
 }
 
+export async function renderBesideSample(flcm: Flcm, card: string): Promise<AuthoredTree> {
+  // sample:start renderBeside
+  const box = await flcm.measure(card);
+  return flcm.render({ type: "FRAME", name: "Card, dark", width: box.width, height: box.height,
+    left: box.x + box.width + 80, top: box.y });
+  // sample:end
+}
+
 export function richTextSamples() {
   // sample:start markdownText
   const message: NodeSpec = { type: "TEXT", text: "Ship it **today** — see the [runbook](https://ex.co/run) first." };

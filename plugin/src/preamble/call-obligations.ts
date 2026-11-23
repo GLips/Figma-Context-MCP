@@ -133,7 +133,7 @@ function producedLater(obligation: Obligation, call: CallObligations): boolean {
 // ---- one layer's word stated twice, differently ----
 
 // Words whose requests cover a range of a text, where two different ones can both hold.
-const RANGED_KINDS: ReadonlySet<ObligationKind> = new Set(["textRuns", "fontIdentity", "textMetric", "textDecoration", "textCase", "hyperlink"]);
+const RANGED_KINDS: ReadonlySet<ObligationKind> = new Set(["textRuns", "textRunFills", "fontIdentity", "textMetric", "textDecoration", "textCase", "hyperlink"]);
 // What tells two words of one kind apart on one layer: a size's axis, a paint's slot, a bound.
 const FACET_KEYS = ["axis", "slot", "bound", "field", "wire", "name", "declare", "delete"] as const;
 // The agent's spellings, which a request keeps only for its messages: "#f00" and "#ff0000" are one paint.

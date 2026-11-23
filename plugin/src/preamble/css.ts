@@ -23,7 +23,7 @@ import { NESTED_WORDS } from "./vocabulary.js";
 import { solid, linearGradient, radialGradient } from "./paint.js";
 import { shadow, layerBlurFromCssPx, backgroundBlurFromCssPx } from "./effects.js";
 import { FlcmError, locateFailure } from "./flcm-error.js";
-import { cssPxLength, UNITLESS_ZERO } from "./css-length.js";
+import { parseCssPxLength } from "@framelink/core";
 
 // FillInput / WriteGradientFill / WriteCssEffects moved to ir.ts (the figma-free type hub) so the schema
 // module can source them without importing this module's parsers. parseFill/parseCssEffects below still
@@ -277,6 +277,9 @@ function cssFn(s: string): { name: string; args: string[] } {
   return { name: s.slice(0, open).trim().toLowerCase(), args };
 }
 
+// A unitless zero alone: parseCssPxLength also takes "0px", which this gradient subset does not.
+const isUnitlessZero = (token: string) => /^-?0(\.0+)?$/.test(token);
+
 const SIDE_ANGLE: Record<string, number> = { top: 0, right: 90, bottom: 180, left: 270 };
 
 function parseLinearGradient(args: string[], raw: string): WritePaint {
@@ -284,7 +287,7 @@ function parseLinearGradient(args: string[], raw: string): WritePaint {
   let angle = 180; // CSS default = "to bottom"
   let stops = args;
   // A unitless zero angle is a CSS legacy case browsers still honour in linear-gradient: 0deg.
-  if (/^[-\d.]+deg$/i.test(head) || UNITLESS_ZERO.test(head)) { angle = parseFloat(head); stops = args.slice(1); }
+  if (/^[-\d.]+deg$/i.test(head) || isUnitlessZero(head)) { angle = parseFloat(head); stops = args.slice(1); }
   else if (/^to\s+/i.test(head)) { angle = sideAngle(head, raw); stops = args.slice(1); }
   else if (/(grad|rad|turn)$/i.test(head)) throw badGradient(raw, "only deg angles are supported (got '" + head + "')");
   return linearGradient(angle, parseStops(stops, raw));
@@ -326,7 +329,7 @@ function parseStops(stops: string[], raw: string): GradientStop[] {
   return stops.map((part, i) => {
     const m = part.match(/\s+(\S+)$/);
     const percentPos = m && /^([\d.]+)%$/.exec(m[1]);
-    const position = percentPos ? parseFloat(percentPos[1]) / 100 : m && UNITLESS_ZERO.test(m[1]) ? 0 : undefined;
+    const position = percentPos ? parseFloat(percentPos[1]) / 100 : m && isUnitlessZero(m[1]) ? 0 : undefined;
     const color = position !== undefined ? part.slice(0, part.length - m![0].length).trim() : part;
     return { position: position ?? evenSpread(i, n), color: parseColor(color) };
   });
@@ -373,7 +376,7 @@ function parseShadow(s: string): WriteEffect {
   const lengths: number[] = [];
   // A unitless non-zero number is not a length, so it falls through to the color and fails there by
   // name rather than being read as px.
-  for (let px = cssPxLength(tokens[0] ?? ""); px !== undefined; px = cssPxLength(tokens[0] ?? "")) {
+  for (let px = parseCssPxLength(tokens[0] ?? ""); px !== undefined; px = parseCssPxLength(tokens[0] ?? "")) {
     lengths.push(px);
     tokens.shift();
   }
@@ -398,7 +401,7 @@ function parseBlurs(css: string, build: (cssPx: number) => WriteEffect): WriteEf
   const fns = splitTopLevel(css.trim(), " ").map((t) => t.trim()).filter((t) => t.length);
   if (!fns.length) throw badEffect(css, "expected blur(Npx)");
   return fns.map((fn) => {
-    const radius = cssPxLength(/^blur\((.*)\)$/i.exec(fn)?.[1].trim() ?? "");
+    const radius = parseCssPxLength(/^blur\((.*)\)$/i.exec(fn)?.[1].trim() ?? "");
     if (radius === undefined || radius < 0) throw badEffect(css, "only blur(Npx) is supported (got '" + fn + "')");
     return build(radius);
   });
@@ -413,7 +416,7 @@ function badEffect(s: string, why: string): FlcmError {
 // A px-or-number leaf -> number. A metric outside the subset fails loud, naming the value.
 export function length(v: number | string): number {
   if (typeof v === "number") return v;
-  const px = cssPxLength(String(v).trim());
+  const px = parseCssPxLength(String(v).trim());
   if (px === undefined) throw new FlcmError("authoring", 'expected a number or "Npx" (e.g. 24 or "24px"), got ' + JSON.stringify(v) + " — em/%/rem are not coerced, and a bare number other than 0 needs px.");
   return px;
 }
