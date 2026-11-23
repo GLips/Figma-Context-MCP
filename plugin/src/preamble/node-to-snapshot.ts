@@ -413,6 +413,26 @@ export interface SceneReadLimit {
 
 const READ_EVERYTHING: SceneReadLimit = { levels: Infinity };
 
+/** What one snapshot walk shares across every node it reads. A fixture may leave all of it out. */
+export interface SceneSnapshotOptions {
+  /** Collects every main component the walk resolved; see `MainComponentSink`. */
+  mainComponents?: MainComponentSink;
+  annotationCategories?: ReadonlyMap<string, string>;
+  /** Collects the ids the walk had to omit; the caller reports them. */
+  unreadable?: UnreadableSink;
+  /** The node's live parent, when it should keep the sizing and position it has there. */
+  parent?: SceneNodeLike;
+  limit?: SceneReadLimit;
+}
+
+/** The walk's shared state, the same object for every node of one walk. */
+interface SceneWalk {
+  resolveToken: SceneTokenResolver;
+  mainComponents?: MainComponentSink;
+  annotationCategories: ReadonlyMap<string, string>;
+  unreadable?: UnreadableSink;
+}
+
 /**
  * Plugin adapter: decode a live-shaped scene node (and its subtree) into the plan-neutral
  * `NodeSnapshot` for `simplify`. All `figma.*` liveness stays with the caller (the read walk) — by
@@ -421,14 +441,10 @@ const READ_EVERYTHING: SceneReadLimit = { levels: Infinity };
 export async function sceneNodeToSnapshot(
   node: SceneNodeLike,
   resolveToken: SceneTokenResolver,
-  mainComponents?: MainComponentSink,
-  annotationCategories: ReadonlyMap<string, string> = new Map(),
-  unreadable?: UnreadableSink,
-  parent?: SceneNodeLike,
-  limit = READ_EVERYTHING,
+  { mainComponents, annotationCategories = new Map(), unreadable, parent, limit = READ_EVERYTHING }: SceneSnapshotOptions = {},
 ): Promise<NodeSnapshot> {
   const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
-  return sceneSubtreeToSnapshot(node, node.name, resolveToken, space, mainComponents, annotationCategories, unreadable, limit);
+  return sceneSubtreeToSnapshot(node, node.name, space, limit, { resolveToken, mainComponents, annotationCategories, unreadable });
 }
 
 /**
@@ -517,13 +533,11 @@ async function sceneSubtreeToSnapshot(
   node: SceneNodeLike,
   // Read by the parent's readability check, which is a read of `name`; reading it again costs a host call.
   name: string,
-  resolveToken: SceneTokenResolver,
   parentSpace: SceneParentSpace,
-  mainComponents?: MainComponentSink,
-  annotationCategories: ReadonlyMap<string, string> = new Map(),
-  unreadable?: UnreadableSink,
-  limit = READ_EVERYTHING,
+  limit: SceneReadLimit,
+  walk: SceneWalk,
 ): Promise<NodeSnapshot> {
+  const { resolveToken, mainComponents, annotationCategories, unreadable } = walk;
   // Every property below comes out of `fields`, read once; only the on-demand ones (scene-fields.ts)
   // go back to the node, behind the value that asks for them.
   const type = node.type;
@@ -548,7 +562,7 @@ async function sceneSubtreeToSnapshot(
   for (const child of stopHere ? [] : (listed ?? [])) {
     const childName = readableName(child);
     if (childName === undefined) unreadable?.add(child.id);
-    else readable.push(sceneSubtreeToSnapshot(child, childName, resolveToken, childSpace, mainComponents, annotationCategories, unreadable, childLimit));
+    else readable.push(sceneSubtreeToSnapshot(child, childName, childSpace, childLimit, walk));
   }
   const children = await Promise.all(readable);
 

@@ -64,7 +64,7 @@ export async function readSceneDesign(
   const placements = new Map<string, PlacementContext>();
   await timeSceneReadPhase("snapshot", timings, async () => {
     for (const { node, parent } of roots) {
-      const snapshot = await sceneNodeToSnapshot(node, resolveToken, mainComponents, annotationCategories, unreadable, parent, limit);
+      const snapshot = await sceneNodeToSnapshot(node, resolveToken, { mainComponents, annotationCategories, unreadable, parent, limit });
       snapshots.push(snapshot);
       if (parent) placements.set(snapshot.id, scenePlacement(parent));
     }
@@ -115,16 +115,12 @@ async function offTreeDefinitions(
         attempted.add(id);
         const main = mainComponents.get(id);
         if (!main) return undefined;
-        return sceneNodeToSnapshot(
-          main,
-          resolveToken,
+        return sceneNodeToSnapshot(main, resolveToken, {
           mainComponents,
           annotationCategories,
-          undefined,
-          undefined,
           // Simplify cuts a definition at the same depth as the tree, counting from its root.
           limit,
-        ).catch(
+        }).catch(
           // The component was deleted mid-read, or the library refused to load it. Donor floor.
           () => undefined,
         );
