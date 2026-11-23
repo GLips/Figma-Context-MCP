@@ -18,7 +18,7 @@ test("a frame scrolls by CSS's overflow words, edits one axis at a time, and rea
   assert.equal((await read()).overflowY, "auto");
 
   // The axis an edit leaves out keeps scrolling.
-  await flcm.edit(built, { overflowX: "scroll" });
+  await flcm.edit(built, { overflowX: "auto" });
   assert.equal(node.overflowDirection, "BOTH");
   const both = await read();
   assert.deepEqual([both.overflow, both.overflowX, both.overflowY], ["auto", undefined, undefined]);
@@ -33,4 +33,5 @@ test("a frame scrolls by CSS's overflow words, edits one axis at a time, and rea
   assert.equal("overflow" in (await read()), false);
 
   await assert.rejects(flcm.render({ type: "FRAME", overflow: "hidden" } as never), /overflow "hidden" is `clip: true`/);
+  await assert.rejects(flcm.render({ type: "FRAME", overflowY: "scroll" } as never), /overflow "scroll" is spelled "auto"/);
 });

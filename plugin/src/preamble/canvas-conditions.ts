@@ -64,9 +64,12 @@ function projectedBox(container: Box, child: Box): { left: number; top: number; 
 
 interface Offender { child: SceneNode; axis: "x" | "y"; amount: number; hidden: boolean }
 
-// Content past the edge on an axis the frame scrolls on is reached by scrolling, so it never offends.
+// Content past the edge on an axis the frame scrolls on AND clips is reached by scrolling, so it never
+// offends. A scrolling frame that doesn't clip still paints its overflow outside its box on the canvas.
 function offendersOf(container: SceneNode & ChildrenMixin): Offender[] {
-  const scrolls = scrollAxesOf((container as FrameNode).overflowDirection);
+  const clips = (container as FrameNode).clipsContent === true;
+  const axes = scrollAxesOf((container as FrameNode).overflowDirection);
+  const scrolls = { x: clips && axes.x, y: clips && axes.y };
   const offenders: Offender[] = [];
   for (const child of container.children) {
     if (child.visible === false) continue;

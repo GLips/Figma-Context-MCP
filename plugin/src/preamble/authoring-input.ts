@@ -111,6 +111,9 @@ function assertNotCompressedRef<T>(value: T, path: string): T {
 // The layout bag keeps its key and its authorable words verbatim (`gap` is a metric the compiler
 // parses, `padding` takes read's box shorthand directly); this only refuses the words with no flcm
 // form. Unknown words are the gate's to name.
+// Widened by assignment: the table's type admits only "author" while every layout word is authorable.
+const LAYOUT_DISPOSITION_BY_WORD: Readonly<Partial<Record<string, ReadWordDisposition>>> = LAYOUT_WORD_DISPOSITIONS;
+
 function readyLayout(raw: unknown, path: string): unknown {
   assertNotCompressedRef(raw, path);
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
@@ -118,8 +121,8 @@ function readyLayout(raw: unknown, path: string): unknown {
   for (const word of Object.keys(raw)) {
     const value = (raw as Record<string, unknown>)[word];
     if (value == null) continue; // an explicitly-undefined word is absence, not a claim
-    // Widened: no layout word is refused today, but a read-only one added to the table must be.
-    const disposition = own(LAYOUT_WORD_DISPOSITIONS, word) as ReadWordDisposition | undefined;
+    // No layout word is refused today, but a read-only one added to the table must be.
+    const disposition = own(LAYOUT_DISPOSITION_BY_WORD, word);
     if (disposition && typeof disposition === "object") throw refuse(path + "." + word, disposition.refuse);
     l[word] = value;
   }

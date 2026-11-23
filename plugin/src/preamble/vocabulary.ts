@@ -98,7 +98,7 @@ export const WORD_VALUES = {
   constraintX: ["left", "center", "right", "stretch", "scale", "none"],
   constraintY: ["top", "center", "bottom", "stretch", "scale", "none"],
   strokeAlign: ["inside", "outside", "center"],
-  overflow: ["auto", "scroll", "visible"],
+  overflow: ["auto", "visible"],
   fontStyle: ["italic", "normal"],
   textDecoration: ["underline", "line-through", "none"],
   textAlign: ["left", "center", "right", "justify"],
