@@ -821,8 +821,8 @@ class Node {
         listSpacing: at("_rangeListSpacings", i, this.listSpacing),
         fills: at("_rangeFills", i, this.fills),
       };
-      const lineHeight = at("_rangeLineHeights", i, this.lineHeight);
-      if (lineHeight !== undefined) seg.lineHeight = lineHeight;
+      // Live answers "auto" for a text whose line height was never set.
+      seg.lineHeight = at("_rangeLineHeights", i, this.lineHeight) ?? { unit: "AUTO" };
       const letterSpacing = at("_rangeLetterSpacings", i, this.letterSpacing);
       if (letterSpacing !== undefined) seg.letterSpacing = letterSpacing;
       const hyperlink = at("_rangeHyperlinks", i, null);

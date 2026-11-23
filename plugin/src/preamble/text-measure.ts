@@ -39,12 +39,15 @@ const lineBreaksIn = (characters: string): number => characters.split(/[\n\u2028
 
 // A count is natural height ÷ one line's height, which holds only when every line is the same height.
 function linesAreUniform(text: TextNode): boolean {
-  const segments = text.getStyledTextSegments(["fontSize", "lineHeight", "paragraphSpacing", "listSpacing"]);
+  const segments = text.getStyledTextSegments(["fontSize", "lineHeight", "fontName", "paragraphSpacing", "listSpacing"]);
   const [first] = segments;
   if (!first) return true;
   const multiParagraph = lineBreaksIn(text.characters) > 1;
+  // An "auto" line height comes from the font itself, so two fonts at one size can differ.
+  const autoLineHeight = first.lineHeight.unit === "AUTO";
   return segments.every(segment =>
     segment.fontSize === first.fontSize && JSON.stringify(segment.lineHeight) === JSON.stringify(first.lineHeight) &&
+    (!autoLineHeight || JSON.stringify(segment.fontName) === JSON.stringify(first.fontName)) &&
     (!multiParagraph || (segment.paragraphSpacing === 0 && segment.listSpacing === 0)));
 }
 
