@@ -15,7 +15,7 @@ export async function inNextRun<T>(body: () => Promise<T>, host: Partial<FlcmHos
   g.__flcmHost = {
     getSession: (initialize) => initialize(),
     callStarted: () => 0, callSettled: () => {},
-    callServer: async () => ({}), runCancellation: () => null, isRunFinished: () => false,
+    callServer: async () => ({}), runCancellation: () => null, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
     onCancelled: () => () => {},
     ...host,
   };

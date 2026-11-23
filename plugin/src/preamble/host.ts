@@ -68,6 +68,13 @@ export interface FlcmHost {
    * bound to a host whose run is gone. Only the host knows its own run settled.
    */
   isRunFinished(): boolean;
+  /**
+   * The preamble made a scratch node, which it will remove within the same read (a text measured on
+   * a copy, text-measure.ts). Its events are held from metering until it is removed.
+   */
+  scratchNodeCreated(id: string): void;
+  /** The scratch node is removed: none of its events are a Write, whenever Figma delivers them. */
+  scratchNodeRemoved(id: string): void;
 }
 
 // run-executor.ts passes the host as the PARAMETER of the eval'd async wrapper the preamble runs inside, so
@@ -247,6 +254,16 @@ export const CANCELLED_BECAUSE: Record<RunCancelCause, string> = {
 export async function awaitNative<T>(operation: `figma.${string}`, run: () => PromiseLike<T>): Promise<T> {
   // Reported until Figma's own promise settles, not the race: a call abandoned here is still pending in Figma.
   return untilCancelled(operation, reportCall(operation, run));
+}
+
+/** A scratch node exists; no host (unit tests, the harness) meters nothing, so there is no one to tell. */
+export function reportScratchNodeCreated(id: string): void {
+  currentHost()?.scratchNodeCreated(id);
+}
+
+/** The scratch node is gone. Call only once its remove() returned. */
+export function reportScratchNodeRemoved(id: string): void {
+  currentHost()?.scratchNodeRemoved(id);
 }
 
 /** Host ownership supplies lifetime; the server-shipped initializer supplies data policy. */

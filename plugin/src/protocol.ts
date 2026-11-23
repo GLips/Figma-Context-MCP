@@ -101,6 +101,8 @@ export const PROTOCOL_VERSION = 27;
  *     stopped waiting, and an Allow on it grants the project's next call. Pick prompts stay per call.
  * v27: warnings about the canvas describe the run's final state. The preamble's factory exports
  *     settleCanvasConditions, which the host calls once the verb queue drains, before the summary.
+ *     FlcmHost.scratchNodeCreated/scratchNodeRemoved name a text's measuring copy, whose events
+ *     metering ignores.
  */
 
 // ---- Transport ----

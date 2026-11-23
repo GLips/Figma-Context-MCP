@@ -12,7 +12,7 @@ import { captureScreenshot, type CaptureOptions } from "./screenshot-capture.js"
 import { resolveWireSnapshot, serializeForWire, snapshotForWire, type IsFigmaNode, type WireSnapshot } from "./serialize.js";
 import { resolveScreenshotTarget, type ScreenshotTarget } from "./screenshot-target.js";
 import { createRunRegistry, type ConnectionCancelCause, type RunLabel, type RunRef } from "./run-registry.js";
-import { observeDocumentChanges, type DocumentChangeObserver } from "./document-changes.js";
+import { noteScratchNodeCreated, noteScratchNodeRemoved, observeDocumentChanges, type DocumentChangeObserver } from "./document-changes.js";
 import { createServerCallTable } from "./server-calls.js";
 import type { FigmaPauseWatch } from "./figma-pause.js";
 import { reply, toServer, type ReplyTo } from "./outbound.js";
@@ -274,6 +274,8 @@ export function createRunExecutor({
           runCancellation: () => endedBy ?? runs.cancellation(to),
           onCancelled: (listener) => runs.onCancelled(to, listener),
           isRunFinished: () => settled,
+          scratchNodeCreated: noteScratchNodeCreated,
+          scratchNodeRemoved: noteScratchNodeRemoved,
         };
         const built = (eval(preamble) as (host: FlcmHost) => typeof SandboxRuntime)(host);
         // Checked HERE, not in the finally that drains: a std-lib that cannot be drained must fail as a

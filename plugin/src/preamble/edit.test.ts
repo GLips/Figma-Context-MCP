@@ -117,7 +117,7 @@ test("an image fill in a delta fetches bytes through the host channel and stamps
   const g = globalThis as { __flcmHost?: unknown };
   g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) =>
       Object.fromEntries(urls.map((u) => [u, Buffer.from("fake-image-bytes").toString("base64")])),
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false,
+    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
   };
   try {
     await edit("card", { fill: image(url) });
@@ -950,7 +950,7 @@ test("racing your own edits: a queued edit's gates read the canvas AFTER the ear
   assert.equal(clamp.status, "rejected");
   assert.match((clamp as PromiseRejectedResult).reason.message, /bounded width/);
   assert.equal(node.textAutoResize, "WIDTH_AND_HEIGHT");
-  assert.equal(node.maxLines, undefined); // the stale clamp never landed
+  assert.equal(node.maxLines, null); // the stale clamp never landed
 });
 
 test('the clamp gate holds from BOTH sides: width:"hug" on a live-clamped text rejects; clearing in the same edit legalizes', async () => {
@@ -982,7 +982,7 @@ function imageChannelThatRetypes(
       node.fontName = fontName;
       return Object.fromEntries(urls.map((u) => [u, Buffer.from("bytes").toString("base64")]));
     },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false,
+    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
   };
   return () => {
     delete g.__flcmHost;
