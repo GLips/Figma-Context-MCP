@@ -18,7 +18,7 @@ import {
 } from "@framelink/core";
 import {
   BuiltNode, WriteProps, WriteLayout, WritePaintStack, Sizing, Edges, ConstraintX, ConstraintY, Justify, Align,
-  WriteType, Bindable, CornerRadii, isTokenRef,
+  WriteType, Bindable, CornerRadii, isTokenRef, type PathVectorSource,
 } from "./ir.js";
 import { assertLayoutRealizableForType, assertGridSizing } from "./layout-legality.js";
 import { parseFill, parseFigmaBlendMode, isNativePaint } from "./paint-input.js";
@@ -604,15 +604,8 @@ function compileSvg(props: Accepted<SvgProps>, at: string): BuiltNode {
 // normalized HERE, not at render: Figma's parser accepts only absolute M/L/C/Q/Z, and doing the
 // conversion at compile means malformed data fails before anything reaches the canvas.
 function compilePath(accepted: Accepted<PathProps>, at: string): BuiltNode {
-  const d = accepted.d;
-  if (accepted.vectorPaths === undefined && (typeof d !== "string" || !d.trim())) {
-    throw new FlcmError("authoring", "must be a non-empty string of SVG path data — got " + JSON.stringify(d) + ".", { path: at + ".d" });
-  }
   const { width, height, aspectRatio, ...props } = accepted;
-  const paths = props.vectorPaths !== undefined
-    ? normalizeVectorPaths(props.vectorPaths, at + ".vectorPaths")
-    : [{ windingRule: "NONZERO" as const, data: locatedParse(() => normalizePathData(d as string), at + ".d") }];
-  const wn: BuiltNode = { type: "VECTOR", vector: { kind: "path", paths, scale: compileScale(props.scale, at + ".scale") } };
+  const wn: BuiltNode = { type: "VECTOR", vector: compilePathSource(props, at) };
   if (width !== undefined || height !== undefined || aspectRatio !== undefined) wn.ignoredSize = { width, height, aspectRatio };
   compileNodeLocalProps(wn, props, { type: "VECTOR", at }); // fill/stroke/strokeWidth/effects/rotation + base; radius/clip off for a vector
   compileBindings(wn, props, "VECTOR", at);
@@ -621,9 +614,25 @@ function compilePath(accepted: Accepted<PathProps>, at: string): BuiltNode {
   return wn;
 }
 
+/**
+ * The geometry a vector's `d` or `vectorPaths` draws, at the `scale` it names: one compile for render
+ * and edit alike, so the same words draw the same path (bridge.ts writePathGeometry lands it).
+ */
+export function compilePathSource(words: { d?: unknown; vectorPaths?: unknown; scale?: unknown }, at: string): PathVectorSource {
+  const { d, vectorPaths } = words;
+  if (vectorPaths !== undefined && d !== undefined) throw new FlcmError("authoring", "vectorPaths and d both set the geometry. Give one of them.", { path: at + ".vectorPaths" });
+  if (vectorPaths === undefined && (typeof d !== "string" || !d.trim())) {
+    throw new FlcmError("authoring", "must be a non-empty string of SVG path data — got " + JSON.stringify(d) + ".", { path: at + ".d" });
+  }
+  const paths = vectorPaths !== undefined
+    ? normalizeVectorPaths(vectorPaths, at + ".vectorPaths")
+    : [{ windingRule: "NONZERO" as const, data: locatedParse(() => normalizePathData(d as string), at + ".d") }];
+  return { kind: "path", paths, scale: compileScale(words.scale, at + ".scale") };
+}
+
 // One positive number, so "scaled" can never mean "stretched" — that is the whole reason this word
 // exists rather than a second pair of size props. Zero and negatives would collapse or mirror the art.
-function compileScale(scale: number | undefined, at: string): number | undefined {
+function compileScale(scale: unknown, at: string): number | undefined {
   if (scale === undefined) return undefined;
   if (typeof scale !== "number" || !isFinite(scale) || scale <= 0) {
     throw new FlcmError("authoring", "must be a positive number multiplying the path's natural size (scale: 2 draws it twice as big) — got " + JSON.stringify(scale) + ".", { path: at });

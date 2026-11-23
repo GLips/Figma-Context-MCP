@@ -152,9 +152,6 @@ export const SVG_WORD_GROUPS = ["annotation", "shared", "size", "svg", "binding"
 // The words a create row has and edit refuses, each with why. The reference prints these reasons.
 export const CREATE_ONLY_WORDS = {
   key: "it is how later calls address the node, and re-keying could mint a duplicate address; set it in the render that creates the node, or rename the node with `name`",
-  d: "path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values)",
-  vectorPaths: "path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values)",
-  scale: "path geometry; redraw a live path by placing `{ id, d }` with a placement verb (see values)",
   svg: "imported markup becomes a frame of vectors; to change the art, `replace` the node with a new svg VECTOR",
 } as const;
 type CreateOnlyWord = keyof typeof CREATE_ONLY_WORDS;

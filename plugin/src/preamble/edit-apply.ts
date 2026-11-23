@@ -25,7 +25,7 @@
 
 import type { RenderCtx } from "./bridge.js";
 import {
-  applyEditPlanPhase, trackEditPlanSizing, openEditPlanApply, EDIT_PLAN_PHASES, type EditPlanFailure, type EditPlanPhase,
+  applyEditPlanPhase, applyEditPlanVectorPath, trackEditPlanSizing, openEditPlanApply, EDIT_PLAN_PHASES, type EditPlanFailure, type EditPlanPhase,
 } from "./edit-plan.js";
 import type { AuthorizedEditPlan } from "./instance-write-authorization.js";
 import { applyInstanceRetarget, overrideOperationsOf, beginOverrideApply, type InstanceEditPlan, type OverrideOperation } from "./instance.js";
@@ -56,8 +56,6 @@ export interface EditApplyEntry {
   tag: string;
   /** Opened by the caller when it already began the entry's apply (a placed live node); otherwise apply opens it. */
   fail?: EditPlanFailure;
-  /** A placing caller's own path data, landed just before the delta's writes (live-tree). */
-  vectorPath?(): void;
   /** A placing caller's own writes between the binding and the size settle (live-tree's key, binding bag, children). */
   afterBinding?(): void;
 }
@@ -76,7 +74,6 @@ export interface EditEntryShape {
   readonly turned?: boolean;
   readonly instance?: InstanceEditPlan;
   readonly component?: ComponentEditPlan;
-  readonly vectorPath?: boolean;
   readonly afterBinding?: boolean;
   readonly tag: string;
   /** The words it owes, where the gate schedules them before recording them; else the ledger's. */
@@ -101,7 +98,7 @@ export interface EditScheduling {
 function shapeOf(entry: EditApplyEntry): EditEntryShape {
   const { node, plan, instance, component, tag } = entry;
   return {
-    node, instance, component, tag, vectorPath: !!entry.vectorPath, afterBinding: !!entry.afterBinding,
+    node, instance, component, tag, afterBinding: !!entry.afterBinding,
     patch: plan?.source.patch,
     unwritten: new Set(plan?.realizeOnly.keys() ?? []),
     turned: !!plan && !plan.instanceWords && !plan.context.ownWritesLockedBy && !!((node as { rotation?: number }).rotation || plan.rotation),
@@ -124,7 +121,7 @@ function operationsOfShape(shape: EditEntryShape, index: number, mains: Instance
   if (component?.binding) add("binding-release");
   if (instance) add("retarget", instance.retargets || Object.keys(instance.properties).length ? wholeBoxWrites(node) : []);
   if (component?.definitions) add("definitions");
-  if (shape.vectorPath) add("vector-path", wholeBoxWrites(node));
+  if (patch?.vector) add("vector-path", wholeBoxWrites(node));
   if (patch) for (const phase of EDIT_PLAN_PHASES) add(phase, geometryWritesAt(node, patch, phase, unwritten), phaseReads(shape, phase));
   if (component?.defaults) add("bound-defaults");
   if (component?.binding) add("binding");
@@ -223,7 +220,7 @@ function openEditRun(walk: RenderCtx): EditRun {
         case "definitions":
           for (const [add, name] of applyComponentDefinitionEdit(fail, node, component!.definitions!)) minted.set(add, name);
           break;
-        case "vector-path": landCallerWrites(fail, entry.vectorPath!); break;
+        case "vector-path": applyEditPlanVectorPath(fail, plan!); break;
         case "bound-defaults": applyBoundDefaults(fail, component!.defaults!); break;
         case "binding": applyComponentBindingEdit(fail, node, component!.binding!, minted); break;
         case "after-binding": landCallerWrites(fail, entry.afterBinding!); break;

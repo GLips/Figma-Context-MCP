@@ -374,7 +374,7 @@ function declaredPropertiesAround(node: any): Set<string> {
 }
 
 // Path data compared up to the box it is drawn in: Figma re-scales a path's coordinates whenever its
-// box is resized, and a redrawn path keeps the box it had (bridge applyVectorPath).
+// box is resized, and a redrawn path keeps its box or takes a scaled one (bridge writeLivePathGeometry).
 function boxNormalizedPath(data: string): string {
   const normalized = normalizePathData(data);
   const numbers = normalized.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];

@@ -284,7 +284,8 @@ const PROP_OBLIGATION_DERIVATIONS: { readonly [K in keyof Required<WriteProps>]:
   },
   vector: {
     authoredBy: ["vectorPaths", "d"],
-    // Imported markup has no live edit (live-tree.ts refuses it); path scale is the built node's.
+    // Imported markup has no live edit (live-tree.ts refuses it). Path scale is a resize, which owes
+    // no obligation of its own at render or edit: the paths are compared up to their box.
     derive: (vector, ctx) => (vector.kind === "path" ? [draft("vectorPaths", { paths: vector.paths as VectorPaths }, pathOf(ctx, ["vectorPaths", "d"]), "vector-path", appearance("vector"))] : []),
   },
   textStyle: { authoredBy: ["textStyle"], derive: (style, ctx) => deriveTextStyle(style, ctx) },
@@ -741,11 +742,10 @@ export function deriveParentageObligations(parent: BaseNode): ObligationDraft[] 
   return [draft("parentage", { parent: { node: parent as SceneNode } }, "id", "structural", [])];
 }
 
-/** A live node's words a tree states beside its edit delta: its key, its path data and its bindings. */
-export function deriveLiveEntryObligations(key: string | undefined, pathData: VectorPaths | undefined, refs: ComponentPropertyBinding | undefined): ObligationDraft[] {
+/** A live node's words a tree states beside its edit delta: its key and its bindings. */
+export function deriveLiveEntryObligations(key: string | undefined, refs: ComponentPropertyBinding | undefined): ObligationDraft[] {
   return [
     ...(key === undefined ? [] : [draft("pluginKey", key, "key", "after-binding", [{ prop: "key" }])]),
-    ...(pathData === undefined ? [] : [draft("vectorPaths", { paths: pathData }, "vectorPaths", "vector-path", [{ prop: "vector" }])]),
     ...deriveBindingObligations(refs),
   ];
 }
