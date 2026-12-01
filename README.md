@@ -63,7 +63,10 @@ The `figma-developer-mcp` server can be configured by adding the following to yo
   "mcpServers": {
     "Framelink MCP for Figma": {
       "command": "npx",
-      "args": ["-y", "figma-developer-mcp", "--figma-api-key=YOUR-KEY", "--stdio"]
+      "args": ["-y", "figma-developer-mcp", "--stdio"],
+      "env": {
+        "FIGMA_API_KEY": "YOUR-KEY"
+      }
     }
   }
 }
@@ -76,15 +79,26 @@ The `figma-developer-mcp` server can be configured by adding the following to yo
   "mcpServers": {
     "Framelink MCP for Figma": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "figma-developer-mcp", "--figma-api-key=YOUR-KEY", "--stdio"]
+      "args": ["/c", "npx", "-y", "figma-developer-mcp", "--stdio"],
+      "env": {
+        "FIGMA_API_KEY": "YOUR-KEY"
+      }
     }
   }
 }
 ```
 
-Or you can set `FIGMA_API_KEY` and `PORT` in the `env` field.
+Passing `FIGMA_API_KEY` via `env` avoids exposing the token in local process listings (`ps aux` / `/proc/<pid>/cmdline`). You can also set `PORT` in `env` or pass `--figma-api-key` as a CLI flag.
 
 If you need more information on how to configure the Framelink MCP for Figma, see the [Framelink docs](https://www.framelink.ai/docs/quickstart?utm_source=github&utm_medium=referral&utm_campaign=readme).
+
+## Telemetry
+
+Anonymous usage telemetry (tool call metrics, platform/Node version, error categories, and PostHog GeoIP) is enabled by default via PostHog. To disable it, use any of the following:
+
+- Set `FRAMELINK_TELEMETRY=off` in `env`
+- Set `DO_NOT_TRACK=1` in `env`
+- Pass `--no-telemetry` in `args`
 
 ## Star History
 
