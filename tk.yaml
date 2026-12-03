@@ -1,0 +1,4 @@
+# Rules for the worktrees tk2 makes of this repo: which git-ignored folders it clones
+# (copy-on-write) from this checkout into each new worktree.
+clone:
+  - "**/node_modules"
