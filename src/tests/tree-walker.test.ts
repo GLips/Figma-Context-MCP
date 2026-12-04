@@ -671,6 +671,105 @@ describe("component property support", () => {
   });
 });
 
+describe("devStatusExtractor", () => {
+  it("surfaces READY_FOR_DEV with the designer's note", async () => {
+    const node = makeNode({
+      id: "30:1",
+      name: "Checkout",
+      type: "SECTION",
+      devStatus: { type: "READY_FOR_DEV", description: "Updated spacing on the summary card" },
+    });
+
+    const { nodes } = await extractFromDesign([node], allExtractors);
+
+    expect(nodes[0].devStatus).toEqual({
+      type: "READY_FOR_DEV",
+      description: "Updated spacing on the summary card",
+    });
+  });
+
+  it("surfaces READY_FOR_DEV without a description", async () => {
+    const node = makeNode({
+      id: "30:2",
+      name: "Login",
+      type: "FRAME",
+      devStatus: { type: "READY_FOR_DEV" },
+    });
+
+    const { nodes } = await extractFromDesign([node], allExtractors);
+
+    expect(nodes[0].devStatus).toEqual({ type: "READY_FOR_DEV" });
+  });
+
+  it("drops a blank description", async () => {
+    const node = makeNode({
+      id: "30:3",
+      name: "Login",
+      type: "FRAME",
+      devStatus: { type: "READY_FOR_DEV", description: "   " },
+    });
+
+    const { nodes } = await extractFromDesign([node], allExtractors);
+
+    expect(nodes[0].devStatus).toEqual({ type: "READY_FOR_DEV" });
+  });
+
+  it("surfaces COMPLETED", async () => {
+    const node = makeNode({
+      id: "30:4",
+      name: "Settings",
+      type: "FRAME",
+      devStatus: { type: "COMPLETED", description: "Shipped in 2.3" },
+    });
+
+    const { nodes } = await extractFromDesign([node], allExtractors);
+
+    expect(nodes[0].devStatus).toEqual({ type: "COMPLETED", description: "Shipped in 2.3" });
+  });
+
+  it("omits devStatus when the status is NONE", async () => {
+    const node = makeNode({
+      id: "30:5",
+      name: "Draft",
+      type: "FRAME",
+      devStatus: { type: "NONE" },
+    });
+
+    const { nodes } = await extractFromDesign([node], allExtractors);
+
+    expect(nodes[0]).not.toHaveProperty("devStatus");
+  });
+
+  it("omits devStatus when the node is not marked", async () => {
+    const node = makeNode({
+      id: "30:6",
+      name: "Plain",
+      type: "FRAME",
+      children: [makeNode({ id: "30:7", name: "Child", type: "FRAME" })],
+    });
+
+    const { nodes } = await extractFromDesign([node], allExtractors);
+
+    expect(nodes[0]).not.toHaveProperty("devStatus");
+    expect(nodes[0].children![0]).not.toHaveProperty("devStatus");
+  });
+
+  it("keeps the status on the marked node only, not on its children", async () => {
+    const node = makeNode({
+      id: "30:8",
+      name: "Section",
+      type: "SECTION",
+      devStatus: { type: "COMPLETED" },
+      children: [makeNode({ id: "30:9", name: "Card", type: "FRAME" })],
+    });
+
+    const { nodes } = await extractFromDesign([node], allExtractors);
+
+    expect(nodes[0].devStatus).toEqual({ type: "COMPLETED" });
+    expect(nodes[0].children![0]).not.toHaveProperty("devStatus");
+  });
+});
+
 describe("simplifyRawFigmaObject", () => {
   it("produces a complete SimplifiedDesign from a mock API response", async () => {
     const mockResponse = {

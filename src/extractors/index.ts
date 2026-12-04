@@ -22,6 +22,7 @@ export {
   textExtractor,
   visualsExtractor,
   componentExtractor,
+  devStatusExtractor,
   // Convenience combinations
   allExtractors,
   layoutAndText,
