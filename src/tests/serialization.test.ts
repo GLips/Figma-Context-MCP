@@ -149,6 +149,53 @@ describe("result serialization", () => {
       expect(output).toContain('componentProperties={"On Sale":true,"Size":"md"}');
     });
 
+    // The tree renderer whitelists fields, so a new SimplifiedNode field is
+    // silently dropped from the default format unless it is rendered here too.
+    describe("devStatus", () => {
+      const design: SimplifiedDesign = {
+        name: "Test",
+        components: {},
+        componentSets: {},
+        globalVars: { styles: {} },
+        elements: {},
+        nodes: [
+          {
+            id: "1:1",
+            name: "Checkout",
+            type: "SECTION",
+            devStatus: { type: "READY_FOR_DEV", description: "New total row" },
+          },
+          { id: "2:1", name: "Settings", type: "FRAME", devStatus: { type: "COMPLETED" } },
+        ],
+      };
+
+      it("emits devStatus in the tree format", () => {
+        const output = serializeResult(wrapForSerialization(design), "tree");
+
+        expect(output).toContain(
+          '[SECTION] "Checkout" #1:1 devStatus={"type":"READY_FOR_DEV","description":"New total row"}',
+        );
+        expect(output).toContain('[FRAME] "Settings" #2:1 devStatus={"type":"COMPLETED"}');
+      });
+
+      it("emits devStatus in the yaml and json formats", () => {
+        const fromYaml = yaml.load(serializeResult(wrapForSerialization(design), "yaml")) as {
+          nodes: SimplifiedNode[];
+        };
+        const fromJson = JSON.parse(serializeResult(wrapForSerialization(design), "json")) as {
+          nodes: SimplifiedNode[];
+        };
+
+        for (const parsed of [fromYaml, fromJson]) {
+          expect(parsed.nodes[0].devStatus).toEqual({
+            type: "READY_FOR_DEV",
+            description: "New total row",
+          });
+          expect(parsed.nodes[1].devStatus).toEqual({ type: "COMPLETED" });
+        }
+      });
+    });
+
     // After count-gating, single-use style values live inline on the node rather
     // than as a globalVars ref. The tree renderer must emit them as compact JSON.
     it("renders inline (non-reference) style values as JSON", () => {

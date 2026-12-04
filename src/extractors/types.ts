@@ -8,6 +8,7 @@ import type {
   SimplifiedComponentSetDefinition,
   SimplifiedPropertyDefinition,
 } from "~/transformers/component.js";
+import type { SimplifiedDevStatus } from "~/transformers/dev-status.js";
 
 export type StyleTypes =
   | SimplifiedTextStyle
@@ -165,6 +166,8 @@ export interface SimplifiedNode {
   componentId?: string;
   componentProperties?: Record<string, boolean | string>;
   componentPropertyReferences?: Record<string, string>;
+  // Dev Mode handoff status ("Ready for dev" / "Completed") with the designer's note.
+  devStatus?: SimplifiedDevStatus;
   // children
   children?: SimplifiedNode[];
 }

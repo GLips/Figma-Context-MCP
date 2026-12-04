@@ -20,6 +20,7 @@ import {
   simplifyPropertyDefinitions,
   simplifyPropertyReferences,
 } from "~/transformers/component.js";
+import { isDevStatus, simplifyDevStatus } from "~/transformers/dev-status.js";
 import { hasAutoLayout, hasValue, isRectangleCornerRadii } from "~/utils/identity.js";
 import { isVisible, stableStringify } from "~/utils/common.js";
 import { createHash } from "node:crypto";
@@ -277,6 +278,21 @@ export const componentExtractor: ExtractorFn = (node, result, context) => {
   }
 };
 
+/**
+ * Extracts the Dev Mode status ("Ready for dev" / "Completed") and the
+ * designer's optional note. Figma only sets `devStatus` on nodes explicitly
+ * marked in Dev Mode — typically top-level frames and sections — and `NONE`
+ * carries no information, so unmarked nodes get no field.
+ */
+export const devStatusExtractor: ExtractorFn = (node, result, _context) => {
+  if (!hasValue("devStatus", node, isDevStatus)) return;
+
+  const devStatus = simplifyDevStatus(node.devStatus);
+  if (devStatus) {
+    result.devStatus = devStatus;
+  }
+};
+
 type StyleMatch = { name: string; id: string };
 
 // Helper to fetch a Figma style name for specific style keys on a node
@@ -317,7 +333,13 @@ function resolveStyleKey(
 /**
  * All extractors - replicates the current parseNode behavior.
  */
-export const allExtractors = [layoutExtractor, textExtractor, visualsExtractor, componentExtractor];
+export const allExtractors = [
+  layoutExtractor,
+  textExtractor,
+  visualsExtractor,
+  componentExtractor,
+  devStatusExtractor,
+];
 
 /**
  * Layout and text only - useful for content analysis and layout planning.
