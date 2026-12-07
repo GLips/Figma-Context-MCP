@@ -7,11 +7,8 @@
 // exports to the Flcm interface; VERBS is prose signatures, so only a runtime comparison can tie it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import * as runtime from "./runtime.js";
 import { VERBS } from "./schema.js";
-
-createFigmaMock();
 
 test("VERBS documents exactly the runtime's flcm verbs", () => {
   const documented = VERBS.map((verb) => {
