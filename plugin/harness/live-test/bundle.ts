@@ -32,8 +32,9 @@ const standIns: esbuild.Plugin = {
 };
 
 // The plugin's sandbox shares one realm with the plugin itself, so a test replacing a `figma.*`
-// member would replace it for the plugin too. The file's `figma` refuses every assignment, and a
-// test that needs a failing Figma call belongs in a pure test of the logic behind it.
+// method would replace it for the plugin too. The file's `figma` refuses that (settings such as
+// skipInvisibleInstanceChildren, which flcm itself sets, still pass), and a test that needs a
+// failing Figma call belongs in a pure test of the logic behind it.
 // The target is a stand-in, not the real figma: a proxy must return a non-configurable property's own
 // value, and Figma's members are, which would forbid handing back a bound method.
 const GUARDED_FIGMA = `const figma = (() => {
@@ -46,8 +47,10 @@ const GUARDED_FIGMA = `const figma = (() => {
       if (!bound.has(key)) bound.set(key, value.bind(real));
       return bound.get(key);
     },
-    set(_, key) {
-      throw new Error("a live test may not replace figma." + String(key) + ": the plugin shares it.");
+    set(_, key, value) {
+      if (typeof Reflect.get(real, key, real) === "function")
+        throw new Error("a live test may not replace figma." + String(key) + ": the plugin shares it.");
+      return Reflect.set(real, key, value, real);
     },
     has: (_, key) => Reflect.has(real, key),
   });
