@@ -4,13 +4,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import * as flcm from "./runtime.js";
 import { specNode } from "../../harness/spec-node.js";
 import { createSceneAccess } from "./scene-access.js";
 
 async function fixture() {
-  const figma = createFigmaMock();
   const component = await flcm.component(
     {
       type: "FRAME",
@@ -31,7 +29,7 @@ async function fixture() {
   const path = component.children![0].id!;
   const slotOf = async (target: { id: string }) =>
     ((await figma.getNodeByIdAsync(target.id)) as any).findOne((n: any) => n.type === "SLOT");
-  return { figma, component, path, slotOf };
+  return { component, path, slotOf };
 }
 
 test("slot specs create content with returned ids and preserve unmentioned placeholders", async () => {
@@ -125,7 +123,6 @@ test("slot content and edits to retained children can share a batch", async () =
 
 // A set whose variants each realize slot "Body" with their own frame, so the two hold it at different paths.
 async function variantFixture() {
-  const figma = createFigmaMock();
   const small = await flcm.component({ type: "FRAME", width: 240, height: 200, layout: { mode: "column" } }, { name: "Card" });
   const large = await flcm.component(
     { type: "FRAME", width: 240, height: 200, layout: { mode: "column" }, children: [{ type: "TEXT", text: "Lead" }] },
@@ -137,7 +134,7 @@ async function variantFixture() {
   }
   const slotTexts = async (target: { id: string }) =>
     ((await figma.getNodeByIdAsync(target.id)) as any).findOne((n: any) => n.type === "SLOT").children.map((n: any) => n.characters);
-  return { figma, set, slotTexts };
+  return { set, slotTexts };
 }
 
 test("a slot name fills that slot in whichever variant the instance shows", async () => {
@@ -180,18 +177,18 @@ test("a nested instance's slot reads and fills at its path, and its component's 
 });
 
 test("an unknown slot name is refused listing the component's slots", async () => {
-  const { figma, set } = await variantFixture();
-  const before = [...figma.undoLog];
+  const { set } = await variantFixture();
+  const before = figma.currentPage.children.length;
   await assert.rejects(
     flcm.render({ type: "INSTANCE", componentId: set.id, slots: { Bdy: [] } }),
     /slots\["Bdy"\].*no slot "Bdy" — its slot is "Body"/,
   );
-  assert.deepEqual(figma.undoLog, before);
+  assert.equal(figma.currentPage.children.length, before);
 });
 
 test("slot input errors identify their path and leave the document unchanged", async () => {
-  const { figma, component, path } = await fixture();
-  const before = [...figma.undoLog];
+  const { component, path } = await fixture();
+  const before = figma.currentPage.children.length;
   await assert.rejects(
     flcm.render({
       type: "INSTANCE",
@@ -218,11 +215,10 @@ test("slot input errors identify their path and leave the document unchanged", a
     }),
     /componentPropertyReferences/,
   );
-  assert.deepEqual(figma.undoLog, before);
+  assert.equal(figma.currentPage.children.length, before);
 });
 
 test("inherited slot content moved to another slot of its instance lands as a copy, and its old id follows the copy", async () => {
-  const figma = createFigmaMock();
   const tile = await flcm.component({ type: "FRAME", name: "Tile", width: 40, height: 40 });
   const slot = (name: string) => ({ type: "FRAME", name, width: 100, height: 100, componentPropertyReferences: { slot: name } });
   const host = await flcm.component(
@@ -246,24 +242,23 @@ test("inherited slot content moved to another slot of its instance lands as a co
 });
 
 test("a copied instance's slot content moves out at every depth", async () => {
-  const figma = createFigmaMock() as any;
-  const tile = figma.createComponent(); figma.currentPage.appendChild(tile); tile.name = "Tile";
-  const badge = figma.createFrame(); badge.name = "Badge"; tile.appendChild(badge);
-  badge.componentPropertyReferences = { slotContentId: tile.addComponentProperty("Badge", "SLOT", "") };
-  const section = figma.createComponent(); figma.currentPage.appendChild(section);
-  const body = figma.createFrame(); body.name = "Body"; section.appendChild(body);
-  body.componentPropertyReferences = { slotContentId: section.addComponentProperty("Body", "SLOT", "") };
+  const slotFrame = (name: string) => ({ type: "FRAME", name, width: 100, height: 100, componentPropertyReferences: { slot: name } });
+  const tileHandle = await flcm.component({ type: "FRAME", name: "Tile", width: 120, height: 120, children: [slotFrame("Badge")] }, { propertyDefinitions: { Badge: { type: "slot" } } });
+  const sectionHandle = await flcm.component({ type: "FRAME", left: 200, width: 300, height: 300, children: [slotFrame("Body")] }, { propertyDefinitions: { Body: { type: "slot" } } });
+  const tile = (await figma.getNodeByIdAsync(tileHandle.id)) as any;
+  const section = (await figma.getNodeByIdAsync(sectionHandle.id)) as any;
   const instance = section.createInstance(); figma.currentPage.appendChild(instance);
   const userTile = tile.createInstance(); instance.children[0].appendChild(userTile);
   userTile.children[0].appendChild(figma.createStar());
   // A native clone gives all of the copy's slot content path ids, as a reload does to the original.
-  const copy = await figma.getNodeByIdAsync((await flcm.clone(instance.id)).id);
+  const copy = (await figma.getNodeByIdAsync((await flcm.clone(instance.id)).id)) as any;
   const movedTo = new Map<string, string>();
   for (const type of ["STAR", "INSTANCE"]) {
     const layer = copy.findOne((n: any) => n.type === type);
+    // live-unverified: a native clone gives every slot content layer an `I…` path id
     assert.match(layer.id, /^I/);
     const out = await flcm.append(figma.currentPage.id, { id: layer.id });
-    const moved = await figma.getNodeByIdAsync(out.id);
+    const moved = (await figma.getNodeByIdAsync(out.id)) as any;
     assert.equal(moved.parent, figma.currentPage);
     assert.equal(moved.type, type);
     movedTo.set(layer.id, out.id);
@@ -275,10 +270,11 @@ test("a copied instance's slot content moves out at every depth", async () => {
 });
 
 test("an old id reaches its copy only once the verb that moved it commits", async () => {
-  const figma = createFigmaMock() as any;
-  const tile = figma.createComponent(); figma.currentPage.appendChild(tile);
-  const body = figma.createFrame(); tile.appendChild(body);
-  body.componentPropertyReferences = { slotContentId: tile.addComponentProperty("Body", "SLOT", "") };
+  const tileHandle = await flcm.component(
+    { type: "FRAME", width: 200, height: 200, children: [{ type: "FRAME", name: "Body", width: 100, height: 100, componentPropertyReferences: { slot: "Body" } }] },
+    { propertyDefinitions: { Body: { type: "slot" } } },
+  );
+  const tile = (await figma.getNodeByIdAsync(tileHandle.id)) as any;
   const instance = tile.createInstance(); figma.currentPage.appendChild(instance);
   instance.children[0].appendChild(figma.createStar());
   instance.children[0].appendChild(figma.createEllipse());

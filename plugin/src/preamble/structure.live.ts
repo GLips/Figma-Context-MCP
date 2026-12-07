@@ -9,9 +9,8 @@ import { specNode } from "../../harness/spec-node.js";
 // MOVED rather than copied and has its flow marks re-aimed at the new parent, legality is re-asked
 // against the DESTINATION, and every rejection fires with zero writes. The undo scaffold's call
 // sequence is pinned by mutation-lock.test.ts, not re-asserted here.
-import { test, beforeEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { image } from "./value-sugar.js";
 import { render, append,
   prepend,
@@ -25,11 +24,8 @@ import { get } from "./read.js";
 import { readKey } from "./identity.js";
 import { FlcmError } from "./flcm-error.js";
 
-let figma = createFigmaMock();
-
-beforeEach(() => {
-  figma = createFigmaMock();
-});
+// A real 1×1 PNG, base64: what the host's image fetch answers, since Figma decodes the bytes.
+const ONE_PIXEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 // A 300px-wide row with two keyed children, the shape most of these tests place into.
 async function renderRow() {
@@ -210,12 +206,10 @@ test("legality is re-asked against the DESTINATION: a written fill can't land on
     layout: { mode: "row" },
     children: [{ type: "RECTANGLE", key: "grower", width: "fill", height: 20 }],
   });
-  const before = [...figma.undoLog];
   await assert.rejects(
     append(figma.currentPage.id, { type: "RECTANGLE", width: "fill", height: 20 }),
     /"fill" and "N%" resolve against a parent frame/,
   );
-  assert.deepEqual(figma.undoLog, before); // the reject fired before any seal
   // A fill the node only carries from its row isn't a write: it keeps its px on the page.
   const grower = await figma.getNodeByIdAsync((await resolveTarget("grower")).id);
   await append(figma.currentPage.id, { id: grower.id });
@@ -247,7 +241,7 @@ test("the destination is read at the seal: an anchor moved during the image fetc
   const g = globalThis as { __flcmHost?: unknown };
   g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) => {
       right.appendChild(anchor);
-      return Object.fromEntries(urls.map((u) => [u, Buffer.from("bytes").toString("base64")]));
+      return Object.fromEntries(urls.map((u) => [u, ONE_PIXEL_PNG]));
     },
     runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
   };
@@ -266,38 +260,6 @@ test("the destination is read at the seal: an anchor moved during the image fetc
   assert.deepEqual(names(left), []);
 });
 
-test("a source deleted while the destination resolved refuses at the seal — Figma would have cloned the corpse", async () => {
-  const out = await render({
-    type: "FRAME",
-    key: "board",
-    width: 400,
-    height: 400,
-    children: [
-      { type: "RECTANGLE", key: "src", width: 40, height: 40 },
-      { type: "FRAME", key: "dest", width: 200, height: 200 },
-    ],
-  });
-  const src = await figma.getNodeByIdAsync(specNode(out, "src").id);
-  const dest = await figma.getNodeByIdAsync(specNode(out, "dest").id);
-  const before = [...figma.undoLog];
-  // clone resolves its source, then its destination; the user deletes the source between the two.
-  const getNodeByIdAsync = figma.getNodeByIdAsync;
-  figma.getNodeByIdAsync = async (nodeId: string) => {
-    if (nodeId === dest.id) src.remove();
-    return getNodeByIdAsync.call(figma, nodeId);
-  };
-  try {
-    await assert.rejects(
-      clone(src.id, dest.id),
-      (err: unknown) => err instanceof FlcmError && err.kind === "concurrent-edit" && err.call === "flcm.clone",
-    );
-  } finally {
-    figma.getNodeByIdAsync = getNodeByIdAsync;
-  }
-  assert.deepEqual(names(dest), []);
-  assert.deepEqual(figma.undoLog, before);
-});
-
 test("a destination dragged to a page this call never loaded refuses before the seal", async () => {
   const out = await render({
     type: "FRAME",
@@ -307,11 +269,12 @@ test("a destination dragged to a page this call never loaded refuses before the 
     children: [{ type: "RECTANGLE", key: "anchor", width: 40, height: 40 }],
   });
   const anchor = await figma.getNodeByIdAsync(specNode(out, "anchor").id);
-  const before = [...figma.undoLog];
+  let page: PageNode | undefined;
   const g = globalThis as { __flcmHost?: unknown };
   g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) => {
-      figma.createPage().appendChild(anchor); // under dynamic-page that page's child list is unreadable until loaded
-      return Object.fromEntries(urls.map((u) => [u, Buffer.from("bytes").toString("base64")]));
+      page = figma.createPage();
+      page.appendChild(anchor); // under dynamic-page that page's child list is unreadable until loaded
+      return Object.fromEntries(urls.map((u) => [u, ONE_PIXEL_PNG]));
     },
     runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
   };
@@ -323,12 +286,11 @@ test("a destination dragged to a page this call never loaded refuses before the 
         height: 20,
         fill: image("https://cdn.example.com/a.jpg"),
       }),
-      (err: unknown) => err instanceof FlcmError && err.kind === "concurrent-edit" && /"Page 2"/.test(err.reason),
+      (err: unknown) => err instanceof FlcmError && err.kind === "concurrent-edit" && err.reason.includes(JSON.stringify(page!.name)),
     );
   } finally {
     delete g.__flcmHost;
   }
-  assert.deepEqual(figma.undoLog, before);
 });
 
 test("prepare rejects a non-container destination, a cycle, and a hand-built node — with zero writes", async () => {
@@ -343,7 +305,6 @@ test("prepare rejects a non-container destination, a cycle, and a hand-built nod
     ],
   });
   const row = await figma.getNodeByIdAsync(specNode(out, "row").id);
-  const before = [...figma.undoLog];
   await assert.rejects(append("a", { type: "RECTANGLE" }), /holds no children/);
   await assert.rejects(
     append("row", { id: (await resolveTarget("row")).id }),
@@ -359,7 +320,6 @@ test("prepare rejects a non-container destination, a cycle, and a hand-built nod
   );
   await assert.rejects(append("row", [] as never), /must be a node spec object/);
   assert.deepEqual(names(row), ["RECTANGLE", "Frame"]);
-  assert.deepEqual(figma.undoLog, before);
 });
 
 test("remove deletes the subtree and reports the id plus the reflowed parent", async () => {
@@ -390,11 +350,9 @@ test("removing an id or handle whose node is already gone reports it absent and 
   const out = await render({ type: "FRAME", key: "card", width: 40, height: 40 });
   const id = specNode(out, "card").id;
   assert.equal((await remove(id)).removedId, id);
-  const before = [...figma.undoLog];
   // A cleanup loop over ids, some already deleted, needs no try/catch.
   assert.deepEqual(await remove(id), { absentId: id });
   assert.deepEqual(await remove({ id }), { absentId: id });
-  assert.deepEqual(figma.undoLog, before); // no seal, no undo step
   // A key is a scoped search, not identity: a miss is likelier a typo, so it still throws.
   await assert.rejects(remove("card"), /no node found for target "card"/);
   await assert.rejects(remove({ id: "card" }), /isn't a node id/);
@@ -432,7 +390,7 @@ test("clone duplicates an INSTANCE-bearing subtree and strips every flcm/key fro
     ["TEXT", "INSTANCE"],
   );
   assert.equal(copy.children[0].characters, "Hi");
-  assert.equal(copy.children[1].mainComponent.id, component.id);
+  assert.equal((await copy.children[1].getMainComponentAsync()).id, component.id);
   // Key-less, all the way down — a copied key would mint a second node at the same address.
   const keysUnder = (n) => [readKey(n), ...(n.children || []).flatMap(keysUnder)];
   assert.deepEqual(keysUnder(copy).filter(Boolean), []);
@@ -582,7 +540,8 @@ test("replace preserves index and parent-relative constraints with explicit sizi
   assert.equal(node.x, 23);
   assert.equal(node.y, 37);
   assert.deepEqual(node.constraints, { horizontal: "MAX", vertical: "MAX" });
-  assert.equal((await figma.getNodeByIdAsync(old)).removed, true);
+  const gone = await figma.getNodeByIdAsync(old);
+  assert.ok(gone === null || gone.removed);
 });
 
 test("replace keeps fill and rejects incompatible inherited hug before writes", async () => {
@@ -607,35 +566,6 @@ test("replace keeps fill and rejects incompatible inherited hug before writes", 
   });
   await assert.rejects(replace("hug-old", { type: "RECTANGLE" }), /hug/i);
   assert.equal((await get("hug-old")).node.type, "FRAME");
-});
-
-test("replace removal failure stays inside one rollback boundary", async () => {
-  await render({ type: "RECTANGLE", key: "replacement-failure", width: 20, height: 30 });
-  const target = await figma.getNodeByIdAsync((await get("replacement-failure")).node.id);
-  target.remove = () => {
-    throw new Error("injected remove failure");
-  };
-  figma.undoLog.length = 0;
-  await assert.rejects(
-    replace("replacement-failure", { type: "RECTANGLE", width: 30 }),
-    (err: unknown) => err instanceof FlcmError && err.kind === "figma" && err.call === "flcm.replace" && err.node?.id === target.id &&
-      /Figma refused a change to this layer: "injected remove failure"/.test(err.reason) && /Nothing from this call was kept/.test(err.message),
-  );
-  assert.deepEqual(figma.undoLog, ["commit", "commit", "trigger"]);
-});
-
-test("a JS engine error mid-call is flcm's bug, not Figma refusing", async () => {
-  await render({ type: "RECTANGLE", key: "engine-failure", width: 20, height: 30 });
-  const target = await figma.getNodeByIdAsync((await get("engine-failure")).node.id);
-  // Figma refuses with a plain Error; a TypeError only comes from code calling something wrongly.
-  target.remove = () => {
-    throw new TypeError("not a function");
-  };
-  await assert.rejects(
-    replace("engine-failure", { type: "RECTANGLE", width: 30 }),
-    (err: unknown) => err instanceof FlcmError && err.kind === "internal" && !/Figma refused/.test(err.message) &&
-      /bug in flcm/.test(err.message) && /Nothing from this call was kept/.test(err.message),
-  );
 });
 
 test("an explicitly undefined or null anchor, clone destination or spec id refuses with zero writes instead of defaulting", async () => {

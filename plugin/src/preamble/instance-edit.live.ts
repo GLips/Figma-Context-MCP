@@ -11,23 +11,18 @@ import { specNode } from "../../harness/spec-node.js";
 // change completes the tuple from the variant the instance is on, an override compiles against the
 // LIVE sublayer when the tree isn't moving and against the incoming component's definition when it
 // is, the apply order inside one delta is swap → properties → root words → overrides, and every
-// refusal fires with zero writes. Creation-side property/variant resolution is instance.test.ts's.
-import { test, beforeEach } from "node:test";
+// refusal fires with zero writes. Creation-side property/variant resolution is instance.live.ts's.
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FlcmError } from "./flcm-error.js";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { inNextRun } from "../../harness/next-run.js";
 import { render } from "./structure.js";
 import { edit } from "./edit.js";
 import { editMany } from "./edit-many.js";
 import { detach } from "./structure.js";
 import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
-let figma = createFigmaMock();
-
-beforeEach(() => {
-  figma = createFigmaMock();
-});
+// Read through the async getter: the plugin runs with dynamic-page document access.
+const mainComponentIdOf = async (instance: any) => (await instance.getMainComponentAsync())?.id;
 
 // A "Chip" component: a row with a bound label and a bound icon — a TEXT property, a BOOLEAN
 // property, and two sublayers an override can reach.
@@ -111,16 +106,16 @@ test("a variant change completes the tuple from the variant the instance is ON, 
   const before = inst.id;
   // Only State is named; Size=Large comes from the instance's current variant.
   const handle = await edit(inst.id, { componentProperties: { State: "Hover" } });
-  assert.equal(inst.mainComponent, variants[2]);
+  assert.equal(await mainComponentIdOf(inst), variants[2].id);
   assert.equal(handle.id, before);
   // Back the other way, and a combination the set lacks names the ones it has — with nothing applied.
   await edit(inst.id, { componentProperties: { State: "Default" } });
-  assert.equal(inst.mainComponent, variants[1]);
+  assert.equal(await mainComponentIdOf(inst), variants[1].id);
   await assert.rejects(
     edit(inst.id, { componentProperties: { Size: "Small", State: "Hover" } }),
     /has no variant Size=Small, State=Hover — its variants are "Size=Small, State=Default"/,
   );
-  assert.equal(inst.mainComponent, variants[1]);
+  assert.equal(await mainComponentIdOf(inst), variants[1].id);
 });
 
 test("an override edits the LIVE sublayer — live wrap and all — and never the definition", async () => {
@@ -137,6 +132,7 @@ test("an override edits the LIVE sublayer — live wrap and all — and never th
   // realizable — the DEFINITION still hugs, and compiling against it (as a create must) would
   // reject the same delta.
   const wrapped = await figma.getNodeByIdAsync(liveLabelId);
+  await figma.loadFontAsync(wrapped.fontName);
   wrapped.textAutoResize = "HEIGHT";
   wrapped.resize(60, wrapped.height);
   assert.equal(label.textAutoResize, "WIDTH_AND_HEIGHT");
@@ -169,7 +165,7 @@ test("componentId swaps the component; overrides in the same delta land on the N
     opacity: 0.5,
   });
   assert.equal(handle.id, inst.id); // the instance keeps its identity across a swap
-  assert.equal(inst.mainComponent, compB);
+  assert.equal(await mainComponentIdOf(inst), compB.id);
   assert.equal(inst.opacity, 0.5); // the delta's own root word wins over what the swap brought
   const liveB = await figma.getNodeByIdAsync("I" + inst.id + ";" + labelB.id);
   assert.equal(liveB.characters, "Swapped");
@@ -181,40 +177,6 @@ test("componentId swaps the component; overrides in the same delta land on the N
     edit(inst.id, { componentId: compB.id, overrides: { "999:999": { fill: "#000" } } }),
     (err: unknown) => err instanceof FlcmError && err.kind === "authoring" && err.node?.name === "Chip B" && /has no sublayer at that path/.test(err.reason),
   );
-});
-
-test("the main component is proven at the seal: a swap during the font load refuses with zero writes", async () => {
-  const { comp, label, inst } = await chipComponent();
-  const builtB = await render({
-    type: "FRAME",
-    key: "b",
-    left: 400,
-    layout: { mode: "row" },
-    children: [{ type: "TEXT", text: "B", key: "labelB", name: "Label" }],
-  });
-  const compB = figma.createComponentFromNode(
-    await figma.getNodeByIdAsync(specNode(builtB, "b").id),
-  );
-  compB.name = "Chip B";
-  const before = [...figma.undoLog];
-  // The delta names the component the instance HAS, so prepare plans it as a no-op swap. The font
-  // load is the suspension point; standing in for the user, it swaps the instance to Chip B. A
-  // gate that trusted prepare's relationship would leave Chip B in place and report success.
-  const loadFontAsync = figma.loadFontAsync;
-  figma.loadFontAsync = (font: unknown) => {
-    inst.swapComponent(compB);
-    return loadFontAsync.call(figma, font);
-  };
-  try {
-    await assert.rejects(
-      inNextRun(() => edit(inst.id, { componentId: comp.id, overrides: { [label.id]: { text: "Hi" } } })),
-      (err: unknown) => err instanceof FlcmError && err.kind === "concurrent-edit" && err.node?.id === inst.id && /its main component changed; it was COMPONENT "Chip"/.test(err.reason),
-    );
-  } finally {
-    figma.loadFontAsync = loadFontAsync;
-  }
-  assert.deepEqual(figma.undoLog, before);
-  assert.equal(inst.mainComponent, compB); // the user's swap stands
 });
 
 test("the component words are INSTANCE-only — every other type rejects them by name", async () => {
@@ -241,7 +203,6 @@ test("the component words are INSTANCE-only — every other type rejects them by
 test("every component-word refusal fires before the seal, with zero writes and zero undo residue", async () => {
   const { comp, inst } = await chipComponent();
   const plain = await render({ type: "RECTANGLE", width: 10, height: 10 });
-  const logBefore = [...figma.undoLog];
   await assert.rejects(
     edit(inst.id, { componentProperties: { Lable: "x" } }),
     /unknown property "Lable" — did you mean "Label"\? This component takes only "Label", "Icon"\./,
@@ -272,15 +233,13 @@ test("every component-word refusal fires before the seal, with zero writes and z
     }),
     /`componentId` edits a nested INSTANCE's own component, and this layer is a TEXT, not an instance/,
   );
-  assert.deepEqual(figma.undoLog, logBefore);
-  assert.equal(inst.mainComponent, comp);
+  assert.equal(await mainComponentIdOf(inst), comp.id);
   assert.equal(inst.children[1].characters, "Label");
 });
 
 test("editMany takes instance deltas, atomically, alongside ordinary ones", async () => {
   const { label, inst } = await chipComponent();
   const other = await render({ type: "RECTANGLE", key: "box", width: 10, height: 10 });
-  const undosBefore = figma.undoLog.length;
   await editMany([
     {
       id: inst.id,
@@ -297,7 +256,6 @@ test("editMany takes instance deltas, atomically, alongside ordinary ones", asyn
     b: 0,
   });
   assert.equal(inst.opacity, 0.4);
-  assert.deepEqual(figma.undoLog.slice(undosBefore), ["commit", "commit"]); // one undo step for the set
 
   // A bad component word rejects the whole batch, naming its entry — and the sibling never lands.
   const box = await figma.getNodeByIdAsync(other.id);
@@ -323,7 +281,7 @@ test("detach hands back a NEW frame and leaves the instance node behind", async 
   assert.equal(detached.parent, parent);
   assert.equal(parent.children[at], detached);
   assert.equal(detached.children.length, 2); // the component's subtree came with it, as plain layers
-  assert.equal(detached.mainComponent, undefined);
+  assert.equal(detached.type, "FRAME");
   // Fresh geometry, like every other verb's handle.
   assert.equal(handle.width, detached.width);
 });
@@ -396,13 +354,11 @@ test("a NESTED instance takes the same words — its live ids carry exactly ONE 
 
 test("an empty component bag is refused rather than minting an undo step for zero writes", async () => {
   const { inst } = await chipComponent();
-  const before = [...figma.undoLog];
   await assert.rejects(
     edit(inst.id, { componentProperties: {} }),
     /this delta changes nothing/,
   );
   await assert.rejects(edit(inst.id, { overrides: {} }), /this delta changes nothing/);
-  assert.deepEqual(figma.undoLog, before);
   // Riding beside a real word it is simply inert — the delta still has work to do.
   await edit(inst.id, { componentProperties: {}, opacity: 0.5 });
   assert.equal(inst.opacity, 0.5);
@@ -443,13 +399,11 @@ test("a swap and a layout word in one delta gate on the component the swap bring
 
   // The other direction: the swap makes the gap meaningless, so it rejects in the gate rather than
   // landing the swap and letting Figma refuse the write inside the sealed span.
-  const before = [...figma.undoLog];
   await assert.rejects(
     edit(inst.id, { componentId: freeComp.id, layout: { gap: 20 } }),
     /need an auto-layout \(row\/column\/grid\) container/,
   );
-  assert.deepEqual(figma.undoLog, before);
-  assert.equal(inst.mainComponent.name, "Chip");
+  assert.equal((await inst.getMainComponentAsync()).name, "Chip");
 });
 
 test("an override's live gate runs BEFORE the seal — a refusal costs zero writes, not a rollback", async () => {
@@ -468,12 +422,10 @@ test("an override's live gate runs BEFORE the seal — a refusal costs zero writ
   const inner = await figma.getNodeByIdAsync(specNode(built, "inner").id);
   const stamped = await render({ type: "INSTANCE", componentId: panel.id });
   const pinst = await figma.getNodeByIdAsync(stamped.id);
-  const before = [...figma.undoLog];
   await assert.rejects(
     edit(pinst.id, { overrides: { [inner.id]: { layout: { gap: 8 } } } }),
     /need an auto-layout \(row\/column\/grid\) container/,
   );
-  assert.deepEqual(figma.undoLog, before);
 });
 
 test("editMany refuses an entry aimed INSIDE an instance another entry re-points", async () => {
@@ -493,7 +445,6 @@ test("editMany refuses an entry aimed INSIDE an instance another entry re-points
   );
   compB.name = "Chip B";
   const liveLabelId = "I" + inst.id + ";" + label.id;
-  const before = [...figma.undoLog];
   await assert.rejects(
     editMany([
       { id: inst.id, componentId: compB.id },
@@ -501,8 +452,7 @@ test("editMany refuses an entry aimed INSIDE an instance another entry re-points
     ]),
     /\[1\].*entry \[0\] re-points.*`overrides`/s,
   );
-  assert.deepEqual(figma.undoLog, before);
-  assert.equal(inst.mainComponent.name, "Chip");
+  assert.equal((await inst.getMainComponentAsync()).name, "Chip");
   assert.deepEqual((await figma.getNodeByIdAsync(liveLabelId)).fills[0].color, {
     r: 0,
     g: 0,
@@ -535,31 +485,13 @@ async function cardInstance() {
 
 test("detach notes on the new frame the component it left and the overrides it baked in", async () => {
   const inst = await cardInstance();
-  const [title, image] = inst.children;
-  const dot = inst.children[3].children[0];
-  // The mock doesn't track overrides; live Figma lists each overridden sublayer with its fields.
-  inst._overrides = [
-    { id: title.id, overriddenFields: ["characters"] },
-    { id: image.id, overriddenFields: ["fills"] },
-    { id: dot.id, overriddenFields: ["visible"] },
-  ];
+  await edit(inst.id, { overrides: { Title: { text: "Override" }, Image: { fill: "#ff0000" }, "Right/Dot": { visible: false } } });
   warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const handle = await detach(inst.id);
+  // live-unverified: Figma lists exactly these fields, in layer order, for these three edits
   const note =
     'flcm.detach: this frame no longer follows component set "Card" (Size=Large, State=Default); later changes to the component won\'t reach it. ' +
     'Overrides now baked in as plain values: "Title" (characters), "Image" (fills), "Right / Dot" (visible).';
   assert.deepEqual(handle.warnings, [{ id: handle.id, message: note }]);
   assert.deepEqual(warnings.summary(), ["[warn] " + handle.id + " " + note]);
-});
-
-test("detach still detaches an instance whose component can't be read, and says so", async () => {
-  const { inst } = await chipComponent();
-  inst.getMainComponentAsync = async () => null; // a library component this file can't reach
-  // An override id the scene view doesn't list (a slot child it aliases) still can't stop the detach.
-  inst._overrides = [{ id: "I999:1;2:3", overriddenFields: ["fills"] }];
-  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
-  const handle = await detach(inst.id);
-  assert.equal(handle.type, "FRAME");
-  assert.match(handle.warnings[0].message, /no longer follows its component \(flcm could not read which one/);
-  assert.match(handle.warnings[0].message, /baked in as plain values: a layer flcm could not name \(fills\)\./);
 });

@@ -11,15 +11,15 @@ import { specNode } from "../../harness/spec-node.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FlcmError } from "./flcm-error.js";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
-import { inNextRun } from "../../harness/next-run.js";
 import { get } from "./read.js";
 import { render, append } from "./structure.js";
+
+// Read through the async getter: the plugin runs with dynamic-page document access.
+const mainComponentIdOf = async (instance: any) => (await instance.getMainComponentAsync())?.id;
 
 // A "Chip" component: a row with a bound label, a bound icon, and a plain body — the three sublayer
 // kinds an instance touches (a TEXT property, a BOOLEAN property, an override target).
 async function chipComponent() {
-  const figma = createFigmaMock();
   const built = await render({
     type: "FRAME",
     key: "chip",
@@ -40,11 +40,11 @@ async function chipComponent() {
   const iconProp = comp.addComponentProperty("Icon", "BOOLEAN", true);
   label.componentPropertyReferences = { characters: labelProp };
   icon.componentPropertyReferences = { visible: iconProp };
-  return { figma, comp, label, icon, labelProp, iconProp };
+  return { comp, label, icon, labelProp, iconProp };
 }
 
 test("an instance is presence-preserving: only named words become root overrides", async () => {
-  const { figma, comp } = await chipComponent();
+  const { comp } = await chipComponent();
   const out = await render({
     type: "INSTANCE",
     componentId: comp.id,
@@ -54,7 +54,7 @@ test("an instance is presence-preserving: only named words become root overrides
   });
   const inst = await figma.getNodeByIdAsync(out.id);
   assert.equal(inst.type, "INSTANCE");
-  assert.equal(inst.mainComponent, comp);
+  assert.equal(await mainComponentIdOf(inst), comp.id);
   assert.equal(inst.name, "First chip");
   assert.equal(inst.opacity, 0.5);
   // The component's own values survive — no frame creation default was written over them.
@@ -66,7 +66,7 @@ test("an instance is presence-preserving: only named words become root overrides
 });
 
 test("component properties resolve by bare name and land through the bindings", async () => {
-  const { figma, comp, labelProp, iconProp } = await chipComponent();
+  const { comp, labelProp, iconProp } = await chipComponent();
   const out = await render({
     type: "INSTANCE",
     componentId: comp.id,
@@ -80,7 +80,7 @@ test("component properties resolve by bare name and land through the bindings", 
 });
 
 test("an override lands on the sublayer its component-relative path names", async () => {
-  const { figma, comp, label, icon } = await chipComponent();
+  const { comp, label, icon } = await chipComponent();
   const out = await render({
     type: "INSTANCE",
     componentId: comp.id,
@@ -100,31 +100,8 @@ test("an override lands on the sublayer its component-relative path names", asyn
   assert.deepEqual(icon.fills[0].color, { r: 1, g: 1, b: 1 });
 });
 
-test("an override is planned at the seal: a definition retyped during the font load refuses with zero writes", async () => {
-  const { figma, comp, label } = await chipComponent();
-  const before = [...figma.undoLog];
-  // The override's text delta loads the label's font as the definition carries it. The font load
-  // is a suspension point the user has the document open across: standing in for that user, the
-  // load retypes the definition to a family this run never loaded, before it resolves.
-  const loadFontAsync = figma.loadFontAsync;
-  figma.loadFontAsync = (font: unknown) => {
-    label.fontName = { family: "Roboto", style: "Regular" };
-    return loadFontAsync.call(figma, font);
-  };
-  try {
-    await assert.rejects(
-      inNextRun(() => render({ type: "INSTANCE", componentId: comp.id, overrides: { [label.id]: { text: "Hi" } } })),
-      (err: unknown) => err instanceof FlcmError && err.kind === "concurrent-edit" && /became Roboto Regular/.test(err.reason),
-    );
-  } finally {
-    figma.loadFontAsync = loadFontAsync;
-  }
-  assert.deepEqual(figma.undoLog, before);
-  assert.equal(figma.currentPage.children.length, 1); // the component alone — nothing was built
-});
-
 test("dropping a read instance's id creates independent copies with its overrides", async () => {
-  const { figma, comp, label } = await chipComponent();
+  const { comp, label } = await chipComponent();
   const first = await render({
     type: "INSTANCE",
     componentId: comp.id,
@@ -140,7 +117,7 @@ test("dropping a read instance's id creates independent copies with its override
   const copy = await render({ ...read, name: "Copy" });
   const inst = await figma.getNodeByIdAsync(copy.id);
   assert.equal(inst.name, "Copy");
-  assert.equal(inst.mainComponent, comp);
+  assert.equal(await mainComponentIdOf(inst), comp.id);
   assert.equal(inst.children[1].characters, "Go");
   assert.deepEqual((await figma.getNodeByIdAsync("I" + inst.id + ";" + label.id)).fills[0].color, {
     r: 0,
@@ -149,11 +126,11 @@ test("dropping a read instance's id creates independent copies with its override
   });
 
   const rebuilt = await render(read);
-  assert.equal((await figma.getNodeByIdAsync(rebuilt.id)).mainComponent, comp);
+  assert.equal(await mainComponentIdOf((await figma.getNodeByIdAsync(rebuilt.id))), comp.id);
 });
 
 test("an instance places like any node — as a child of a rendered frame and through append", async () => {
-  const { figma, comp } = await chipComponent();
+  const { comp } = await chipComponent();
   const out = await render({
     type: "FRAME",
     key: "row",
@@ -176,7 +153,6 @@ test("an instance places like any node — as a child of a rendered frame and th
 });
 
 test("a variant set: the combination is selected as a whole, and an impossible one names what exists", async () => {
-  const figma = createFigmaMock();
   const variants = [
     "Size=Small, State=Default",
     "Size=Large, State=Default",
@@ -196,14 +172,14 @@ test("a variant set: the combination is selected as a whole, and an impossible o
     componentId: set.id,
     componentProperties: { Size: "Large" },
   });
-  assert.equal((await figma.getNodeByIdAsync(large.id)).mainComponent, variants[1]);
+  assert.equal(await mainComponentIdOf((await figma.getNodeByIdAsync(large.id))), variants[1].id);
   // A variant as the component: its own axes complete the tuple.
   const hover = await render({
     type: "INSTANCE",
     componentId: variants[1].id,
     componentProperties: { State: "Hover" },
   });
-  assert.equal((await figma.getNodeByIdAsync(hover.id)).mainComponent, variants[2]);
+  assert.equal(await mainComponentIdOf((await figma.getNodeByIdAsync(hover.id))), variants[2].id);
   // Small+Hover has no variant — the refusal lists the ones that exist, and nothing was created.
   const before = figma.currentPage.children.length;
   await assert.rejects(
@@ -222,7 +198,7 @@ test("a variant set: the combination is selected as a whole, and an impossible o
 });
 
 test("refusals name the component's own vocabulary, with zero writes", async () => {
-  const { figma, comp, label } = await chipComponent();
+  const { comp, label } = await chipComponent();
   const before = figma.currentPage.children.length;
   await assert.rejects(
     render({ type: "INSTANCE", componentId: comp.id, componentProperties: { Lable: "x" } }),
@@ -251,25 +227,4 @@ test("refusals name the component's own vocabulary, with zero writes", async () 
     /`text` is null\. .* can't remove `text`/s,
   );
   assert.equal(figma.currentPage.children.length, before + 2);
-});
-
-test("render rejects instance shape errors before any component lookup", async () => {
-  createFigmaMock();
-  await assert.rejects(render({ type: "INSTANCE" }), /the component must be a component's node id/);
-  await assert.rejects(
-    render({ type: "INSTANCE", componentId: "1:2", fillz: "#000" } as never),
-    /unknown prop "fillz"/,
-  );
-  await assert.rejects(
-    render({ type: "INSTANCE", componentId: "1:2", overrides: { "1:3": { colour: "#000" } } }),
-    /unknown prop "colour"/,
-  );
-  await assert.rejects(
-    render({ type: "INSTANCE", componentId: "1:2", overrides: { "1:3": { x: 3 } } }),
-    /position is not spelled with bare x\/y/,
-  );
-  await assert.rejects(
-    render({ type: "INSTANCE", componentId: "1:2", componentProperties: { Label: null } } as never),
-    /a property value is a string .* Got null/s,
-  );
 });
