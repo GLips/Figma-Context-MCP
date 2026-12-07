@@ -2,29 +2,36 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// LIVE PROBE (fig-204): the questions fig-202 left open before the chunked export can be built.
-// - sizing: what it costs to count a subtree's layers before exporting it, by a paced walk down
-//   `children` and by one `findAllWithCriteria` per top-level child.
-// - chunks: whether sizing first and splitting until each piece holds at most BUDGET layers keeps
-//   every export under ~100 ms on Website, wide containers of small children included, and what
-//   one export call costs on its own.
-// - rotation: which sign is right, from the plugin's `rotation` and `relativeTransform` beside the
-//   export's `rotation` for the same nodes.
-// - tokens: the cost of naming every variable and style the page binds, run first so Figma's caches
-//   are as cold as a fresh plugin's.
+// LIVE PROBE (fig-204): the experiment that decides whether the chunked export read gets built, and
+// the facts fig-202 left open.
+// - acquire-<page>: count each subtree with a paced walk down `children`, choose every export root
+//   from those counts (descending through any container over CAP layers), then export and decode
+//   each root under the pacer, with a chained timer beside it. No patching.
+// - sizing: the count walk alone, against one `findAllWithCriteria` per top-level child.
+// - rotation: the plugin's `rotation` and `relativeTransform` beside the export's `rotation`.
+// - tokens, annotations: lookups run first, so Figma's caches are as cold as a fresh plugin's.
 //
 // Runbook: open the plugin in the "Framelink" file, then
 //   FIGMA_DOCUMENT=<id> pnpm tsx scripts/probes/export-acquire.ts [scenario…]
 // Read-only: it creates nothing.
 
 import { mkdirSync, writeFileSync } from "node:fs";
+import { buildDecoder } from "./export-read/build-decoder.js";
 import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 
 const OUT_DIR = process.env.OUT_DIR ?? "/tmp/fig204";
-const WEBSITE = "40:6";
-const BUDGET = Number(process.env.BUDGET ?? 2000);
+const PAGES = { website: "40:6", fodmap: "4969:11701" } as const;
+const WEBSITE = PAGES.website;
+// The most layers one export may hold (fig-204: a 1,577-layer FODMAP section took 106 ms).
+const CAP = Number(process.env.CAP ?? 1000);
 
 const PRELUDE = `
+function ticker() {
+  let ticks = 0, last = Date.now(), longest = 0, on = true;
+  const tick = () => { if (!on) return; const now = Date.now(); longest = Math.max(longest, now - last); last = now; ticks++; setTimeout(tick, 0); };
+  setTimeout(tick, 0);
+  return () => { on = false; longest = Math.max(longest, Date.now() - last); return { ticks, longestGapMs: longest }; };
+}
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 // Work this long between pauses, as the read's pacer does while Figma shows.
 function pacer() {
@@ -61,9 +68,11 @@ async function countLayers(root, sizes, pace) {
 
 type Scenario = (probe: LiveProbe) => Promise<void>;
 
+let decoder = "";
+
 async function run(probe: LiveProbe, label: string, body: string): Promise<void> {
   const started = Date.now();
-  const reply = await probe.execute(`${PRELUDE}\n${body}`);
+  const reply = await probe.execute(`${decoder}\n${PRELUDE}\n${body}`);
   if (reply.errors) probe.fail(`${label}: ${reply.errors}`);
   const result = reply.result as Record<string, unknown>;
   writeFileSync(`${OUT_DIR}/${label}.json`, JSON.stringify(result, null, 2));
@@ -139,41 +148,72 @@ return { walk, unpaced: { layers: reads, ms: unpacedMs, usPerLayer: Math.round(u
   findAll: { calls: perChild.length, totalMs: perChild.reduce((s, c) => s + c.ms, 0), slowest: perChild.slice(0, 5) } };`,
   );
 
-const chunks: Scenario = (probe) =>
-  run(
-    probe,
-    "chunks",
-    `
-const page = await pageById(${JSON.stringify(WEBSITE)});
+// Count, then export: choose every export root from the counts before any export, descending
+// through each container over the cap, then export and decode each root under the pacer, with a
+// chained timer beside it whose longest gap is how long Figma's thread went unanswered. No patching.
+const acquire =
+  (key: keyof typeof PAGES): Scenario =>
+  (probe) =>
+    run(
+      probe,
+      `acquire-${key}`,
+      `
+const page = await pageById(${JSON.stringify(PAGES[key])});
+const stopTicker = ticker();
+const pace = pacer();
+const startedAt = Date.now();
 const sizes = new Map();
-await countLayers(page, sizes, pacer());
-// Split every node holding more than BUDGET layers; export the rest whole.
-const roots = [], split = [];
+await countLayers(page, sizes, pace);
+const countWallMs = Date.now() - startedAt;
+const roots = [], descended = [];
 const plan = (node) => {
-  if (sizes.get(node) <= ${BUDGET} || !("children" in node) || !node.children.length) { roots.push(node); return; }
-  split.push({ id: node.id, type: node.type, layers: sizes.get(node), children: node.children.length });
-  for (const child of node.children) plan(child);
+  const children = "children" in node ? node.children : undefined;
+  if (sizes.get(node) <= ${CAP} || !children || !children.length) { roots.push(node); return; }
+  descended.push({ id: node.id, type: node.type, layers: sizes.get(node), children: children.length });
+  for (const child of children) plan(child);
 };
 for (const child of page.children) plan(child);
 const calls = [];
-const pace = pacer();
-const started = Date.now();
+let exportMs = 0, decodeMs = 0, snapshots = 0;
 for (const node of roots) {
   await pace.due();
-  const at = Date.now();
-  await node.exportAsync({ format: "JSON_REST_V1" });
-  calls.push({ id: node.id, type: node.type, layers: sizes.get(node), ms: Date.now() - at });
+  let at = Date.now();
+  const exported = await node.exportAsync({ format: "JSON_REST_V1" });
+  const ms = Date.now() - at;
+  exportMs += ms;
+  calls.push({ id: node.id, type: node.type, layers: sizes.get(node), ms });
+  await pace.due();
+  at = Date.now();
+  const decoded = __restDecode.parseRestResponse({ name: node.name, nodes: { [node.id]: exported } });
+  decodeMs += Date.now() - at;
+  snapshots += decoded.snapshots.length;
 }
-const wallMs = Date.now() - started;
-const exportMs = calls.reduce((s, c) => s + c.ms, 0);
+const wallMs = Date.now() - startedAt;
+const outer = stopTicker();
+const slowest = [...calls].sort((a, b) => b.ms - a.ms).slice(0, 6);
 const single = calls.filter((c) => c.layers === 1);
-const slowest = [...calls].sort((a, b) => b.ms - a.ms).slice(0, 8);
-const layers = calls.reduce((s, c) => s + c.layers, 0);
-const big = calls.filter((c) => c.layers >= 200);
-return { budget: ${BUDGET}, calls: calls.length, layers, exportMs, wallMs, ...pace.stats(),
-  usPerLayerOnBigCalls: Math.round(big.reduce((s, c) => s + c.ms, 0) * 1000 / Math.max(1, big.reduce((s, c) => s + c.layers, 0))),
+return { cap: ${CAP}, layers: sizes.get(page), countWallMs, descended: descended.length, exportRoots: roots.length,
+  exportMs, decodeMs, wallMs, ...pace.stats(), outerLongestGapMs: outer.longestGapMs, outerTicks: outer.ticks,
   singleLayerCalls: single.length, singleLayerMeanMs: single.length ? +(single.reduce((s, c) => s + c.ms, 0) / single.length).toFixed(3) : null,
-  overBudget: calls.filter((c) => c.ms > 100), slowest, split: split.slice(0, 40) };`,
+  overBudget: calls.filter((c) => c.ms > 100), slowest, widest: descended.sort((a, b) => b.children - a.children).slice(0, 5) };`,
+    );
+
+// Annotations on a page that has some, read cold: every node's own, and the category names.
+const annotations: Scenario = (probe) =>
+  run(
+    probe,
+    "annotations",
+    `
+const page = await pageById(${JSON.stringify(PAGES.fodmap)});
+let at = Date.now();
+const categories = await figma.annotations.getAnnotationCategoriesAsync();
+const categoriesMs = Date.now() - at;
+const all = page.findAllWithCriteria({ types: [] });
+at = Date.now();
+let withAny = 0;
+for (const node of all) if ("annotations" in node && node.annotations.length) withAny++;
+const readMs = Date.now() - at;
+return { nodes: all.length, withAny, readMs, categories: categories.length, categoriesMs };`,
   );
 
 const rotation: Scenario = (probe) =>
@@ -194,13 +234,21 @@ for (const node of rotated) {
 return { count: out.length, nodes: out };`,
   );
 
-const SCENARIOS: Record<string, Scenario> = { tokens, sizing, chunks, rotation };
+const SCENARIOS: Record<string, Scenario> = {
+  tokens,
+  annotations,
+  sizing,
+  "acquire-website": acquire("website"),
+  "acquire-fodmap": acquire("fodmap"),
+  rotation,
+};
 
 void defineLiveProbe({
   name: "export-acquire",
   banner: "Sizing, splitting, rotation sign and cold token lookups for the chunked export read.",
   async run(probe) {
     mkdirSync(OUT_DIR, { recursive: true });
+    decoder = await buildDecoder();
     const wanted = process.argv.slice(2);
     const unknown = wanted.filter((name) => !(name in SCENARIOS));
     if (unknown.length)
