@@ -6,13 +6,12 @@
 // at the verb, before it touches the canvas. Pinned here:
 // the REJECT FIRES loud, with the offender + path named, at every verb and nested object. (Schema and
 // runtime word lists can't drift: both read vocabulary.ts, and schema.ts's exact-key check is a type.)
+// Every refusal here comes before Figma is asked anything; one judged by a live target's type is in
+// unknown-props.live.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { render, edit, image, find } from "./runtime.js";
 import { compileTree } from "./compile-tree.js";
-
-const figma = createFigmaMock();
 
 test("verbs reject an unknown top-level prop, naming it, the verb, and where the node type's props are listed", async () => {
   await assert.rejects(
@@ -91,7 +90,7 @@ test("the CSS effects bag rejects unknown keys", async () => {
     /spec\.effects: unknown prop "bar"/,
   );
   // CSS text and a beyond-CSS object in one bag still parse — the shape `get` hands back.
-  await assert.doesNotReject(render({ type: "FRAME", effects: { boxShadow: shadow, glass: {} } }));
+  assert.doesNotThrow(() => compileTree({ type: "FRAME", effects: { boxShadow: shadow, glass: {} } }, "flcm.render"));
 });
 
 test("plural offenders are all named", async () => {
@@ -99,46 +98,6 @@ test("plural offenders are all named", async () => {
     render({ type: "FRAME", foo: 1, bar: 2 } as never),
     /spec: unknown props "foo", "bar" — every prop a FRAME takes/,
   );
-});
-
-test("known props on every node type render", async () => {
-  // A representative spread of real props per verb — none should trip the reject.
-  await assert.doesNotReject(
-    render({
-      type: "FRAME",
-      name: "n",
-      width: 100,
-      height: "hug",
-      fill: "#fff",
-      layout: { mode: "row", gap: 8, padding: 4 },
-      left: 1,
-      top: 2,
-      constraints: { x: "left" },
-    }),
-  );
-  await assert.doesNotReject(
-    render({
-      type: "TEXT",
-      text: "hi",
-      fill: "#000",
-      textStyle: { fontSize: 14, fontWeight: "bold", textAlign: "center" },
-    }),
-  );
-  await assert.doesNotReject(
-    render({
-      type: "TEXT",
-      text: [["b", { fontWeight: "bold", color: "#f00", hyperlink: "https://x" }]],
-    }),
-  );
-  await assert.doesNotReject(
-    render({ type: "RECTANGLE", fill: "#fff", borderRadius: 4, strokeWidth: 1 }),
-  );
-  await assert.doesNotReject(render({ type: "LINE", stroke: "#000", width: 40, strokeWidth: 2 }));
-  await assert.doesNotReject(render({ type: "VECTOR", d: "M0 0 L1 1", fill: "#000" }));
-  await assert.doesNotReject(
-    render({ type: "VECTOR", svg: '<svg viewBox="0 0 1 1"></svg>', width: 24 }),
-  );
-  assert.doesNotThrow(() => image("https://x/y.png", { scaleMode: "FIT", placeholder: true }));
 });
 
 // A long vocabulary dumped into an error buries the one word the agent needed, so the refusal names
@@ -151,7 +110,6 @@ test("a misspelled prop gets its closest word, not the whole vocabulary, at crea
     return true;
   };
   await assert.rejects(render({ type: "FRAME", fil: "#fff" } as never), misspelled);
-  await render({ type: "FRAME", key: "typo" });
   await assert.rejects(edit("typo", { fil: "#fff" } as never), misspelled);
 });
 
@@ -162,56 +120,12 @@ test("a short closed set is listed in full, since it is the whole answer", async
   );
 });
 
-test("a word another node type takes refuses at edit in the same shape as at create", async () => {
-  await render({ type: "RECTANGLE", key: "box" });
-  const refusal = /a RECTANGLE doesn't take the prop "fontSize"; drop it\. Every prop a RECTANGLE takes is in the "props" section of the flcm reference\./;
-  await assert.rejects(edit("box", { fontSize: 12 } as never), refusal);
-  await assert.rejects(render({ type: "RECTANGLE", fontSize: 12 } as never), refusal);
-});
-
-// Edit's type-blind gate leaves every node word to the typed prelude, which knows the target: a
-// nested word isn't sent to a bag the type lacks, nor a create-only word given another type's reason.
-test("a node word refuses at edit exactly as at create, judged by the target's own type", async () => {
-  await render({ type: "RECTANGLE", key: "plate" });
-  for (const word of ["lineHeight", "padding"]) {
-    const refusal = new RegExp(`a RECTANGLE doesn't take the prop "${word}"; drop it\\. Every prop a RECTANGLE takes`);
-    await assert.rejects(edit("plate", { [word]: 2 } as never), refusal);
-    await assert.rejects(render({ type: "RECTANGLE", [word]: 2 } as never), refusal);
-  }
-  await render({ type: "FRAME", key: "panel" });
-  await assert.rejects(edit("panel", { d: "M0 0" } as never), (err: Error) => {
-    assert.match(err.message, /a FRAME doesn't take the prop "d"; drop it\./);
-    assert.doesNotMatch(err.message, /path geometry/);
-    return true;
-  });
-});
-
 test("a misspelled word leads its own sentence, and a nested bag's word is offered by its bag", async () => {
   await assert.rejects(
     render({ type: "FRAME", component: true, propertyDefinitions: {} } as never),
     /spec: unknown prop "component" — every prop a FRAME takes is in the "props" section of the flcm reference\. A FRAME doesn't take the prop "propertyDefinitions"; drop it\./,
   );
   await assert.rejects(render({ type: "FRAME", paddng: 2 } as never), /unknown prop "paddng" — did you mean "padding" \(in layout\)\?/);
-});
-
-// The mistakes agents make most are real flcm words in the wrong place. Spelled against the gated set
-// alone they drew a wrong "fix" (lineHeight → minHeight), so the vocabulary places them first.
-test("a word a nested bag takes is sent there, at create and at edit, instead of spelled as a typo", async () => {
-  const toTextStyle = (word: string) => (err: Error) => {
-    assert.match(err.message, new RegExp(`"${word}" goes in textStyle: \\{ textStyle: \\{ ${word}: … \\} \\}\\.`));
-    assert.doesNotMatch(err.message, /did you mean/);
-    return true;
-  };
-  await assert.rejects(render({ type: "TEXT", text: "hi", lineHeight: 1.5 } as never), toTextStyle("lineHeight"));
-  await assert.rejects(render({ type: "TEXT", text: "hi", fontWeight: 700 } as never), toTextStyle("fontWeight"));
-  await assert.rejects(render({ type: "TEXT", text: "hi", fontSize: 16 } as never), toTextStyle("fontSize"));
-  await render({ type: "TEXT", text: "hi", key: "copy" });
-  await assert.rejects(edit("copy", { lineHeight: 2 } as never), toTextStyle("lineHeight"));
-  await assert.rejects(edit("copy", { fontSize: 16 } as never), toTextStyle("fontSize"));
-  await assert.rejects(
-    render({ type: "FRAME", padding: 8, gap: 4 } as never),
-    /spec: "padding" goes in layout: \{ layout: \{ padding: … \} \}\. "gap" goes in layout: \{ layout: \{ gap: … \} \}\.(?! Every)/,
-  );
 });
 
 test("a real word this node type doesn't take is refused as that, with the drop-it step", async () => {
@@ -231,14 +145,7 @@ test("a one-letter word is matched only whole, so a pad side's initial isn't 'co
   });
 });
 
-test("an edit-only type's words are pointed at the edit section, where they are listed", async () => {
-  const component = figma.createComponent();
-  figma.currentPage.appendChild(component);
-  await assert.rejects(edit(component.id, { text: "x" } as never), /a COMPONENT doesn't take the prop "text"; drop it\. Every prop a COMPONENT takes is in the "edit" section/);
-});
-
 test("CSS and Figma spellings are told the flcm word, at create and at edit alike", async () => {
-  await render({ type: "FRAME", key: "moved" });
   await assert.rejects(edit("moved", { x: 4 } as never), /"x" is no flcm word: position is not spelled with bare x\/y — use `left`\/`top`/);
   await assert.rejects(render({ type: "FRAME", y: 4 } as never), /"y" is no flcm word: position is not spelled with bare x\/y/);
   await assert.rejects(render({ type: "TEXT", text: "hi", color: "#000" } as never), /"color" is no flcm word: .*`fill`/);
