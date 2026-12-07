@@ -187,7 +187,7 @@ function restSubtreeToSnapshot(
     visible: raw.visible,
     locked: raw.locked,
     blendMode: raw.blendMode,
-    constraints: raw.constraints,
+    constraints: raw.constraints && decodeConstraints(raw.constraints),
     componentPropertyReferences: raw.componentPropertyReferences,
 
     // Layout traits
@@ -284,6 +284,28 @@ function restSubtreeToSnapshot(
   };
 }
 
+/** REST names each constraint by its side; the snapshot speaks the plugin's MIN/MAX/STRETCH. */
+const CONSTRAINT_WORDS: Record<string, string> = {
+  LEFT: "MIN",
+  TOP: "MIN",
+  RIGHT: "MAX",
+  BOTTOM: "MAX",
+  LEFT_RIGHT: "STRETCH",
+  TOP_BOTTOM: "STRETCH",
+  CENTER: "CENTER",
+  SCALE: "SCALE",
+};
+
+function decodeConstraints({
+  horizontal,
+  vertical,
+}: NonNullable<NodeSnapshot["constraints"]>): NodeSnapshot["constraints"] {
+  return {
+    horizontal: CONSTRAINT_WORDS[horizontal] ?? horizontal,
+    vertical: CONSTRAINT_WORDS[vertical] ?? vertical,
+  };
+}
+
 function decodeVariableModes(
   modes: Record<string, string> | undefined,
 ): NodeSnapshot["variableModes"] {
@@ -310,6 +332,7 @@ function decodeVariableModes(
  *   - icon VECTORs at exactly pi/2 and pi, sitting axis-aligned in their AABBs.
  * Read as degrees, all of those are sub-degree nudges that no AABB in the file agrees
  * with.
+
  */
 function degreesFromWireRotation(radians: number | undefined): number | undefined {
   return radians === undefined ? undefined : (radians * 180) / Math.PI;
@@ -397,6 +420,8 @@ function decodeStyles(
  */
 type RawNodeVariables = Partial<Record<SnapshotNodeVariableField, RestVariableAlias>> & {
   size?: { x?: RestVariableAlias; y?: RestVariableAlias };
+  /** One variable for every side's stroke weight; a side's own binding overrides it. */
+  strokeWeight?: RestVariableAlias;
   // The published spec types these sides top/right/bottom/left; the live wire (2026-10-10) sends
   // BORDER_*_WEIGHT. Both are read so neither spelling drops the binding.
   individualStrokeWeights?: Partial<
@@ -453,10 +478,10 @@ function decodeNodeVariables(wire: RawNodeVariables): SnapshotNodeVariables | un
     ["topRightRadius", wire.rectangleCornerRadii?.RECTANGLE_TOP_RIGHT_CORNER_RADIUS],
     ["bottomRightRadius", wire.rectangleCornerRadii?.RECTANGLE_BOTTOM_RIGHT_CORNER_RADIUS],
     ["bottomLeftRadius", wire.rectangleCornerRadii?.RECTANGLE_BOTTOM_LEFT_CORNER_RADIUS],
-    ["strokeTopWeight", sides?.BORDER_TOP_WEIGHT ?? sides?.top],
-    ["strokeRightWeight", sides?.BORDER_RIGHT_WEIGHT ?? sides?.right],
-    ["strokeBottomWeight", sides?.BORDER_BOTTOM_WEIGHT ?? sides?.bottom],
-    ["strokeLeftWeight", sides?.BORDER_LEFT_WEIGHT ?? sides?.left],
+    ["strokeTopWeight", sides?.BORDER_TOP_WEIGHT ?? sides?.top ?? wire.strokeWeight],
+    ["strokeRightWeight", sides?.BORDER_RIGHT_WEIGHT ?? sides?.right ?? wire.strokeWeight],
+    ["strokeBottomWeight", sides?.BORDER_BOTTOM_WEIGHT ?? sides?.bottom ?? wire.strokeWeight],
+    ["strokeLeftWeight", sides?.BORDER_LEFT_WEIGHT ?? sides?.left ?? wire.strokeWeight],
   ];
   const out: SnapshotNodeVariables = {};
   for (const [field, alias] of pairs) {

@@ -107,3 +107,34 @@ describe("simplify — a REST type newer than the pinned spec", () => {
     expect(nodes[0].effects).toEqual({ boxShadow: "0px 4px 8px #FF0000" });
   });
 });
+
+// REST spells constraints and stroke bindings its own way; the plugin read prints both, so the
+// decode must too (fig-204, found by diffing Figma's export against the plugin's walk).
+describe("REST decode — the plugin's vocabulary", () => {
+  it("prints every side's constraint, not only the centred and scaled ones", async () => {
+    const pinned = makeNode({
+      id: "3:1",
+      name: "Pinned",
+      type: "RECTANGLE",
+      constraints: { horizontal: "LEFT_RIGHT", vertical: "BOTTOM" },
+    });
+    const { nodes } = await simplify(snapshots([pinned]));
+    expect(nodes[0].constraints).toEqual({ x: "stretch", y: "bottom" });
+  });
+
+  it("binds every side's stroke weight to one uniform strokeWeight variable", () => {
+    const bound = makeNode({
+      id: "3:2",
+      name: "Bound stroke",
+      type: "RECTANGLE",
+      boundVariables: { strokeWeight: { type: "VARIABLE_ALIAS", id: "VariableID:1:2" } },
+    });
+    const [snapshot] = snapshots([bound]);
+    expect(snapshot.boundVariables).toEqual({
+      strokeTopWeight: { id: "VariableID:1:2" },
+      strokeRightWeight: { id: "VariableID:1:2" },
+      strokeBottomWeight: { id: "VariableID:1:2" },
+      strokeLeftWeight: { id: "VariableID:1:2" },
+    });
+  });
+});
