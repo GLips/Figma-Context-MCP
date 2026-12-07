@@ -7,13 +7,11 @@
 // in for a failed lookup is the exact bug this surface exists to close.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../harness/figma-mock.mjs";
 
 import { render } from "./preamble/structure.js";
 import { resolveScreenshotTarget } from "./screenshot-target.js";
 
 test("resolves by nodeId, by key, and falls back to the page only with no target", async () => {
-  createFigmaMock();
   const out = await render({
     type: "FRAME",
     key: "root",
@@ -29,14 +27,12 @@ test("resolves by nodeId, by key, and falls back to the page only with no target
 });
 
 test("an unmatched key throws naming the key, rather than capturing the page", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", key: "root" });
 
   await assert.rejects(() => resolveScreenshotTarget({ key: "nope" }), /carries the key "nope".*check the spelling/s);
 });
 
 test("a duplicated key throws naming the count, rather than picking one", async () => {
-  createFigmaMock();
   // Two renders stamping the same key models what a user duplicating a node does: pluginData copies.
   await render({ type: "FRAME", key: "card" });
   await render({ type: "FRAME", key: "card" });
