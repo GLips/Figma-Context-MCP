@@ -14,11 +14,11 @@
 import { readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { bundleLiveTestFile } from "../plugin/harness/live-test/bundle.js";
-import type { LiveTestOutcome } from "../plugin/harness/live-test/outcome.js";
-import { defineLiveProbe } from "./probes/live-probe.js";
+import { bundleLiveTestFile } from "../../plugin/harness/live-test/bundle.js";
+import type { LiveTestOutcome } from "../../plugin/harness/live-test/outcome.js";
+import { defineLiveProbe } from "./live-probe.js";
 
-const LIVE_TEST_ROOT = resolve(import.meta.dirname, "../plugin/src");
+const LIVE_TEST_ROOT = resolve(import.meta.dirname, "../../plugin/src");
 const TEST_TIMEOUT_MS = 60_000;
 
 const { values, positionals } = parseArgs({

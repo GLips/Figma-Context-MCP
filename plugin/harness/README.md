@@ -18,7 +18,7 @@ test it pure, rather than faking Figma.
 
 `live-test/bundle.ts` bundles one live file with the preamble modules it imports, pointing
 `node:test` and `node:assert/strict` at sandbox stand-ins (`live-test/node-test.ts`,
-`live-test/assert.ts`). `scripts/live-tests.ts` sends each bundle as one plugin run through the probe
+`live-test/assert.ts`). `scripts/probes/live-tests.ts` sends each bundle as one plugin run through the probe
 driver (`scripts/probes/live-probe.ts`: pairing, Allow, document targeting, and a sweep that removes
 everything the run made, however it ends). Each run returns every test's outcome.
 

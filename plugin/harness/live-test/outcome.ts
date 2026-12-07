@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// What crosses between the live test runner (scripts/live-tests.ts) and a test file's run in the
+// What crosses between the live test runner (scripts/probes/live-tests.ts) and a test file's run in the
 // sandbox: the options the run starts with, and each test's outcome as the run's result.
 
 export interface LiveTestFileOptions {
