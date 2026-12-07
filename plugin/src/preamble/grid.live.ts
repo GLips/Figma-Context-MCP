@@ -4,14 +4,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { get } from "./read.js";
 import { edit } from "./edit.js";
 import { editMany } from "./edit-many.js";
 import { render, append, measure } from "./structure.js";
 
 test("grid vocabulary round-trips through render/get/edit/editMany, with parent-dependent alignment", async () => {
-  createFigmaMock();
   const layout = { mode: "grid", gridTemplateColumns: "80px 1fr", gridTemplateRows: "60px 90px", gap: "8px 12px" } as const;
   const built = await render({ type: "FRAME", width: 300, height: 158, layout, children: [
     { type: "RECTANGLE", width: "fill", height: "fill" },
@@ -70,7 +68,6 @@ test("grid vocabulary round-trips through render/get/edit/editMany, with parent-
 });
 
 test("grid spans and template edits use read words and refuse unresolved layout before changing it", async () => {
-  createFigmaMock();
   const layout = { mode: "grid", gridTemplateColumns: "40px 40px 40px", gridTemplateRows: "30px 30px 30px" } as const;
   const built = await render({ type: "FRAME", layout, children: [{ type: "RECTANGLE", width: "fill", height: "fill", layout: { gridColumn: "2 / span 2", gridRow: "2 / span 2" } }] });
   const child = built.children![0].id;
@@ -93,7 +90,6 @@ test("grid spans and template edits use read words and refuse unresolved layout 
 });
 
 test("one explicit grid zIndex reserves its slot; edits reorder either way without changing anchors", async () => {
-  createFigmaMock();
   const built = await render({ type: "FRAME", layout: { mode: "grid", gridTemplateColumns: "40px 40px 40px", gridTemplateRows: "40px" }, children: [
     { type: "RECTANGLE", name: "first", width: 120, height: 40, layout: { zIndex: 2 } },
     { type: "RECTANGLE", name: "second", width: 120, height: 40 },
@@ -114,7 +110,6 @@ test("one explicit grid zIndex reserves its slot; edits reorder either way witho
 });
 
 test("rows omitted are implicit: hug tracks derived from placement, growing as children arrive", async () => {
-  createFigmaMock();
   // The tile wall the row count is impossible to know up front: a double-wide header, then tiles.
   const built = await render({ type: "FRAME", width: 400, layout: { mode: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8 }, children: [
     { type: "RECTANGLE", width: "fill", height: 40, layout: { gridColumn: "span 2" } },
@@ -139,7 +134,6 @@ test("rows omitted are implicit: hug tracks derived from placement, growing as c
 });
 
 test("a grid that fills its row/column parent divides that parent's real width", async () => {
-  createFigmaMock();
   const tiles = () => Array.from({ length: 4 }, (_, n) => ({ type: "FRAME" as const, name: "tile" + n, width: "fill" as const, height: "hug" as const,
     layout: { mode: "column" as const, gap: 8 }, children: [{ type: "RECTANGLE" as const, width: "fill" as const, height: 100 }] }));
   const grid = { type: "FRAME" as const, name: "Gallery grid", width: "fill" as const,
