@@ -8,14 +8,12 @@ import { specNode } from "../../harness/spec-node.js";
 // and an id path read off one variant refuses on another with the name path to write instead.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { render } from "./structure.js";
 import { edit } from "./edit.js";
 
 // A "Verdict Card" set. Take holds two Titles (one in a Header, one in Copy) and a hidden store
 // link; Calm holds one Title, in Copy. The two variants share no ids.
 async function verdictCard() {
-  const figma = createFigmaMock();
   const variant = async (name: string, children: unknown[]) => {
     const built = await render({ type: "FRAME", key: "root", layout: { mode: "column" }, children });
     const component = figma.createComponentFromNode(await figma.getNodeByIdAsync(specNode(built, "root").id));
@@ -32,11 +30,11 @@ async function verdictCard() {
   const set = figma.combineAsVariants([take, calm], figma.currentPage);
   set.name = "Verdict Card";
   const layer = (component: any, path: string[]) => path.reduce((node, name) => node.children.find((c: any) => c.name === name), component);
-  return { figma, take, calm, layer };
+  return { take, calm, layer };
 }
 
 test("one name-path bag lands on two variants, and on a live edit, with no id read", async () => {
-  const { figma, take, calm } = await verdictCard();
+  const { take, calm } = await verdictCard();
   const overrides = { "Copy/Title": { text: "Cauliflower" }, Body: { text: "Low FODMAP" } };
   for (const component of [take, calm]) {
     const out = await render({ type: "INSTANCE", componentId: component.id, overrides });
@@ -53,7 +51,7 @@ test("one name-path bag lands on two variants, and on a live edit, with no id re
 });
 
 test("a name that matches two layers, or none, is refused with zero writes, naming the keys to use", async () => {
-  const { figma, take, layer } = await verdictCard();
+  const { take, layer } = await verdictCard();
   const header = layer(take, ["Header", "Title"]).id;
   const copy = layer(take, ["Copy", "Title"]).id;
   const before = figma.currentPage.children.length;
@@ -84,7 +82,7 @@ test("an id path from a sibling variant refuses with the name path to write on t
 });
 
 test("an id key and a name key on one layer merge where they agree and refuse where they differ", async () => {
-  const { figma, calm, layer } = await verdictCard();
+  const { calm, layer } = await verdictCard();
   const title = layer(calm, ["Copy", "Title"]).id;
   const out = await render({ type: "INSTANCE", componentId: calm.id, overrides: { [title]: { text: "Same" }, Title: { text: "Same", opacity: 0.5 } } });
   const live = (await figma.getNodeByIdAsync(out.id)).children[0].children[0];
