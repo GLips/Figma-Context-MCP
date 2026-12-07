@@ -197,7 +197,7 @@ describe("saved-script CLI using production plugin services", () => {
         imageReply = frame;
         if (execution)
           reply(socket, execution, {
-            result: { answer: 42 },
+            resultJson: JSON.stringify({ answer: 42 }),
             console: ["saved workflow"],
             errors: null,
           });
@@ -293,7 +293,7 @@ describe("saved-script CLI using production plugin services", () => {
     );
     const { closed } = await plugin((frame, socket) => {
       if (frame.type === "EXECUTE_CODE")
-        reply(socket, frame, { result: 42, console: [], errors: null });
+        reply(socket, frame, { resultJson: JSON.stringify(42), console: [], errors: null });
       if (frame.type === "SCREENSHOT") reply(socket, frame, { errors: "unknown key" });
     });
     await finished;
@@ -337,7 +337,11 @@ describe("saved-script CLI using production plugin services", () => {
     const second = await plugin((frame, socket) => {
       if (frame.type === "EXECUTE_CODE") {
         executions.push(frame);
-        reply(socket, frame, { result: { answer: 42 }, console: [], errors: null });
+        reply(socket, frame, {
+          resultJson: JSON.stringify({ answer: 42 }),
+          console: [],
+          errors: null,
+        });
       }
     });
     await expect(next).resolves.toBe(0);
@@ -395,7 +399,7 @@ describe("saved-script CLI using production plugin services", () => {
       }
       if (frame.type === "CHANNEL_RESPONSE") {
         pinsReply = frame;
-        reply(socket, execution!, { result: null, console: [], errors: null });
+        reply(socket, execution!, { resultJson: JSON.stringify(null), console: [], errors: null });
       }
     });
     expect(await finished).toBe(0);
@@ -443,7 +447,11 @@ describe("saved-script CLI using production plugin services", () => {
         }
         if (frame.type === "CHANNEL_RESPONSE") {
           pinsReply = frame;
-          reply(socket, execution!, { result: null, console: [], errors: null });
+          reply(socket, execution!, {
+            resultJson: JSON.stringify(null),
+            console: [],
+            errors: null,
+          });
         }
       },
       { document: { ...FIGMA_FILE_REPORT, fileKey: undefined } },

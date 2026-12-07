@@ -23,7 +23,7 @@
  * preamble (preamble/host.ts). Bump it on any change an installed plugin can't absorb; the server
  * refuses a plugin that reports any version but the one it was built with (version.ts).
  */
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 
 // The changelog. Nothing has ever shipped at any version, so there is deliberately no compat path:
 // the fix for skew is to close and reopen the plugin, which loads the files the newer server
@@ -107,6 +107,10 @@ export const PROTOCOL_VERSION = 28;
  *     projectResultForEgress, an async, pausing projectForEgress for the result channel, and
  *     FlcmHost.isFigmaShowing tells a long read whether Figma is showing, which sets how it paces,
  *     and FlcmHost.yieldThread is its pause, a round trip through the relay iframe.
+ * v29: a result leaves the preamble as JSON text, forwarded untouched. The factory's resultForEgress
+ *     (value, pace, isFigmaNode) replaces projectResultForEgress and returns that text, which
+ *     EXECUTE_CODE_RESULT carries as resultJson; the server parses it once. The factory's storeLast
+ *     keeps the return as session.last only while it fits the session's budget.
  */
 
 // ---- Transport ----
@@ -819,6 +823,7 @@ export type SessionRefusedReply = { type: "SESSION_NOT_FOUND" } | { type: "SESSI
  * after the code returned included, and final: a change Figma reports after the reply goes unmetered.
  * It is the server's to meter, never the agent's to read.
  */
+/** An EXECUTE_CODE_RESULT as the server reads it: the result parsed from the frame's text. */
 export type ExecuteCodeResult = {
   type: "EXECUTE_CODE_RESULT";
   result?: unknown;
@@ -826,6 +831,12 @@ export type ExecuteCodeResult = {
   errors: string | null;
   documentChanged: boolean;
 };
+
+/**
+ * An EXECUTE_CODE_RESULT as the plugin sends it: the result as the preamble's JSON text, absent when
+ * the code returned nothing, so the plugin never parses or copies it.
+ */
+export type ExecuteCodeResultFrame = Omit<ExecuteCodeResult, "result"> & { resultJson?: string };
 
 /** Exactly one of a base64 PNG or the failure. */
 export type ScreenshotResult = { type: "SCREENSHOT_RESULT"; image: string } | { type: "SCREENSHOT_RESULT"; errors: string };
@@ -897,6 +908,9 @@ export type ReplyFor<T extends ServerRequestType> = ReplyByRequest[T];
 export type ErrorReply = { type: "ERROR"; error: string };
 
 export type PluginReply = ReplyByRequest[ServerRequestType] | ErrorReply;
+
+/** A reply as the plugin sends it: every one as read, but a result as its text. */
+export type PluginReplyFrame = Exclude<PluginReply, ExecuteCodeResult> | ExecuteCodeResultFrame;
 
 /**
  * Admit the reply to a request of `requestType`, or null when it isn't the shape that request is
@@ -1015,13 +1029,20 @@ export function parseExecuteCodeResult(value: unknown): ExecuteCodeResult | null
   if (!Array.isArray(f.console) || !f.console.every((line) => typeof line === "string")) return null;
   if (f.errors !== null && typeof f.errors !== "string") return null;
   if (typeof f.documentChanged !== "boolean") return null;
+  if (f.resultJson !== undefined && typeof f.resultJson !== "string") return null;
   const result: ExecuteCodeResult = {
     type: "EXECUTE_CODE_RESULT",
     console: f.console as string[],
     errors: f.errors,
     documentChanged: f.documentChanged,
   };
-  if ("result" in f) result.result = f.result;
+  if (f.resultJson !== undefined) {
+    try {
+      result.result = JSON.parse(f.resultJson);
+    } catch {
+      return null;
+    }
+  }
   return result;
 }
 
@@ -1135,7 +1156,7 @@ export function parsePluginEvent(value: unknown): PluginEvent | null {
 }
 
 /** Everything the plugin sends: a reply, carrying its request's id, or an event. */
-export type PluginFrame = (PluginReply & { id: string }) | PluginEvent;
+export type PluginFrame = (PluginReplyFrame & { id: string }) | PluginEvent;
 
 // ---- Narrowing helpers ----
 

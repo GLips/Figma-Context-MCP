@@ -12,8 +12,7 @@ import { edit } from "./edit.js";
 import { installIdleFlcmHost } from "./test-support/paste-back.js";
 import type { RunCancelCause } from "./host.js";
 import { warnings } from "./warnings.js";
-import { projectForEgress, projectResultForEgress } from "./egress.js";
-import { serializeForWire } from "../serialize.js";
+import { resultForEgress } from "./egress.js";
 import { createThreadPacer } from "../thread-pacer.js";
 
 // Enough nodes that the read runs well past one stretch of work.
@@ -117,7 +116,6 @@ test("a long read's reply pauses as it is built, and carries what an unpaused on
   installIdleFlcmHost();
   const read = await get(buildLargeFrame());
   const isFigmaNode = async () => false;
-  const unpaced = await serializeForWire(projectForEgress(read, "result"), isFigmaNode, "result");
   // A pause every thousandth ask, so even a quick copy pauses; asked again before it ends, the same
   // pause, as the real pacer answers.
   const pace = createThreadPacer({ isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)) });
@@ -128,6 +126,7 @@ test("a long read's reply pauses as it is built, and carries what an unpaused on
     return pending;
   };
   const everyItem = { ...pace, due };
+  const unpaced = await resultForEgress(read, { ...pace, due: () => undefined }, isFigmaNode);
   let ranMidReply = 0;
   let building = true;
   const tick = (): void => {
@@ -136,9 +135,9 @@ test("a long read's reply pauses as it is built, and carries what an unpaused on
     setTimeout(tick, 0);
   };
   setTimeout(tick, 0);
-  const paced = await serializeForWire(await projectResultForEgress(read, everyItem), isFigmaNode, "result", everyItem);
+  const paced = await resultForEgress(read, everyItem, isFigmaNode);
   building = false;
-  assert.deepEqual(paced, unpaced);
+  assert.equal(paced, unpaced);
   assert.ok(ranMidReply > 1, `a timer ran ${ranMidReply} time(s) while the reply was built`);
 });
 

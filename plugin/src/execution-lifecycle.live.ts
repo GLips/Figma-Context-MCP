@@ -10,22 +10,22 @@ import assert from "node:assert/strict";
 import * as flcm from "./preamble/runtime.js";
 import { installIdleFlcmHost } from "./preamble/test-support/paste-back.js";
 import { formatFailureForAgent } from "./preamble/flcm-error.js";
-import { projectForEgress, projectResultForEgress } from "./preamble/egress.js";
+import { projectForEgress, resultForEgress } from "./preamble/egress.js";
 import { mutationQueueIdle } from "./preamble/mutation-lock.js";
 import { settleCanvasConditions } from "./preamble/canvas-conditions.js";
 import { EMPTY_WARNING_CHECKPOINT, warnings } from "./preamble/warnings.js";
-import { isFigmaNodeByLookup, resolveWireSnapshot, serializeForWire, snapshotForWire } from "./serialize.js";
+import { isFigmaNodeByLookup, resolveWireSnapshot, snapshotForWire } from "./serialize.js";
 import { createThreadPacer } from "./thread-pacer.js";
 
 const isFigmaNode = isFigmaNodeByLookup((id) => figma.getNodeByIdAsync(id));
 const pace = () => createThreadPacer({ isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)) });
 const returnedOverWire = async (value: unknown): Promise<any> => {
-  const replyPace = pace();
-  return serializeForWire(await projectResultForEgress(value, replyPace), isFigmaNode, "result", replyPace);
+  const text = await resultForEgress(value, pace(), isFigmaNode);
+  return text === undefined ? undefined : JSON.parse(text);
 };
 /** A console.log of `args`, taken as it is logged; resolve it with `loggedOverWire`. */
 const logged = (...args: unknown[]) => snapshotForWire(projectForEgress(args, "console"), isFigmaNode);
-const loggedOverWire = async (line: ReturnType<typeof logged>): Promise<any[]> => (await resolveWireSnapshot(line, "console")) as any[];
+const loggedOverWire = async (line: ReturnType<typeof logged>): Promise<any[]> => (await resolveWireSnapshot(line)) as any[];
 
 /** The reply once the code returned `returned`: queued verbs drained, canvas settled, then the result and the summary. */
 async function endOfRun(returned: unknown): Promise<{ result?: any; failure?: string; summary: string[] }> {

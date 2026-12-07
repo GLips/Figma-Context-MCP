@@ -41,7 +41,7 @@ async function setup(answerPrompt?: (message: string) => ElicitResult | Promise<
       socket.receive({
         type: "EXECUTE_CODE_RESULT",
         id: frame.id,
-        result: "ran",
+        resultJson: JSON.stringify("ran"),
         console: [],
         errors: null,
         documentChanged: false,

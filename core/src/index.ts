@@ -86,16 +86,20 @@ export {
 
 export {
   project,
-  projectReadNode,
-  projectSteps,
+  projectReadSteps,
   projectReadNodeSteps,
+  finishStepsNow,
   isElision,
+  type EgressPath,
   type PausableSteps,
+  type ReadEgress,
+  type ReadRoots,
 } from "./project.js";
+export { readNodeContext, readContext, type ReadContext } from "./read-context.js";
 export type { Elision } from "./types.js";
 export type { DepthCutCounts, SnapshotEasing, SnapshotTransition } from "./snapshot.js";
 
-export { projectNames, projectNamesSteps } from "./project-names.js";
+export { projectNames } from "./project-names.js";
 
 // Instance sublayer ids are read by core's component diff and built by the plugin's override and
 // selection code — one grammar for both.

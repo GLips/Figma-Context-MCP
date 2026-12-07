@@ -14,20 +14,20 @@ import { type UnreadableSink, type SceneNodeLike, type SceneTokenResolver } from
 import { readSceneDesign, type SceneReadRoot } from "./scene-read.js";
 import { readSlimLayouts } from "./slim-read.js";
 import { rejectUnknownKeys, showValue } from "./validate.js";
-import { registerRead } from "./egress.js";
+import { registerGetResult, registerHandle } from "./egress.js";
 import { FlcmError, callAgentCode } from "./flcm-error.js";
 import { isReadableSceneNode, readableChildren } from "./scene-readability.js";
 import { warnings } from "./warnings.js";
 import { judgeVariantBindingGaps } from "./canvas-conditions.js";
 import { mapInBatches } from "./batches.js";
 import { createThreadPacer, type ThreadPacer } from "../thread-pacer.js";
-import { currentHost, untilCancelled } from "./host.js";
+import { currentHost, refuseIfRunFinished, untilCancelled } from "./host.js";
 import { reportReadChanges, watchReadChanges, type ReadChanges } from "./read-changes.js";
 import { FIND_MATERIALIZE_CAP } from "../protocol.js";
 import { TokenLookups } from "./tokens.js";
 import { uniquelyNamedModes } from "./variable-modes.js";
 import { emptySceneReadTimings, recordSceneReadPhases, timeSceneReadPhase } from "./read-phases.js";
-import { ARTBOARD_READ_NOTE, simplify, projectSteps, projectNamesSteps, projectReadNodeSteps, readHasArtboard, type SimplifiedNode } from "@framelink/core";
+import { ARTBOARD_READ_NOTE, simplify, readContext, readHasArtboard, type SimplifiedNode, type SimplifyResult } from "@framelink/core";
 
 /**
  * Token names for one read. Cached per id because a token repeats across a tree — every run of a
@@ -59,8 +59,8 @@ function liveTokenResolver(styles?: Set<string>): SceneTokenResolver {
 }
 
 // Every root reads under its live parent (simplify's placement), so a nested target keeps the sizing
-// and position it has as a child. The resulting data is complete in the sandbox; registration defers
-// every lossy decision until host egress.
+// and position it has as a child. The resulting data is complete in the sandbox; egress makes every
+// lossy decision, knowing a read node by its read's snapshot map (egress.ts).
 async function simplifyScene(
   nodes: readonly (PageNode | SceneNode)[],
   { pace, unreadable, visited, styles, tookFields }: ReadRun,
@@ -82,35 +82,23 @@ async function simplifyScene(
     visited,
     afterDocumentRead,
   });
-  await timeSceneReadPhase("register", timings, async () => {
-    const trees = [...full.nodes, ...Object.values(full.components).flatMap((entry) => entry.children ?? [])];
-    for (const node of childrenFirst(trees)) {
-      for (let pause = pace.due(); pause; pause = pace.due()) await pause;
-      registerRead(node, function* (pace) {
-        return yield* projectNamesSteps(yield* projectReadNodeSteps(node, full, pace?.due), {}, pace?.due);
-      });
-    }
-    registerRead(full.components, function* (pace) {
-      return (yield* projectSteps(full, pace?.due)).components;
-    });
-  });
+  await timeSceneReadPhase("register", timings, () => attachStandingWarnings(full));
   recordSceneReadPhases(nodes.length, timings, pace.stats());
   return full;
 }
 
 /**
- * Every node of `trees`, each after all of its descendants. Registering captures a node's whole
- * subtree unless its descendants were captured already, so children first keeps every registration
- * to the node's own fields, a stretch a pause can split.
+ * The warnings already standing on the read's nodes, shown on them in the script. Found from the
+ * records (few), so a read made while none stand touches no node. One raised later shows on an old
+ * read only once it leaves the run (egress.ts).
  */
-function childrenFirst(trees: readonly SimplifiedNode[]): SimplifiedNode[] {
-  const parentsFirst: SimplifiedNode[] = [];
-  const stack = [...trees];
-  for (let node = stack.pop(); node; node = stack.pop()) {
-    parentsFirst.push(node);
-    if (node.children) stack.push(...node.children);
+function attachStandingWarnings(full: SimplifyResult): void {
+  const byId = warnings.indexById();
+  if (!byId.size) return;
+  for (const node of readContext(full).snapshots.keys()) {
+    const records = byId.get(node.id);
+    if (records) node.warnings = records;
   }
-  return parentsFirst.reverse();
 }
 
 /** One read verb's own state, from its first document access to its result. */
@@ -155,6 +143,9 @@ async function runRead<T>(verb: string, read: (run: ReadRun, closeWindow: () => 
   };
   try {
     const result = await read(run, closeWindow);
+    // A runtime whose run already replied refuses: nothing will carry the read out, and a stored flcm
+    // reading on must fail loud rather than look like it works.
+    refuseIfRunFinished();
     await closeWindow();
     reportUnreadable(verb, run.unreadable);
     reportReadChanges(verb, changes!);
@@ -218,21 +209,15 @@ function readGetDepth(options: unknown): number | undefined {
 export async function get(target: Target, options?: GetOptions): Promise<GetResult> {
   const depth = readGetDepth(options);
   const node = await resolveTarget(target);
-  const full = await runRead("get", (run, closeWindow) => simplifyScene([node], run, { depth, afterDocumentRead: closeWindow }));
+  // Judged first, so the read shows the gap on the set as it attaches standing warnings.
   judgeVariantBindingGaps(node);
+  const full = await runRead("get", (run, closeWindow) => simplifyScene([node], run, { depth, afterDocumentRead: closeWindow }));
   const { nodes, components } = full;
   const note = readHasArtboard(nodes) ? ARTBOARD_READ_NOTE : undefined;
   const result: GetResult = { node: asReadNode(nodes[0]) };
   if (Object.keys(components).length > 0) result.components = components;
   if (note) result.note = note;
-  registerRead(result, function* (pace) {
-    const projected = yield* projectSteps(full, pace?.due);
-    const root = projected.nodes[0] ?? (yield* projectReadNodeSteps(nodes[0], full, pace?.due));
-    const output: GetResult = { node: asReadNode(yield* projectNamesSteps(root, {}, pace?.due)) };
-    if (Object.keys(projected.components).length) output.components = projected.components;
-    if (note) output.note = note;
-    return output;
-  });
+  registerGetResult(result, full);
   return result;
 }
 
@@ -304,9 +289,7 @@ function projectSlim(node: SceneNode, simplified: SimplifiedNode, categories: Re
   if (simplified.top !== undefined) slim.top = simplified.top;
   const childCount = "children" in node ? readableChildren(node)?.length : 0;
   if (childCount) slim.childCount = childCount;
-  registerRead(slim, function* () {
-    return slim;
-  });
+  registerHandle(slim);
   return slim;
 }
 

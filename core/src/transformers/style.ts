@@ -225,9 +225,9 @@ function paintLayers(
 export function paintSlot(
   node: NodeSnapshot,
   slot: "fill" | "stroke",
-  { fold }: { fold: boolean },
+  // Asked rather than read off `node`: after simplify a snapshot's children live in its read context.
+  { fold, hasChildren }: { fold: boolean; hasChildren: boolean },
 ): NonNullable<SimplifiedNode["fill"]> | undefined {
-  const hasChildren = !!node.children?.length;
   const box = resolveNodeCssBox(node);
   const paints = slot === "fill" ? node.fills : node.strokes;
   const style = node.styles?.[slot];

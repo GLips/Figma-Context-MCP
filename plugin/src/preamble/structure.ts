@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { measureTextLayout } from "./text-measure.js";
-import { registerRead } from "./egress.js";
+import { registerHandle } from "./egress.js";
 import { warnings, type WarningRecord } from "./warnings.js";
 import { describeDetachedInstance } from "./detach-note.js";
 import { sceneFigma as figma } from "./scene-access.js";
@@ -506,7 +506,7 @@ export async function measure(target: Target): Promise<{ x: number; y: number; w
     ...(layout?.lines === undefined ? {} : { lines: layout.lines }),
     ...(layout?.wraps ? { oneLineWidth: layout.oneLineWidth } : {}),
   };
-  registerRead(measured, function* () { return measured; }, node.id);
+  registerHandle(measured, node.id);
   return measured;
 }
 

@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import type { ConnKey } from "./panel.js";
-import type { PluginFrame, PluginReply } from "./protocol.js";
+import type { PluginFrame, PluginReplyFrame } from "./protocol.js";
 
 /** Post one frame to a server, on the socket generation it belongs to. */
 export function toServer(connKey: ConnKey, frame: PluginFrame): void {
@@ -29,6 +29,6 @@ export interface ReplyTo {
  * The single reply path: the handler's body, with the correlation `id` (the frozen-envelope
  * Invariant) stamped last so a body field can't clobber it.
  */
-export function reply(to: ReplyTo, body: PluginReply): void {
+export function reply(to: ReplyTo, body: PluginReplyFrame): void {
   toServer(to.connKey, { ...body, id: to.id });
 }

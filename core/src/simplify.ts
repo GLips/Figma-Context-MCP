@@ -89,6 +89,10 @@ export interface SimplifyResult {
 /**
  * The core entry: `NodeSnapshot`s in, canonical `SimplifiedNode`s out.
  *
+ * It takes the snapshots: each becomes its node's `readOnlySource`, shared rather than copied, so
+ * once the walk is done its `children` move into the read's context (`ReadContext.childrenOf`). A
+ * snapshot is simplified once; read its child list through the context afterwards.
+ *
  * One transform authority for every producer — the REST adapter feeds it
  * `restNodeToSnapshot` output, the plugin adapter feeds it
  * `sceneNodeToSnapshot` output — so the raw→CSS conversion can never fork.
@@ -104,7 +108,12 @@ export async function simplify(
   options: SimplifyOptions = {},
 ): Promise<SimplifyResult> {
   const notes = createComponentNotes();
-  const context: ReadContext = { notes, snapshots: new Map(), definitions: [] };
+  const context: ReadContext = {
+    notes,
+    snapshots: new Map(),
+    childrenOf: new Map(),
+    definitions: [],
+  };
   const nodes = await walkNodes(snapshots, options, notes, context, options.placements);
   context.definitions = await walkNodes(
     options.componentDefinitions ?? [],
@@ -116,9 +125,12 @@ export async function simplify(
   describeInstanceChanges(nodes, components, context.definitions);
   const result = { nodes, styles: {}, templates: {}, components };
   rememberRead(result, context);
-  for (const node of context.snapshots.keys()) {
+  for (const [node, snapshot] of context.snapshots) {
     rememberRead(node, context);
     if (node.children) rememberRead(node.children, context);
+    // Last, so every walk above read the tree whole: readOnlySource states the node, never its children.
+    if (snapshot.children) context.childrenOf.set(snapshot, snapshot.children);
+    if ("children" in snapshot) delete snapshot.children;
   }
   return result;
 }
@@ -266,9 +278,7 @@ async function extractNode(
   extractVisuals(node, result);
   extractComponent(node, result, context);
 
-  const readOnlySource = { ...node };
-  delete readOnlySource.children;
-  result.readOnlySource = readOnlySource;
+  result.readOnlySource = node;
   if (node.visible === false) result.visible = false;
   if (node.locked) result.locked = true;
   if (node.exportSettings?.length)
@@ -362,13 +372,14 @@ function extractText(node: NodeSnapshot, result: SimplifiedNode): void {
  * Extracts visual appearance properties (fills, strokes, effects, opacity, border radius).
  */
 function extractVisuals(node: NodeSnapshot, result: SimplifiedNode): void {
-  const fill = paintSlot(node, "fill", { fold: false });
+  const hasChildren = !!node.children?.length;
+  const fill = paintSlot(node, "fill", { fold: false, hasChildren });
   if (fill !== undefined) result.fill = fill;
 
   // Only the stroke paint is interned as a shared style. A paint style covers the
   // paint alone, not stroke width / dashes / per-side weights, so those stay as
   // plain sibling fields beside a `{ style }` and are never deduplicated.
-  const stroke = paintSlot(node, "stroke", { fold: false });
+  const stroke = paintSlot(node, "stroke", { fold: false, hasChildren });
   if (stroke !== undefined) {
     result.stroke = stroke;
     if (stroke !== "none") Object.assign(result, buildStrokeGeometry(node));
