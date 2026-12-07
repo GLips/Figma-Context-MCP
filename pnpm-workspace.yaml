@@ -1,4 +1,5 @@
 packages:
   - core
   - plugin
+  - rest-decode
   - tools/payload-lab

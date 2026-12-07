@@ -13,10 +13,16 @@ import {
   parseCssGridTemplate,
   snapshotExportSettings,
 } from "@framelink/core";
-import { Logger } from "~/utils/logger.js";
 import { ROOT_SPACE, solveOwnBox, type RestParentSpace } from "./own-box.js";
 import { rotateIntoParentFrame } from "@framelink/core";
-import { decodePaints, decodeEffects, restVariableRef, type RestVariableAlias } from "./paint.js";
+import {
+  decodePaints,
+  decodeEffects,
+  ignoreRestDrops,
+  restVariableRef,
+  type RestDropReporter,
+  type RestVariableAlias,
+} from "./paint.js";
 import { decodeText } from "./text.js";
 import { definitionEntry, mainComponentOf, type RestComponentTables } from "./component-tables.js";
 
@@ -58,12 +64,15 @@ type RawStructuralFields = Partial<
  * REST's track template, expanded to one track each. A template outside the subset Figma's grid
  * holds is logged and dropped, as an unknown paint type is: REST input never fails a read.
  */
-function decodeGridTracks(sizing: string | undefined): SnapshotGridTrack[] | undefined {
+function decodeGridTracks(
+  sizing: string | undefined,
+  onDrop: RestDropReporter,
+): SnapshotGridTrack[] | undefined {
   if (sizing === undefined) return undefined;
   try {
     return parseCssGridTemplate(sizing);
   } catch (error) {
-    Logger.log(`Dropping a grid template the codec can't read: ${String(error)}`);
+    onDrop(`Dropping a grid template the codec can't read: ${String(error)}`);
     return undefined;
   }
 }
@@ -103,11 +112,25 @@ type RawComponentPropertyMap = Record<string, RawComponentProperty>;
  */
 export function restNodeToSnapshot(
   node: FigmaDocumentNode,
-  extraStyles: Record<string, Style> = {},
-  tables: RestComponentTables = {},
+  options: RestDecodeOptions = {},
 ): NodeSnapshot {
-  return restSubtreeToSnapshot(node, extraStyles, ROOT_SPACE, tables);
+  const decode: RestDecode = {
+    styles: options.styles ?? {},
+    tables: options.tables ?? {},
+    onDrop: options.onDrop ?? ignoreRestDrops,
+  };
+  return restSubtreeToSnapshot(node, ROOT_SPACE, decode);
 }
+
+/** What one decode reads besides the node: the envelope's tables, and where drops are reported. */
+export interface RestDecodeOptions {
+  /** The envelope's style table (styleId → style), which names each node's style slots. */
+  styles?: Record<string, Style>;
+  tables?: RestComponentTables;
+  onDrop?: RestDropReporter;
+}
+
+type RestDecode = Required<RestDecodeOptions>;
 
 /**
  * The recursive body. `parentSpace` is walk state, not an argument any caller
@@ -117,10 +140,10 @@ export function restNodeToSnapshot(
  */
 function restSubtreeToSnapshot(
   node: FigmaDocumentNode,
-  extraStyles: Record<string, Style>,
   parentSpace: RestParentSpace,
-  tables: RestComponentTables,
+  decode: RestDecode,
 ): NodeSnapshot {
+  const { tables, onDrop } = decode;
   const raw = node as unknown as RawStructuralFields & {
     fills?: Paint[];
     strokes?: Paint[];
@@ -212,8 +235,8 @@ function restSubtreeToSnapshot(
     layoutWrap: raw.layoutWrap,
     itemSpacing: raw.itemSpacing,
     counterAxisSpacing: raw.counterAxisSpacing,
-    gridColumnTracks: decodeGridTracks(raw.gridColumnsSizing),
-    gridRowTracks: decodeGridTracks(raw.gridRowsSizing),
+    gridColumnTracks: decodeGridTracks(raw.gridColumnsSizing, onDrop),
+    gridRowTracks: decodeGridTracks(raw.gridRowsSizing, onDrop),
     gridRowGap: raw.gridRowGap,
     gridColumnGap: raw.gridColumnGap,
 
@@ -242,22 +265,22 @@ function restSubtreeToSnapshot(
       : undefined,
 
     // Wire-divergent encodings, decoded rather than carried
-    fills: raw.fills && decodePaints(raw.fills),
-    strokes: raw.strokes && decodePaints(raw.strokes),
-    effects: raw.effects && decodeEffects(raw.effects),
+    fills: raw.fills && decodePaints(raw.fills, onDrop),
+    strokes: raw.strokes && decodePaints(raw.strokes, onDrop),
+    effects: raw.effects && decodeEffects(raw.effects, onDrop),
 
     // Text nodes: resolve the wire override tables into runs (undefined otherwise).
-    text: decodeText(node),
+    text: decodeText(node, onDrop),
 
     // Tokens: join the node's `styles` map with the top-level table into per-slot
     // refs, and normalize variable bindings onto snapshot field names.
-    styles: decodeStyles(node, extraStyles),
+    styles: decodeStyles(node, decode.styles),
     boundVariables: raw.boundVariables && decodeNodeVariables(raw.boundVariables),
     // Ids only: REST names neither a collection nor a mode outside Enterprise's variables endpoint.
     variableModes: decodeVariableModes(raw.explicitVariableModes),
     exportSettings: snapshotExportSettings(raw.exportSettings),
 
-    children: raw.children?.map((c) => restSubtreeToSnapshot(c, extraStyles, childSpace, tables)),
+    children: raw.children?.map((c) => restSubtreeToSnapshot(c, childSpace, decode)),
   };
 }
 

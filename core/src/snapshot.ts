@@ -368,7 +368,7 @@ export type SnapshotStyleSlot = "fill" | "stroke" | "text" | "effect" | "grid";
 // Component metadata — ~1:1 structural records (Figma component traits), typed
 // snapshot-locally so the core reads them without a REST import. The top-level
 // components/componentSets *tables* are a separate adapter concern (decoded under
-// src/adapters/rest/decode/); these are the per-node fields the walk reads.
+// rest-decode/src/); these are the per-node fields the walk reads.
 // ---------------------------------------------------------------------------
 
 /**
@@ -528,7 +528,7 @@ export interface NodeSnapshot {
    *
    * Optional because the REST producer has to SOLVE for it — the wire carries no
    * `size` without `geometry=paths`, and that inversion has no answer near every
-   * odd multiple of 45° (see `DEGENERATE_DETERMINANT`, `adapters/rest/decode/own-box.ts`).
+   * odd multiple of 45° (see `DEGENERATE_DETERMINANT`, `rest-decode/src/own-box.ts`).
    * The plugin producer reads it straight off the live node. Absent → consumers
    * fall back to the AABB.
    */

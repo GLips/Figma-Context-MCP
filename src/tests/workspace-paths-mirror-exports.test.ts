@@ -26,6 +26,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 // `noExternal`. Anything added to that list belongs here too.
 const BUNDLED_MEMBERS = [
   { name: "@framelink/core", dir: "core" },
+  { name: "@framelink/rest-decode", dir: "rest-decode" },
   { name: "@framelink/plugin", dir: "plugin" },
 ];
 

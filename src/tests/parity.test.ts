@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import type { SimplifiedDesign } from "@framelink/core";
-import { parseRestResponse } from "~/adapters/rest/decode/response.js";
+import { parseRestResponse } from "~/adapters/rest/response.js";
 import { GOLDEN_FIXTURES } from "./goldens/fixtures.js";
 import { expectedPath } from "./goldens/harness.js";
 import { PARITY_CASES } from "./parity/cases.js";

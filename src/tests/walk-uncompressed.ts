@@ -1,6 +1,6 @@
 import type { Node as FigmaNode, Style } from "@figma/rest-api-spec";
-import { restNodeToSnapshot } from "~/adapters/rest/decode/node-to-snapshot.js";
-import type { RestComponentTables } from "~/adapters/rest/decode/component-tables.js";
+import { restNodeToSnapshot } from "@framelink/rest-decode";
+import type { RestComponentTables } from "@framelink/rest-decode";
 import { project, simplify } from "@framelink/core";
 import type { TraversalOptions } from "@framelink/core";
 import { internStyleValues } from "@framelink/core/internal";
@@ -19,7 +19,9 @@ export async function walkUncompressed(
   } = {},
 ) {
   const full = await simplify(
-    nodes.map((node) => restNodeToSnapshot(node, options.extraStyles, options.tables)),
+    nodes.map((node) =>
+      restNodeToSnapshot(node, { styles: options.extraStyles, tables: options.tables }),
+    ),
     { maxDepth: options.traversal?.maxDepth },
   );
   const result = project(full);

@@ -5,7 +5,7 @@
 import type { ThreadPacer } from "../thread-pacer.js";
 import { snapshotGridTracks } from "./grid-tracks.js";
 // node-to-snapshot — the plugin adapter to `NodeSnapshot` (Invariant 2), the counterpart of the REST
-// adapter (src/adapters/rest/decode/node-to-snapshot.ts). It decodes plugin-native forms DIRECTLY onto the
+// adapter (rest-decode/src/node-to-snapshot.ts). It decodes plugin-native forms DIRECTLY onto the
 // plan-neutral snapshot the shared `simplify` core consumes — it never fabricates REST wire structures
 // (no imageRef tables, no gradientHandlePositions arrays, no characterStyleOverrides) to feed a
 // REST-shaped parser; that throwaway encode-then-decode is what ADR-0004 refuses.
@@ -818,7 +818,7 @@ function toSnapshotTransform(transform: SceneTransform): SnapshotTransform {
 // ---------------------------------------------------------------------------
 // Text — getStyledTextSegments → per-line runs with deltas against a base.
 // The counterpart of the REST adapter's override-table resolution
-// (src/adapters/rest/decode/text.ts): both producers must land on the same base/delta
+// (rest-decode/src/text.ts): both producers must land on the same base/delta
 // split, so the run shape and merge behavior mirror that module.
 // ---------------------------------------------------------------------------
 

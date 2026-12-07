@@ -6,10 +6,10 @@ import { Logger } from "~/utils/logger.js";
 import {
   componentTablesOf,
   mainComponentOf,
+  restNodeToSnapshot,
   type RestComponentTables,
-} from "./decode/component-tables.js";
-import { restNodeToSnapshot } from "./decode/node-to-snapshot.js";
-import type { ParsedRestResponse } from "./decode/response.js";
+} from "@framelink/rest-decode";
+import { loggedDecode, type ParsedRestResponse } from "./response.js";
 import type { RestDesignSource } from "./read-rest-design.js";
 import type { FigmaFileKey } from "~/utils/figma-url.js";
 
@@ -182,7 +182,10 @@ async function fetchDefinitionNodes(
     }
     try {
       const library = componentTablesOf(entry);
-      const snapshot = restNodeToSnapshot(entry.document, entry.styles ?? {}, library);
+      const snapshot = restNodeToSnapshot(
+        entry.document,
+        loggedDecode(entry.styles ?? {}, library),
+      );
       snapshots.push(localize(snapshot, target?.id ?? nodeId, library, consuming, fromLibrary));
     } catch (error) {
       Logger.log(

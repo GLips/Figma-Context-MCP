@@ -19,17 +19,18 @@ In dev (`pnpm dev`), everything reloads on its own: the server rebuilds and rest
 
 ## Architecture
 
-A pnpm workspace with three private members, never published on their own. The first two are bundled into `dist` by the root build:
+A pnpm workspace with four private members, never published on their own. The first three are bundled into `dist` by the root build:
 
 - `core/` (`@framelink/core`) — the shared read transform. Depends on nothing; both producers depend on it.
+- `rest-decode/` (`@framelink/rest-decode`) — the REST node → `NodeSnapshot` decode, MIT. The server decodes REST responses with it, and the plugin decodes Figma's `JSON_REST_V1` export with it. Depends on `core` only; it holds the REST types `core` must not.
 - `plugin/` (`@framelink/plugin`) — the Figma plugin, and the `flcm` schema the root reads for docs.
 - `tools/payload-lab/` — a dev-only tool for inspecting read payloads (`pnpm payload-lab`). Not bundled; nothing depends on it.
 
-The root package is the shipped product. The arrows only point one way — `plugin → core`, `root → core`, `root → plugin` — so no member reaches back into another's source. Two things enforce that: each member declares its dependency in its own `package.json`, and `core` declares none at all.
+The root package is the shipped product. The arrows only point one way — `rest-decode → core`, `plugin → core`, `plugin → rest-decode`, `root → core`, `root → rest-decode`, `root → plugin` — so no member reaches back into another's source. Two things enforce that: each member declares its dependency in its own `package.json`, and `core` declares none at all.
 
 ### Read path
 
-`src/services/figma.ts` (REST client, PAT or OAuth) → `src/adapters/rest/` (wire format → plan-neutral `NodeSnapshot`) → `@framelink/core` (snapshot → simplified output). The tools live in `src/mcp/tools/`: `get_figma_data`, `get_figma_comments`, `download_figma_images`.
+`src/services/figma.ts` (REST client, PAT or OAuth) → `src/adapters/rest/` (envelopes and fetches) and `@framelink/rest-decode` (wire format → plan-neutral `NodeSnapshot`) → `@framelink/core` (snapshot → simplified output). The tools live in `src/mcp/tools/`: `get_figma_data`, `get_figma_comments`, `download_figma_images`.
 
 ### Write path ("code mode")
 

@@ -79,7 +79,7 @@ export interface SceneTokenIds {
  *     hidden Sale Ribbon is rescued by rule 6) so a regression in the shared core
  *     still fails the harness.
  *
- *  7. ROTATIONS REST CAN'T INVERT (`solveOwnBox`, `adapters/rest/decode/own-box.ts`).
+ *  7. ROTATIONS REST CAN'T INVERT (`solveOwnBox`, `rest-decode/src/own-box.ts`).
  *     The plugin READS a node's own size and origin off the live node; REST has to
  *     invert them out of the page-space AABB, and two families of angle defeat that.
  *

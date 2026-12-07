@@ -5,7 +5,7 @@ import type {
   Node as FigmaNode,
 } from "@figma/rest-api-spec";
 import { fetchComponentDefinitions } from "~/adapters/rest/component-definitions.js";
-import { parseRestResponse } from "~/adapters/rest/decode/response.js";
+import { parseRestResponse } from "~/adapters/rest/response.js";
 import { readRestDesign, type RestDesignSource } from "~/adapters/rest/read-rest-design.js";
 import { figmaFileKey } from "~/utils/figma-url.js";
 

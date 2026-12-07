@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@framelink/core": "workspace:*",
+    "@framelink/rest-decode": "workspace:*",
     "zod": "^4.4.3"
   },
   "devDependencies": {
