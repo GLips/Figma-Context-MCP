@@ -160,7 +160,7 @@ test.each(["result", "error", "caller-cancelled", "disconnected"] as const)(
       receive({
         id,
         type: "EXECUTE_CODE_RESULT",
-        result: "secret",
+        resultJson: JSON.stringify("secret"),
         console: [],
         errors: null,
         documentChanged: false,
@@ -203,12 +203,18 @@ test("execution error result is traced as error without changing successful enve
   const reply = {
     type: "EXECUTE_CODE_RESULT",
     errors: "private execution detail",
-    result: null,
+    resultJson: JSON.stringify(null),
     console: [],
     documentChanged: false,
   };
   receive({ id, ...reply });
-  expect(await result).toEqual(reply);
+  expect(await result).toEqual({
+    type: "EXECUTE_CODE_RESULT",
+    errors: "private execution detail",
+    result: null,
+    console: [],
+    documentChanged: false,
+  });
   expect(trace.snapshot(id).at(-1)?.stage).toBe("error");
   expect(JSON.stringify(trace.snapshot(id))).not.toContain("private execution detail");
 });

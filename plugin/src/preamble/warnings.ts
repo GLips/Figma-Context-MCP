@@ -2,8 +2,6 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { isPlainData } from "./plain-data.js";
-import { pausesDue, type PausableWork, type ThreadPacer } from "../thread-pacer.js";
 import type { WarningRecord } from "@framelink/core";
 export type { WarningRecord } from "@framelink/core";
 
@@ -58,7 +56,6 @@ function cropFoldLine(crops: readonly ClippedCrop[]): string | null {
 export function createWarningRegistry() {
   const events: WarningRecord[] = [];
   let conditions = new Map<string, HeldCondition>();
-  const pending = new Set<WarningRecord>();
   const emitted = new Set<WarningRecord>();
   const identities = new WeakMap<object, string>();
   const nodes = new Map<string, Set<Record<string, unknown>>>();
@@ -74,43 +71,30 @@ export function createWarningRegistry() {
       else delete node.warnings;
     }
   }
-  function forget(record: WarningRecord): void { emitted.delete(record); pending.delete(record); }
-  // Only registered read/handle projections enter here. An agent's own {id} is not an echo. Each plain
-  // object is copied once, so a shared or cyclic reference stays one copy; a stack rather than
-  // recursion, so a whole-page read is one generator and can pause anywhere in it.
-  function* project(value: unknown, pace: ThreadPacer | undefined): PausableWork<unknown> {
-    const copies = new Map<object, Record<string, unknown> | unknown[]>();
-    const unfilled: object[] = [];
-    const copyOf = (item: unknown): unknown => {
-      if (!isPlainData(item)) return item;
-      let copy = copies.get(item);
-      if (!copy) {
-        copies.set(item, (copy = Array.isArray(item) ? [] : {}));
-        unfilled.push(item);
-      }
-      return copy;
-    };
-    const root = copyOf(value);
-    for (let source = unfilled.pop(); source; source = unfilled.pop()) {
-      if (pace?.due()) yield* pausesDue(pace);
-      const output = copies.get(source) as Record<string, unknown>;
-      for (const [key, item] of Object.entries(source)) if (key !== "warnings") output[key] = copyOf(item);
-      const id = identities.get(source) ?? (source as Record<string, unknown>).id;
-      if (typeof id === "string") {
-        const warnings = forNode(id);
-        if (warnings.length) {
-          output.warnings = warnings;
-          warnings.forEach(record => pending.add(record));
-        }
-      }
-    }
-    return root;
-  }
+  function forget(record: WarningRecord): void { emitted.delete(record); }
   return {
     /** Event records, in the order they were raised. */
     events: events as readonly WarningRecord[],
-    commitEgress(): void { pending.forEach(record => emitted.add(record)); pending.clear(); },
-    discardEgress(): void { pending.clear(); },
+    /** Records shown on a node in a reply or console line: the summary leaves them out. */
+    markDelivered(records: Iterable<WarningRecord>): void { for (const record of records) emitted.add(record); },
+    /**
+     * Every node id's records as they stand, events before conditions, built once for an egress pass or
+     * a read: one pass over the records rather than a scan of them per node.
+     */
+    indexById(): Map<string, WarningRecord[]> {
+      const byId = new Map<string, WarningRecord[]>();
+      const file = (record: WarningRecord) => {
+        if (record.id === null) return;
+        const list = byId.get(record.id);
+        if (list) list.push(record);
+        else byId.set(record.id, [record]);
+      };
+      events.forEach(file);
+      for (const condition of conditions.values()) file(condition.record);
+      return byId;
+    },
+    /** The node a handle registered with an explicit id describes (measure's result has no `id`). */
+    identityOf(value: object): string | undefined { return identities.get(value); },
     add(record: WarningRecord): void {
       events.push(record);
       if (record.id !== null) refreshCopies(record.id);
@@ -167,7 +151,6 @@ export function createWarningRegistry() {
       conditions = new Map(checkpoint.conditions);
       for (const id of nodes.keys()) refreshCopies(id);
     },
-    project,
     /** Every record the agent hasn't already seen on a handle: events, then conditions, then the crop fold. */
     summary(): string[] {
       const unseen = <T extends { record: WarningRecord }>(items: Iterable<T>): T[] => [...items].filter(item => !emitted.has(item.record));

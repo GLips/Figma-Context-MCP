@@ -7,10 +7,10 @@
 // calls, and the agents' session stores. Each run's course goes to the
 // activity feed.
 import type { ActivityFeed } from "./activity-feed.js";
-import type { AgentSession, AgentSessions } from "./agent-sessions.js";
+import { SESSION_LAST_DROPPED_NOTICE, type AgentSession, type AgentSessions } from "./agent-sessions.js";
 import { captureScreenshot, type CaptureOptions } from "./screenshot-capture.js";
 import { createThreadPacer } from "./thread-pacer.js";
-import { resolveWireSnapshot, serializeForWire, snapshotForWire, type IsFigmaNode, type WireSnapshot } from "./serialize.js";
+import { resolveWireSnapshot, snapshotForWire, type IsFigmaNode, type WireSnapshot } from "./serialize.js";
 import { resolveScreenshotTarget, type ScreenshotTarget } from "./screenshot-target.js";
 import { createRunRegistry, type ConnectionCancelCause, type RunLabel, type RunRef } from "./run-registry.js";
 import { noteScratchNodeCreated, noteScratchNodeRemoved, observeDocumentChanges, type DocumentChangeObserver } from "./document-changes.js";
@@ -49,7 +49,7 @@ const CANCEL_REJECTION_HOPS = 16;
 
 // The reply owed to a request whose run never started, by kind.
 const codeNotRun = (to: ReplyTo, reason: string): void =>
-  reply(to, { type: "EXECUTE_CODE_RESULT", result: null, console: [], errors: `${reason}, so none of your code ran.`, documentChanged: false });
+  reply(to, { type: "EXECUTE_CODE_RESULT", console: [], errors: `${reason}, so none of your code ran.`, documentChanged: false });
 const screenshotNotTaken = (to: ReplyTo, reason: string): void =>
   reply(to, { type: "SCREENSHOT_RESULT", errors: `${reason}, so no screenshot was taken.` });
 
@@ -251,7 +251,10 @@ export function createRunExecutor({
       console.warn = capture("warn");
       console.error = capture("error");
 
-      let result: unknown;
+      // The result as the preamble's wire text, forwarded untouched; absent when the code returned nothing.
+      let resultJson: string | undefined;
+      // Why the run's return isn't kept as session.last, when it isn't.
+      let lastNotice: string | undefined;
       let errorMessage: string | null = null;
       // Flipped once this run has nothing left to do — after the queue drain below, so a verb that was
       // legitimately queued by this run's code is not refused as another run's leftover. Every host
@@ -301,7 +304,8 @@ export function createRunExecutor({
           typeof built.committedVerbCount !== "function" ||
           typeof built.settleCanvasConditions !== "function" ||
           typeof built.projectForEgress !== "function" ||
-          typeof built.projectResultForEgress !== "function" ||
+          typeof built.resultForEgress !== "function" ||
+          typeof built.storeLast !== "function" ||
           typeof built.agentFigma !== "function"
         ) {
           throw new FlcmError(
@@ -349,17 +353,18 @@ export function createRunExecutor({
         settled = true;
       }
       // The reply takes as long to build as the read it carries, so it pauses as the read did: one
-      // pacer from the result's copy to the session's measure. A cancel no longer stops anything here:
+      // pacer from the result's egress to the session's measure. A cancel no longer stops anything here:
       // the run's code is done, and its reply goes out. Agent code left running past its return can
       // change the returned value at a pause; the copy then mixes states, as a logged value does.
       const replyPace = createThreadPacer({ isFigmaShowing, yieldThread });
       if (returned && runtime) {
         try {
-          // A live node anywhere in the result is refused here, with its path (serialize.ts).
-          const copy = await runtime.projectResultForEgress(returned.raw, replyPace);
-          result = await serializeForWire(copy, isFigmaNode, "result", replyPace);
+          // A live node anywhere in the result is refused here, with its path (egress.ts).
+          resultJson = await runtime.resultForEgress(returned.raw, replyPace, isFigmaNode);
           // Session capture is optional; its narrower data contract must not reject a valid wire result.
-          try { returned.session.last = returned.raw; } catch { returned.session.last = undefined; }
+          try {
+            if (!(await runtime.storeLast(returned.session, returned.raw, replyPace))) lastNotice = SESSION_LAST_DROPPED_NOTICE;
+          } catch { returned.session.last = undefined; }
         } catch (err) {
           errorMessage = formatFailureForAgent(err);
         }
@@ -374,7 +379,7 @@ export function createRunExecutor({
       const consoleLog: string[] = [];
       for (const { level, args } of logged) {
         try {
-          const line = (await resolveWireSnapshot(args, "console", replyPace)) as unknown[];
+          const line = (await resolveWireSnapshot(args, replyPace)) as unknown[];
           consoleLog.push(`[${level}] ${line.map(stringifyArg).join(" ")}`);
         } catch (err) {
           // A cycle through an object Figma disowned is only found now, past the console.log it would
@@ -384,12 +389,13 @@ export function createRunExecutor({
         }
       }
       if (runtime) consoleLog.push(...runtime.warnings.summary());
+      if (lastNotice) consoleLog.push(`[warn] ${lastNotice}`);
       // After `last` is captured and the run settled, so the budgets see everything the run kept.
       const sessionNotice = await sessions.release(agentSession, replyPace);
       if (sessionNotice) consoleLog.push(`[warn] ${sessionNotice}`);
 
       activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : errorMessage === null ? "done" : "failed");
-      reply(to, { type: "EXECUTE_CODE_RESULT", result, console: consoleLog, errors: errorMessage, documentChanged });
+      reply(to, { type: "EXECUTE_CODE_RESULT", ...(resultJson === undefined ? {} : { resultJson }), console: consoleLog, errors: errorMessage, documentChanged });
     } finally {
       // Only now: until the reply the run still holds the write chain, so it keeps its status, its
       // cancel answer, and its place as the blocker, though its code finished long before.

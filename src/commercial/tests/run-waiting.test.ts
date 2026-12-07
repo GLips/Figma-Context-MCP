@@ -60,7 +60,7 @@ const queuedStatus = (executionId: string, ahead: number, blocker?: QueueBlocker
 const executed = (id: string) => ({
   id,
   type: "EXECUTE_CODE_RESULT",
-  result: "done",
+  resultJson: JSON.stringify("done"),
   console: [],
   errors: null,
   documentChanged: false,
@@ -182,7 +182,7 @@ describe("liveness is the plugin's heartbeat", () => {
     socket.receive({
       type: "EXECUTE_CODE_RESULT",
       id,
-      result: "done",
+      resultJson: JSON.stringify("done"),
       console: [],
       errors: null,
       documentChanged: true,

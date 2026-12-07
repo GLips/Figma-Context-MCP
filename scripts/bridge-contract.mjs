@@ -717,7 +717,7 @@ const pluginImg = rawPeer(`ws://127.0.0.1:${PORT_I}`, {
           JSON.stringify({
             type: "EXECUTE_CODE_RESULT",
             id: pluginImg.executionId,
-            result: msg.payload,
+            resultJson: JSON.stringify(msg.payload),
             console: [],
             errors: null,
             documentChanged: false,
@@ -844,7 +844,7 @@ pluginC.send(
   JSON.stringify({
     type: "EXECUTE_CODE_RESULT",
     id: executionIdC,
-    result: "built",
+    resultJson: JSON.stringify("built"),
     console: [],
     errors: null,
     documentChanged: true,
