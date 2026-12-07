@@ -1,0 +1,150 @@
+/*!
+ * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
+ * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
+ */
+// `node:test` for a live test file, and the runner that executes the file's tests inside Figma's
+// plugin sandbox. A live bundle (bundle.ts) aliases `node:test` here, so the file's top-level
+// `test(…)` calls register below, then the bundle calls `runLiveTestFile` and returns its outcomes
+// as the run's result.
+//
+// Every test starts on an empty scratch page and leaves the file as it found it: what it added
+// (pages, nodes on the scratch page, local variable collections and styles) is removed after it,
+// pass or fail. The scratch page itself goes when the file ends, or in the runner's sweep when a
+// run dies partway. Negative space: a test that edits the person's own nodes is not undone, so a
+// live test touches only what it made.
+
+import type { LiveTestOutcome, LiveTestFileOptions } from "./outcome.js";
+
+type TestBody = (context: { name: string }) => unknown;
+type Hook = () => unknown;
+
+interface RegisteredTest {
+  name: string;
+  body: TestBody;
+  skip: boolean;
+  only: boolean;
+}
+
+interface TestOptions {
+  skip?: boolean | string;
+  only?: boolean;
+  todo?: boolean | string;
+}
+
+const registered: RegisteredTest[] = [];
+const hooks = { before: [] as Hook[], after: [] as Hook[], beforeEach: [] as Hook[], afterEach: [] as Hook[] };
+
+export function test(name: string, optionsOrBody: TestOptions | TestBody, maybeBody?: TestBody): void {
+  const [options, body] = typeof optionsOrBody === "function" ? [{}, optionsOrBody] : [optionsOrBody, maybeBody!];
+  registered.push({ name, body, skip: !!options.skip || !!options.todo, only: !!options.only });
+}
+test.skip = (name: string, body: TestBody) => test(name, { skip: true }, body);
+test.only = (name: string, body: TestBody) => test(name, { only: true }, body);
+export const it = test;
+
+export const before = (hook: Hook) => void hooks.before.push(hook);
+export const after = (hook: Hook) => void hooks.after.push(hook);
+export const beforeEach = (hook: Hook) => void hooks.beforeEach.push(hook);
+export const afterEach = (hook: Hook) => void hooks.afterEach.push(hook);
+
+function describeFailure(error: unknown): string {
+  if (!(error instanceof Error)) return `thrown: ${String(error)}`;
+  const stack = error.stack?.trim();
+  return stack ? `${error.name}: ${error.message}\n${stack}` : `${error.name}: ${error.message}`;
+}
+
+function withinTimeout<T>(work: Promise<T>, ms: number, name: string): Promise<T> {
+  let timer = 0;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`"${name}" did not settle within ${ms / 1000}s`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** What a test may add to the file, by id: everything absent here when it started is removed after it. */
+interface FileBaseline {
+  pages: Set<string>;
+  collections: Set<string>;
+  styles: Set<string>;
+}
+
+async function localStyles(): Promise<BaseStyle[]> {
+  const [paint, text, effect, grid] = await Promise.all([
+    figma.getLocalPaintStylesAsync(),
+    figma.getLocalTextStylesAsync(),
+    figma.getLocalEffectStylesAsync(),
+    figma.getLocalGridStylesAsync(),
+  ]);
+  return [...paint, ...text, ...effect, ...grid];
+}
+
+async function readBaseline(): Promise<FileBaseline> {
+  return {
+    pages: new Set(figma.root.children.map((page) => page.id)),
+    collections: new Set((await figma.variables.getLocalVariableCollectionsAsync()).map((c) => c.id)),
+    styles: new Set((await localStyles()).map((style) => style.id)),
+  };
+}
+
+async function restoreBaseline(baseline: FileBaseline, scratch: PageNode): Promise<void> {
+  // The current page can't be removed, and a test may have left another one current.
+  if (figma.currentPage !== scratch) await figma.setCurrentPageAsync(scratch);
+  for (const page of figma.root.children) if (!baseline.pages.has(page.id)) page.remove();
+  for (const node of [...scratch.children]) node.remove();
+  for (const collection of await figma.variables.getLocalVariableCollectionsAsync())
+    if (!baseline.collections.has(collection.id)) collection.remove();
+  for (const style of await localStyles()) if (!baseline.styles.has(style.id)) style.remove();
+}
+
+async function runHooks(list: Hook[]): Promise<void> {
+  for (const hook of list) await hook();
+}
+
+/** Run every test this file registered, each on the emptied scratch page, and report each outcome. */
+export async function runLiveTestFile(options: LiveTestFileOptions): Promise<LiveTestOutcome[]> {
+  const pattern = options.namePattern === null ? null : new RegExp(options.namePattern);
+  const focused = registered.some((entry) => entry.only);
+  const home = figma.currentPage;
+  const scratch = figma.createPage();
+  scratch.name = options.scratchPageName;
+  const outcomes: LiveTestOutcome[] = [];
+  try {
+    await figma.setCurrentPageAsync(scratch);
+    await runHooks(hooks.before);
+    for (const entry of registered) {
+      if (entry.skip || (focused && !entry.only) || (pattern && !pattern.test(entry.name))) {
+        outcomes.push({ name: entry.name, outcome: "skip", ms: 0 });
+        continue;
+      }
+      const baseline = await readBaseline();
+      const started = Date.now();
+      let failure: string | null = null;
+      try {
+        await runHooks(hooks.beforeEach);
+        await withinTimeout(Promise.resolve().then(() => entry.body({ name: entry.name })), options.testTimeoutMs, entry.name);
+      } catch (error) {
+        failure = describeFailure(error);
+      }
+      try {
+        await runHooks(hooks.afterEach);
+      } catch (error) {
+        failure ??= `afterEach: ${describeFailure(error)}`;
+      }
+      try {
+        await restoreBaseline(baseline, scratch);
+      } catch (error) {
+        failure ??= `cleanup: ${describeFailure(error)}`;
+      }
+      const ms = Date.now() - started;
+      outcomes.push(failure === null ? { name: entry.name, outcome: "pass", ms } : { name: entry.name, outcome: "fail", ms, failure });
+    }
+    await runHooks(hooks.after);
+  } finally {
+    await figma.setCurrentPageAsync(home);
+    scratch.remove();
+    // A test file's stand-in host (test-support) must not outlive it in the plugin's shared realm.
+    delete (globalThis as { __flcmHost?: unknown }).__flcmHost;
+    figma.commitUndo();
+  }
+  return outcomes;
+}

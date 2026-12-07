@@ -4,12 +4,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost, restatableWords } from "./test-support/paste-back.js";
 
 test("a frame scrolls by CSS's overflow words, edits one axis at a time, and reads back the shortest form that pastes back", async () => {
-  const figma = createFigmaMock();
   installIdleFlcmHost();
   const built = await flcm.render({ type: "FRAME", width: 100, height: 100, overflowY: "auto" });
   const node = await figma.getNodeByIdAsync(built.id);

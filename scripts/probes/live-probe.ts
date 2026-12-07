@@ -8,7 +8,7 @@
 // ends, every root it made is swept in a separate run before the process exits, and the harness
 // alone owns the exit code.
 //
-// Every node a probe creates at the top level must be named through `nodeName`: the name carries
+// Every node or page a probe creates at the top level must be named through `nodeName`: the name carries
 // this run's cleanup identity, and the sweep removes exactly those. A name, not "whatever is new on
 // the page": the probe file may be a person's scratch file, and the sweep must never take their work.
 //
@@ -256,6 +256,13 @@ for (const page of figma.root.children) {
   await page.loadAsync();
   for (const node of page.children.filter((n) => n.name.startsWith(prefix))) { node.remove(); removed++; }
 }
+// A page the probe made (the live tests' scratch page) goes whole; the current page can't be removed.
+const pages = figma.root.children.filter((page) => page.name.startsWith(prefix));
+if (pages.includes(figma.currentPage)) {
+  const other = figma.root.children.find((page) => !pages.includes(page));
+  if (other) await figma.setCurrentPageAsync(other);
+}
+for (const page of pages) { page.remove(); removed++; }
 figma.commitUndo(); // seal the removals, so the next Undo can't bring the probe's nodes back
 return removed;`,
       { handle: mintSessionHandle(), create: true },

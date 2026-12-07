@@ -7,7 +7,7 @@
     "lib": ["ES2019"],
     "types": ["@figma/plugin-typings"]
   },
-  "include": ["src"],
-  "//": "Tests are runtime-verified by tsx (node --test), not tsc: they use node:test + the figma mock, which this package's figma-only `types`/`lib` deliberately don't cover. tsx strips types at run time, so type-checking them here would only fight the restricted compile config.",
-  "exclude": ["src/**/*.test.ts", "src/ui.ts"]
+  "include": ["src", "harness/live-test/node-test.ts", "harness/live-test/assert.ts", "harness/live-test/outcome.ts"],
+  "//": "Tests are runtime-verified, not tsc: node:test files by tsx, live files (*.live.ts) bundled into a Figma run by esbuild. Both lean on Node and loose casts this package's figma-only `types`/`lib` deliberately don't cover, so type-checking them here would only fight the restricted compile config. The live harness's sandbox half is checked here, as plugin code.",
+  "exclude": ["src/**/*.test.ts", "src/**/*.live.ts", "src/ui.ts"]
 }

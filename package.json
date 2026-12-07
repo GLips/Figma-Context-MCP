@@ -50,6 +50,7 @@
     "prepack": "pnpm build && node scripts/verify-package-boundary.mjs --no-build",
     "typecheck:plugin": "pnpm --filter @framelink/plugin typecheck",
     "test:plugin": "pnpm --filter @framelink/plugin test",
+    "test:live": "tsx scripts/live-tests.ts",
     "build:plugin": "pnpm --filter @framelink/plugin build",
     "contract": "tsx scripts/bridge-contract.mjs",
     "probe:midrun-await": "tsx scripts/probes/midrun-await.ts",

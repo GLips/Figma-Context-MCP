@@ -283,6 +283,7 @@ export default [
       "plugin/*",
       "!plugin/src",
       "plugin/src/**/*.test.ts",
+      "plugin/src/**/*.live.ts",
       "plugin/src/**/test-support/**",
       ".agent_cache/**",
       ".claude/**",

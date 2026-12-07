@@ -1,0 +1,79 @@
+/*!
+ * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
+ * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
+ */
+// Turns one `*.live.ts` file into the code of one plugin run. The file is bundled with the preamble
+// modules it imports, the way the preamble itself is (index.mjs), with `node:test` and
+// `node:assert` pointed at their sandbox stand-ins. The run's code ends by running the file's tests
+// and returning their outcomes.
+
+import * as esbuild from "esbuild";
+import { dirname, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { LiveTestFileOptions } from "./outcome.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+const STAND_INS: Record<string, string> = {
+  "node:test": resolve(here, "node-test.ts"),
+  "node:assert": resolve(here, "assert.ts"),
+  "node:assert/strict": resolve(here, "assert.ts"),
+};
+
+const standIns: esbuild.Plugin = {
+  name: "live-test-stand-ins",
+  setup(build) {
+    build.onResolve({ filter: /^node:/ }, ({ path, importer }) => {
+      const standIn = STAND_INS[path];
+      if (standIn) return { path: standIn };
+      return { errors: [{ text: `${relative(process.cwd(), importer)} imports ${path}, which Figma's sandbox doesn't have. A test that needs Node is not a live test.` }] };
+    });
+  },
+};
+
+// The plugin's sandbox shares one realm with the plugin itself, so a test replacing a `figma.*`
+// member would replace it for the plugin too. The file's `figma` refuses every assignment, and a
+// test that needs a failing Figma call belongs in a pure test of the logic behind it.
+const GUARDED_FIGMA = `const figma = (() => {
+  const real = globalThis.figma;
+  const bound = new Map();
+  return new Proxy(real, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      if (!bound.has(key)) bound.set(key, value.bind(target));
+      return bound.get(key);
+    },
+    set(_, key) {
+      throw new Error("a live test may not replace figma." + String(key) + ": the plugin shares it.");
+    },
+  });
+})();`;
+
+/** The run code for one live test file: the bundle, then a call that runs its tests. */
+export async function bundleLiveTestFile(file: string, options: LiveTestFileOptions): Promise<string> {
+  const built = await esbuild.build({
+    stdin: {
+      contents: `import ${JSON.stringify(file)};\nexport { runLiveTestFile } from ${JSON.stringify(STAND_INS["node:test"])};`,
+      resolveDir: dirname(file),
+      sourcefile: "live-test-entry.ts",
+      loader: "ts",
+    },
+    bundle: true,
+    write: false,
+    format: "iife",
+    globalName: "liveTestFile",
+    target: "esnext",
+    platform: "neutral",
+    mainFields: ["module", "main"],
+    plugins: [standIns],
+    logLevel: "silent",
+  });
+  return [
+    "return await (async () => {",
+    GUARDED_FIGMA,
+    built.outputFiles[0].text,
+    `return await liveTestFile.runLiveTestFile(${JSON.stringify(options)});`,
+    "})();",
+  ].join("\n");
+}
