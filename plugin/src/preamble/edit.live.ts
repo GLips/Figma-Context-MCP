@@ -7,22 +7,15 @@ import { specNode } from "../../harness/spec-node.js";
 // flcm.edit — the mutate verb. What must not regress silently: a delta applies exactly its fields
 // through the shared appliers (the header's named hazard — riding a compiler would inject
 // layout.mode "none" and turn a recolor into an auto-layout kill), validation rejects with ZERO
-// writes, legality is per node type (create's own word sets), and a Figma refusal surfaces as a
-// pointer error carrying the target's identity. The undo scaffold's call sequence is pinned by
-// mutation-lock.test.ts, not re-asserted here.
-import { test, beforeEach } from "node:test";
+// writes, and legality is per node type (create's own word sets). A Figma refusal's pointer error
+// is verb-error.test.ts's, and the undo scaffold's call sequence is mutation-lock.test.ts's.
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { inNextRun } from "../../harness/next-run.js";
 import { image } from "./value-sugar.js";
 import { render, edit } from "./runtime.js";
 import { get } from "./read.js";
-
-let figma = createFigmaMock();
-
-beforeEach(() => {
-  figma = createFigmaMock();
-});
+import { installImageChannelHost } from "./test-support/image-channel.js";
 
 async function renderKeyedRowFrame() {
   const out = await render({
@@ -58,7 +51,6 @@ test("visible, locked, and name — scene words — land on the live node", asyn
 
 test("vocabulary rejections happen before any write: unknown prop, key, bare x/y, empty delta", async () => {
   const node = await renderKeyedRowFrame();
-  const logBefore = [...figma.undoLog];
   await assert.rejects(edit("card", { wat: 1 } as never), /flcm\.edit: unknown prop "wat"/);
   await assert.rejects(edit("card", { key: "rekeyed" } as never), /a FRAME doesn't take the prop "key": it is set only when the node is created — .*set it in the render that creates the node/);
   await assert.rejects(edit("card", { x: 10 } as never), /use `left`\/`top`/);
@@ -71,8 +63,7 @@ test("vocabulary rejections happen before any write: unknown prop, key, bare x/y
   );
   // Named words whose values are all null/undefined compile to nothing — same hazard as {}.
   await assert.rejects(edit("card", { fill: undefined }), /this delta changes nothing/);
-  // All rejected before the entry seal: no undo activity, node untouched.
-  assert.deepEqual(figma.undoLog, logBefore);
+  // All rejected before any write: the node is untouched.
   assert.deepEqual(node.fills[0].color, { r: 0, g: 0, b: 1 });
 });
 
@@ -87,7 +78,7 @@ test("legality is per node type: a LINE takes no fill, exactly as LINE does", as
     assert.equal(err.kind, "authoring");
     assert.equal(err.path, "flcm.edit");
     assert.equal(err.node?.type, "LINE");
-    assert.match(err.message, /^flcm\.edit: LINE "LINE" \(id "[^"]+"\): a LINE doesn't take the prop "fill"; drop it\. Every prop a LINE takes is in the "props" section of the flcm reference\./);
+    assert.match(err.message, /^flcm\.edit: LINE "[^"]*" \(id "[^"]+"\): a LINE doesn't take the prop "fill"; drop it\. Every prop a LINE takes is in the "props" section of the flcm reference\./);
     return true;
   });
   const node = await figma.getNodeByIdAsync(specNode(out, "rule").id);
@@ -114,15 +105,11 @@ test("a node type with no vocabulary of its own takes only the shared words, and
 test("an image fill in a delta fetches bytes through the host channel and stamps flcm/image", async () => {
   const node = await renderKeyedRowFrame();
   const url = "https://cdn.example.com/a.jpg";
-  const g = globalThis as { __flcmHost?: unknown };
-  g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) =>
-      Object.fromEntries(urls.map((u) => [u, Buffer.from("fake-image-bytes").toString("base64")])),
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
-  };
+  const restore = installImageChannelHost();
   try {
     await edit("card", { fill: image(url) });
   } finally {
-    delete g.__flcmHost;
+    restore();
   }
   assert.equal(node.fills[0].type, "IMAGE");
   assert.equal(JSON.parse(node.getPluginData("flcm/image")).url, url);
@@ -160,15 +147,11 @@ test('"none" is the removal word: fill/stroke/effects clear with a real write, n
 
 test('clearing an image fill with "none" wipes the flcm/image provenance too', async () => {
   const node = await renderKeyedRowFrame();
-  const g = globalThis as { __flcmHost?: unknown };
-  g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) =>
-      Object.fromEntries(urls.map((u) => [u, Buffer.from("fake-image-bytes").toString("base64")])),
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
-  };
+  const restore = installImageChannelHost();
   try {
     await edit("card", { fill: image("https://cdn.example.com/b.jpg") });
   } finally {
-    delete g.__flcmHost;
+    restore();
   }
   assert.notEqual(node.getPluginData("flcm/image"), "");
   await edit("card", { fill: "none" });
@@ -361,6 +344,7 @@ test("a layout-mode flip keeps each child's fill on its literal axis, and pins i
   await edit("row", { layout: { mode: "none" } });
   assert.deepEqual([kid.layoutGrow, kid.layoutAlign, kid.width, kid.height], [0, "INHERIT", 300, 40]);
   // A mark parked under free-form by the UI must not come back to life when a direction returns.
+  // live-unverified: Figma accepts layoutGrow on a child of a free-form frame.
   kid.layoutGrow = 1;
   await edit("row", { layout: { mode: "row" } });
   assert.deepEqual([kid.layoutGrow, kid.width], [0, 300]);
@@ -432,15 +416,11 @@ test("a TEXT size delta preloads the node's font before the mutating span", asyn
     children: [{ type: "TEXT", text: "hello", key: "label" }],
   });
   const label = await figma.getNodeByIdAsync(specNode(out, "label").id);
-  figma.fontLoads.length = 0;
+  // A new run has loaded no font, so the edit's gate refuses the reflow unless the edit loaded the
+  // node's font first.
   await inNextRun(() => edit("label", { width: 120 }));
-  assert.deepEqual(figma.fontLoads, [{ family: "Inter", style: "Regular" }]);
   assert.equal(label.textAutoResize, "HEIGHT");
   assert.equal(label.width, 120);
-  // A non-size delta on the same node loads nothing — the preload is for the resize handshake only.
-  figma.fontLoads.length = 0;
-  await inNextRun(() => edit("label", { opacity: 0.5 }));
-  assert.deepEqual(figma.fontLoads, []);
 });
 
 test("a percent resolves against a hug-mode parent whose axis is realized from above (FILL) — no false cycle", async () => {
@@ -718,22 +698,6 @@ test("un-stretching the container reaches a mark parked on an ABSOLUTE child too
   assert.equal(a.layoutAlign, "INHERIT"); // no resurrected stretch the container no longer asks for
 });
 
-test("a Figma refusal mid-apply rolls back and the error is a pointer: identity + Figma's reason", async () => {
-  const node = await renderKeyedRowFrame();
-  Object.defineProperty(node, "fills", {
-    set() {
-      throw new Error("in set_fills: Expected an array of paints");
-    },
-  });
-  await assert.rejects(edit("card", { fill: "#ff0000" }), (err: FlcmError) => {
-    assert.equal(err.kind, "figma");
-    assert.deepEqual(err.node, { type: "FRAME", name: node.name, id: node.id });
-    assert.match(err.message, /^flcm\.edit: FRAME "[^"]+" \(id "\d+:\d+"\): Figma refused a change to this layer: "in set_fills/);
-    assert.match(err.message, /Nothing from this call was kept/);
-    return true;
-  });
-});
-
 // ——— the TEXT words (text / textStyle / fill / boldWeight) ———
 
 async function renderKeyedText(
@@ -751,11 +715,10 @@ async function renderKeyedText(
 
 test("`content` with a plain string replaces the whole text, preloading the live font first", async () => {
   const node = await renderKeyedText("hello");
-  figma.fontLoads.length = 0;
+  // The reflow re-lays the existing font, which a new run must load before the mutating span, like
+  // create's preload; the edit's gate refuses it otherwise.
   await inNextRun(() => edit("label", { text: "goodbye" }));
   assert.equal(node.characters, "goodbye");
-  // The reflow re-lays the existing font — loaded before the mutating span, like create's preload.
-  assert.deepEqual(figma.fontLoads[0], { family: "Inter", style: "Regular" });
 });
 
 test("a fontSize/lineHeight nudge lands WITHOUT re-writing the base font — presence-gated, unlike create", async () => {
@@ -769,6 +732,7 @@ test("a fontSize/lineHeight nudge lands WITHOUT re-writing the base font — pre
 });
 
 test("a weight-only delta enriches the rest of the triple from the LIVE font — the italic survives", async () => {
+  // live-unverified: Figma has Inter Bold Italic.
   const node = await renderKeyedText("hello", { textStyle: { fontStyle: "italic" } });
   assert.deepEqual(node.fontName, { family: "Inter", style: "Italic" });
   await edit("label", { textStyle: { fontWeight: "bold" } });
@@ -777,6 +741,7 @@ test("a weight-only delta enriches the rest of the triple from the LIVE font —
 });
 
 test("enrichment decodes a COMBINED live label: a family-anchor on Bold Italic keeps both axes", async () => {
+  // live-unverified: Figma has Inter Bold Italic.
   const node = await renderKeyedText("hello", {
     textStyle: { fontWeight: 700, fontStyle: "italic" },
   });
@@ -809,32 +774,28 @@ test("`content` markdown compiles runs over the live base family, per-range font
   const node = await renderKeyedText("hello");
   await edit("label", { text: "plain **bold**" });
   assert.equal(node.characters, "plain bold");
-  assert.deepEqual(node._rangeFonts, [
-    { start: 6, end: 10, value: { family: "Inter", style: "Bold" } },
-  ]);
+  assert.deepEqual(node.getRangeFontName(0, 6), { family: "Inter", style: "Regular" });
+  assert.deepEqual(node.getRangeFontName(6, 10), { family: "Inter", style: "Bold" });
   assert.equal(node.fontName, figma.mixed); // the edit's own runs made it mixed — live-faithful
 });
 
 test("a plain-string `content` on a MIXED text succeeds, preloading EVERY range font for the reflow", async () => {
   const node = await renderKeyedText("plain **bold**");
-  figma.fontLoads.length = 0;
+  // A new run has loaded neither range's font; the edit's gate refuses the reflow unless the edit
+  // loaded both.
   await inNextRun(() => edit("label", { text: "flat" }));
   assert.equal(node.characters, "flat");
   // Verified live 2026-08-08: a whole-content replacement collapses the text to its LEADING
   // run's style (no positional carry-over of old range styling). Char 0 is unstyled here, so
   // the collapse lands on Regular; the leading-BOLD case is pinned by the next test.
   assert.deepEqual(node.fontName, { family: "Inter", style: "Regular" });
-  assert.deepEqual(figma.fontLoads, [
-    { family: "Inter", style: "Regular" },
-    { family: "Inter", style: "Bold" },
-  ]);
 });
 
 test("a content replacement collapses a MIXED text to its LEADING run's style — not the base", async () => {
   // The disambiguating live repro (2026-08-08): leading run BOLD, so base-style-wins and
-  // leading-run-wins predict different results — live came back whole-node Bold. A mock falling
-  // back to the base would pass the unstyled-first-char test above and diverge from Figma on
-  // exactly the fact the mixed-font gates key on.
+  // leading-run-wins predict different results — live came back whole-node Bold. Falling back to
+  // the base would pass the unstyled-first-char test above and diverge from Figma on exactly the
+  // fact the mixed-font gates key on.
   const node = await renderKeyedText("**bold** plain tail");
   assert.equal(node.fontName, figma.mixed);
   await edit("label", { text: "0123456789 replacement" });
@@ -872,27 +833,6 @@ test('lineClamp needs a bounded width: hug rejects, a width in the same edit leg
   assert.equal(node.textTruncation, "DISABLED");
 });
 
-test("a Figma refusal on an instance child names the instance — and never auto-detaches", async () => {
-  const component = figma.createComponent();
-  component.name = "Card";
-  const inner = figma.createRectangle();
-  component.appendChild(inner);
-  const inst = component.createInstance();
-  figma.currentPage.appendChild(inst);
-  const child = inst.children[0];
-  Object.defineProperty(child, "fills", {
-    set() {
-      throw new Error("in set_fills: this property cannot be overridden on an instance sublayer");
-    },
-  });
-  await assert.rejects(edit(child.id, { fill: "#ff0000" }), (err: Error) => {
-    assert.match(err.message, /inside instance "Card"/);
-    assert.match(err.message, /detach the instance with flcm\.detach/);
-    return true;
-  });
-  assert.equal(inst.type, "INSTANCE");
-});
-
 test("a present-but-malformed textStyle rejects the WHOLE delta — the fill beside it never lands", async () => {
   const node = await renderKeyedText("hello");
   await assert.rejects(
@@ -925,17 +865,13 @@ test("`boldWeight` alone re-emphasizes nothing, so it rejects naming `text`; bes
   assert.equal(node.characters, "hello"); // refused whole — nothing landed
   await edit("label", { text: "hello **world**", boldWeight: 600 });
   assert.equal(node.characters, "hello world");
-  assert.deepEqual(node._rangeFonts.at(-1), {
-    start: 6,
-    end: 11,
-    value: { family: "Inter", style: "Semi Bold" },
-  });
+  assert.deepEqual(node.getRangeFontName(6, 11), { family: "Inter", style: "Semi Bold" });
 });
 
 test('a run\'s color: "none" compiles to a real transparent range write, not a reject or a skip', async () => {
   const node = await renderKeyedText("hello");
   await edit("label", { text: [["ghost", { color: "none" }], " rest"] });
-  assert.deepEqual(node._rangeFills, [{ start: 0, end: 5, value: [] }]);
+  assert.deepEqual(node.getRangeFills(0, 5), []);
 });
 
 test("racing your own edits: a queued edit's gates read the canvas AFTER the earlier edit applied", async () => {
@@ -974,20 +910,11 @@ test('the clamp gate holds from BOTH sides: width:"hug" on a live-clamped text r
 
 // The image fetch is the run's suspension point, and the user has the document open across it.
 // Standing in for that user: the channel retypes the node's font before handing the bytes back.
-function imageChannelThatRetypes(
-  node: any,
-  fontName: { family: string; style: string },
-): () => void {
-  const g = globalThis as { __flcmHost?: unknown };
-  g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) => {
-      node.fontName = fontName;
-      return Object.fromEntries(urls.map((u) => [u, Buffer.from("bytes").toString("base64")]));
-    },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
-  };
-  return () => {
-    delete g.__flcmHost;
-  };
+function imageChannelThatRetypes(node: any, fontName: { family: string; style: string }): () => void {
+  return installImageChannelHost(async () => {
+    await figma.loadFontAsync(fontName);
+    node.fontName = fontName;
+  });
 }
 
 test("a live fact that changed during the round trip: the delta lands on the FRESH state, or refuses with zero writes", async () => {
@@ -1007,18 +934,16 @@ test("a live fact that changed during the round trip: the delta lands on the FRE
   }
   assert.deepEqual(node.fontName, { family: "Inter", style: "Regular" }); // the user's own retype stands
   assert.equal(node.fontSize, 20);
-  // A retype to a family this run never loaded is different: a reflow would throw on it, and the
-  // gate proves the prepare-time load covers the fresh compile before the seal — zero writes.
-  const logBefore = [...figma.undoLog];
-  restore = imageChannelThatRetypes(node, { family: "Roboto", style: "Regular" });
+  // A retype to a font this run never loaded is different: the gate proves the prepare-time load
+  // covers the fresh compile before the seal, so it refuses with zero writes.
+  restore = imageChannelThatRetypes(node, { family: "Inter", style: "Medium" });
   try {
     await assert.rejects(
       edit("label", { fill: image("https://cdn.example.com/b.jpg"), textStyle: { fontSize: 24 } }),
-      (err: FlcmError) => err.kind === "concurrent-edit" && err.node?.id === node.id && /\(its font became Roboto Regular\)/.test(err.message),
+      (err: FlcmError) => err.kind === "concurrent-edit" && err.node?.id === node.id && /\(its font became Inter Medium\)/.test(err.message),
     );
   } finally {
     restore();
   }
   assert.equal(node.fontSize, 20);
-  assert.deepEqual(figma.undoLog, logBefore); // refused in the gate: no seal, no stamp, no rollback
 });
