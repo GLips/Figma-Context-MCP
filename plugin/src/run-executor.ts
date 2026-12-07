@@ -10,7 +10,7 @@ import type { ActivityFeed } from "./activity-feed.js";
 import type { AgentSession, AgentSessions } from "./agent-sessions.js";
 import { captureScreenshot, type CaptureOptions } from "./screenshot-capture.js";
 import { createThreadPacer } from "./thread-pacer.js";
-import { resolveWireSnapshot, serializeForWire, snapshotForWire, type IsFigmaNode, type WireSnapshot } from "./serialize.js";
+import { isFigmaNodeByLookup, resolveWireSnapshot, serializeForWire, snapshotForWire, type WireSnapshot } from "./serialize.js";
 import { resolveScreenshotTarget, type ScreenshotTarget } from "./screenshot-target.js";
 import { createRunRegistry, type ConnectionCancelCause, type RunLabel, type RunRef } from "./run-registry.js";
 import { noteScratchNodeCreated, noteScratchNodeRemoved, observeDocumentChanges, type DocumentChangeObserver } from "./document-changes.js";
@@ -222,7 +222,7 @@ export function createRunExecutor({
       return;
     }
     beginRun(to);
-    const isFigmaNode = isFigmaNodeAsking((id) =>
+    const isFigmaNode = isFigmaNodeByLookup((id) =>
       untilRunCancelled(to, figma.getNodeByIdAsync(id), "Figma was still looking up a node your code logged or returned"),
     );
     // How the run ended, kept for its host once the row goes (agent-figma.ts refuses on it).
@@ -522,18 +522,6 @@ export function createRunExecutor({
     },
   };
 }
-
-
-// Figma hands back the identical object for a live node. getNodeByIdAsync stalls ~10s and then
-// throws for an id Figma doesn't hold now (a node removed in this run, one that never was), so the
-// object's own `removed` decides whether to ask: true is a node Figma removed, false a node Figma
-// should hold, and an object with neither is no node. Read again after the answer: the script runs on
-// while Figma is asked, and a node it removes meanwhile is answered null.
-const isFigmaNodeAsking = (lookup: (id: string) => Promise<BaseNode | null>): IsFigmaNode => async (value) => {
-  const removed = (): unknown => value.removed;
-  if (removed() !== false) return removed() === true;
-  return (await lookup(value.id)) === value || removed() === true;
-};
 
 function stringifyArg(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);

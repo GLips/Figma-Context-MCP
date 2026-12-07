@@ -21,9 +21,20 @@ import { finishWorkNow, finishWorkPaced, pausesDue, type PausableWork, type Thre
 
 /**
  * Whether `value` is a node Figma made: asked once of each object that could be one, and whose answer
- * alone decides. The plugin's (run-executor.ts) is Figma's own identity at `value.id`, or `removed`.
+ * alone decides. The plugin's is isFigmaNodeByLookup over figma.getNodeByIdAsync.
  */
 export type IsFigmaNode = (value: { readonly id: string; readonly removed?: unknown }) => Promise<boolean>;
+
+// Figma hands back the identical object for a live node. getNodeByIdAsync stalls ~10s and then
+// throws for an id Figma doesn't hold now (a node removed in this run, one that never was), so the
+// object's own `removed` decides whether to ask: true is a node Figma removed, false a node Figma
+// should hold, and an object with neither is no node. Read again after the answer: the script runs on
+// while Figma is asked, and a node it removes meanwhile is answered null.
+export const isFigmaNodeByLookup = (lookup: (id: string) => Promise<unknown>): IsFigmaNode => async (value) => {
+  const removed = (): unknown => value.removed;
+  if (removed() !== false) return removed() === true;
+  return (await lookup(value.id)) === value || removed() === true;
+};
 
 type NodeCandidate = { id: string } & Record<string, unknown>;
 /**
