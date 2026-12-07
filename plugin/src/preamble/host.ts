@@ -83,11 +83,11 @@ export interface FlcmHost {
 
 // run-executor.ts passes the host as the PARAMETER of the eval'd async wrapper the preamble runs inside, so
 // this resolves as a function argument — no globalThis dependency in QuickJS, and immune to bundler
-// renaming. The harness and the preamble unit tests run in global scope instead (indirect eval /
-// plain import) and install it on globalThis; both paths resolve this same free identifier.
+// renaming. The preamble's own tests (Node and live) import the modules directly and install it on
+// globalThis; both paths resolve this same free identifier.
 declare const __flcmHost: FlcmHost | undefined;
 
-// Absent wherever no host is installed — every preamble unit test and the dogfood harness. Those
+// Absent wherever no host is installed — any preamble test that installs none. Those
 // paths must stay alive, so this answers "is there one" rather than asserting there is; each caller
 // below decides whether absence is fatal for what IT is doing.
 /** The host of the run this preamble serves; one object per run. */

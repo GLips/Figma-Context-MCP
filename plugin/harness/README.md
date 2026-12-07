@@ -1,62 +1,37 @@
-# Headless DSL harness — port-free dogfooding
+# Plugin test harness
 
-Runs code-mode DSL files against an in-memory `figma` mock in pure Node — **no plugin, no WS port** —
-so any session can validate the DSL while another session holds the live connection (we have a
-single-live-session constraint: the MCP server binds one WS port from the block (see `WS_PORT_BLOCK` in `plugin/src/protocol.ts`) per process).
+Plugin tests come in two kinds, split by whether Figma decides the answer.
 
-```
-node plugin/harness/dogfood.mjs <file.js>
-# or
-pnpm --filter @framelink/plugin dogfood harness/scenarios/settings-panel.js
-```
+- **`*.test.ts`** — pure logic (compilers, validation, the warning registry, egress projection, wire
+  parsing, planners). Node runs them with no Figma and nothing standing in for it: `pnpm test:plugin`,
+  part of `pnpm validate` and CI.
+- **`*.live.ts`** — anything that touches Figma. They run inside the Framelink plugin, against the
+  real Figma file it is open in: `pnpm test:live [path filter…] [--name <regex>]`. There is no
+  headless Figma, so they run on demand and never in CI. Run them before merging a branch into the
+  project branch. `pnpm validate` only checks that every live file still bundles
+  (`pnpm check:live-tests`).
 
-It prints a compact tree (type / name / size / layout / text / fills) plus captured `console` output
-and the file's return value, so a tester can eyeball correctness without pixels.
+Where logic is tangled with Figma calls, split the logic out (functional core, imperative shell) and
+test it pure, rather than faking Figma.
 
-## It runs the REAL preamble — not a fork
+## How a live run works
 
-`dogfood.mjs` calls `buildSandboxPreamble()` fresh each run to get the actual std-lib the server
-ships, then runs the file in the same two-eval shape as `executeCode` in `code.ts`: call the factory
-with a stand-in `FlcmHost`, hand the resulting `flcm` to the scenario. So a green run validates the real `frame`/`text`/`defineComponent`/
-`override`/`find`/`hex`/reconcile/guards — if a fragment changes, the harness changes with it.
+`live-test/bundle.ts` bundles one live file with the preamble modules it imports, pointing
+`node:test` and `node:assert/strict` at sandbox stand-ins (`live-test/node-test.ts`,
+`live-test/assert.ts`). `scripts/live-tests.ts` sends each bundle as one plugin run through the probe
+driver (`scripts/probes/live-probe.ts`: pairing, Allow, document targeting, and a sweep that removes
+everything the run made, however it ends). Each run returns every test's outcome.
 
-## What the mock DOES model (faithful enough to trust a green run)
+Inside a run:
 
-- Node creation, auto-parenting (roots stay on the page, children reparent on append).
-- **Auto-layout sizing**: hug / fixed / fill, including the cross-axis rule (`layoutAlign STRETCH` +
-  `primaryAxisSizingMode FIXED` when the filled dimension is the child's own primary axis).
-- `layoutMode`, primary/counter align + sizing modes, padding, itemSpacing, `resize`.
-- Fills / strokes / opacity / cornerRadius; `fontName` / `loadFontAsync` / `figma.mixed`.
-- `getNodeByIdAsync`; `setPluginData` / `getPluginData`.
-- `createComponentFromNode` → `createInstance`, with instance sublayers keyed by the real
-  **composite-id format** `I<instanceId>;<mainChildId>` and resolvable via `getNodeByIdAsync` — so
-  `override()` and the reconcile diff exercise their true code paths.
-- `findAll` / `findAllWithCriteria`; component `key` / `remote`.
-- **Shapes**: `createEllipse` / `createLine` / `createPolygon` / `createStar` with intrinsic default
-  sizes; **richer fills** (gradient paints with computed `gradientTransform`, image paints via
-  `createImage` / `base64Decode`); **effects** (`shadow`/`blur` → effects array); `clipsContent`.
-- **Tokens**, seeded with `seedVariables` / `seedStyle`: local variables and collections (modes,
-  aliases), `setBoundVariable` / `setRangeBoundVariable` / `setBoundVariableForPaint` and the
-  `boundVariables` they produce; paint, effect and text styles with `set*StyleIdAsync`, the style id
-  getters, and a literal fills/strokes/effects write detaching the style. The sync style-id setters
-  throw for a seeded style, as they do live under dynamic-page.
+- Each test starts on an empty scratch page, which is the current page. Whatever it adds (pages,
+  nodes, local variable collections, local styles) is removed after it, pass or fail. The scratch page
+  goes when the file ends, or in the runner's sweep if the run dies partway.
+- `figma` is the real API, and refuses assignment: the plugin shares that object, so a test can't
+  replace a `figma.*` member to inject a fault. Test the logic behind it pure instead.
+- Never call `figma.triggerUndo()`: it could pop the person's own steps. Undo behaviour is checked by
+  the probes in `scripts/probes/`.
+- Local tokens come from `test-support/live-tokens.ts`; library tokens can't be made from a plugin.
 
-## What it does NOT model (live check still required for these)
-
-- **Real font metrics / text wrapping.** Text width is a crude `chars × fontSize × 0.55` estimate and
-  line wrapping is approximate — pixel-exact layout and any text-fit question need the live plugin.
-- **Actual rendering / screenshots.** No `exportAsync`; use `get_screenshot` live to see real pixels.
-- **The return envelope.** The harness returns raw JS; it does NOT pass through the host's wire
-  serialization (`../src/serialize.ts`), so it does **not** reproduce the live-node handling (a returned
-  `SceneNode` is refused, a logged one collapses to `{id,name,type}`). Handles and read POJOs round-trip
-  whole there anyway, but a returned live node behaves differently live — verify that behavior with the plugin.
-- **Real component-property / variant features** (`addComponentProperty`, `componentPropertyDefinitions`,
-  variant sets), constraints, effects rendering.
-- **Token edges**: library (remote) variables and styles, mode switching on a node
-  (`setExplicitVariableModeForCollection`), and whether a literal write to a bound NODE field (width,
-  padding, …) detaches it live — the mock keeps the binding; flcm unbinds before a literal write.
-- **Timing / backend behavior** — the live `getNodeByIdAsync` backend-fetch flakiness, font load
-  latency, etc. The mock resolves everything instantly and locally.
-
-Rule of thumb: trust the harness for **logic, structure, composition, overrides, errors**; go live for
-**pixels, fonts, screenshots, and the serialization envelope**.
+Runbook: open the Framelink plugin in a scratch Figma file, run `pnpm test:live`, and click Allow.
+`FIGMA_DOCUMENT` / `FIGMA_FILE_KEY` pick the file when more than one is open.

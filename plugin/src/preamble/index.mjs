@@ -3,8 +3,8 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // The flcm std-lib generator — the sole seam every consumer goes through. The SERVER build
-// (tsup.config.ts, which injects the result into the shipped bundle) and harness/dogfood.mjs each
-// call buildSandboxPreamble(); neither learns the fragment layout or order. The plugin no longer
+// (tsup.config.ts, which injects the result into the shipped bundle), the vitest config and the live
+// probes each call buildSandboxPreamble(); none learns the fragment layout or order. The plugin no longer
 // calls it at all — ADR-0010 moved the runtime onto the server, so a DSL change reaches an open plugin
 // with the next run.
 //
@@ -21,8 +21,8 @@
 // helper needs a name prefix.
 //
 // Why a generator and not a plain string export: bundling requires running esbuild, which can't happen
-// inside the Figma sandbox — so the string is produced at the server's build time and fresh each
-// dogfood run, both by calling this one function.
+// inside the Figma sandbox — so the string is produced at the server's build time and fresh for each
+// test or probe run, all by calling this one function.
 import * as esbuild from "esbuild";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
