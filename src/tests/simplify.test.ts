@@ -122,6 +122,16 @@ describe("REST decode — the plugin's vocabulary", () => {
     expect(nodes[0].constraints).toEqual({ x: "stretch", y: "bottom" });
   });
 
+  it("locks the ratio of a node Figma states only a target aspect ratio for", () => {
+    const locked = makeNode({
+      id: "3:3",
+      name: "Locked",
+      type: "RECTANGLE",
+      targetAspectRatio: { x: 16, y: 9 },
+    });
+    expect(snapshots([locked])[0].preserveRatio).toBe(true);
+  });
+
   it("binds every side's stroke weight to one uniform strokeWeight variable", () => {
     const bound = makeNode({
       id: "3:2",

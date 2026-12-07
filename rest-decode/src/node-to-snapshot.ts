@@ -119,7 +119,11 @@ export function restNodeToSnapshot(
     tables: options.tables ?? {},
     onDrop: options.onDrop ?? ignoreRestDrops,
   };
-  return restSubtreeToSnapshot(node, ROOT_SPACE, decode);
+  const seed = options.containerPageRotation;
+  const space: RestParentSpace = seed
+    ? { containerPageRotation: seed, emittedParentFrame: { pageRotation: seed } }
+    : ROOT_SPACE;
+  return restSubtreeToSnapshot(node, space, decode);
 }
 
 /** What one decode reads besides the node: the envelope's tables, and where drops are reported. */
@@ -128,9 +132,15 @@ export interface RestDecodeOptions {
   styles?: Record<string, Style>;
   tables?: RestComponentTables;
   onDrop?: RestDropReporter;
+  /**
+   * The page rotation, in counterclockwise degrees, of the container the node's own rotation is
+   * stated in. Needed when that container lies outside the payload, as above a subtree Figma
+   * exported on its own; without it a rotated ancestor throws off every descendant's solved box.
+   */
+  containerPageRotation?: number;
 }
 
-type RestDecode = Required<RestDecodeOptions>;
+type RestDecode = Required<Omit<RestDecodeOptions, "containerPageRotation">>;
 
 /**
  * The recursive body. `parentSpace` is walk state, not an argument any caller
@@ -156,6 +166,7 @@ function restSubtreeToSnapshot(
     /** Collection id → mode id, for the collections this node sets a mode for itself. */
     explicitVariableModes?: Record<string, string>;
     exportSettings?: NonNullable<NodeSnapshot["exportSettings"]>;
+    targetAspectRatio?: { x: number; y: number };
     /** REST carries a TEXT's auto-resize on its base style; the plugin has it on the node. */
     style?: { textAutoResize?: NodeSnapshot["textAutoResize"] };
   };
@@ -210,7 +221,9 @@ function restSubtreeToSnapshot(
     layoutAlign: raw.layoutAlign,
     layoutGrow: raw.layoutGrow,
     layoutPositioning: raw.layoutPositioning,
-    preserveRatio: raw.preserveRatio,
+    // Figma states a locked ratio as `targetAspectRatio` and keeps `preserveRatio` only for older
+    // nodes; the plugin reads the ratio's presence, and so does this.
+    preserveRatio: raw.targetAspectRatio || raw.preserveRatio ? true : undefined,
     textAutoResize: node.type === "TEXT" ? raw.style?.textAutoResize : undefined,
     // Keep page/container angles local to the solve; the snapshot composes with its parent.
     rotation: pageRotation - parentSpace.emittedParentFrame.pageRotation || undefined,
