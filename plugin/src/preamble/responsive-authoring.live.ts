@@ -5,14 +5,12 @@
 import { specNode } from "../../harness/spec-node.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { edit } from "./edit.js";
 import { render, append } from "./structure.js";
 import { component } from "./component.js";
 import { get } from "./read.js";
 
 test("wrap and unequal CSS gaps create, edit, inherit and round-trip", async () => {
-  const figma = createFigmaMock();
   const unwrapped = await render({ type: "FRAME", layout: { mode: "row", wrap: false } });
   assert.equal((await get(unwrapped)).node.layout?.wrap, undefined);
   const built = await render({
@@ -79,7 +77,6 @@ test("wrap and unequal CSS gaps create, edit, inherit and round-trip", async () 
 });
 
 test("new text fills independently bounded columns; explicit sizing and edits are preserved", async () => {
-  const figma = createFigmaMock();
   const tree = await render({
     type: "FRAME",
     width: 240,
@@ -142,7 +139,6 @@ test("new text fills independently bounded columns; explicit sizing and edits ar
 });
 
 test("nested exposure is applied after promotion and placement, and rejected outside a definition", async () => {
-  const figma = createFigmaMock();
   const inner = await component({ type: "FRAME", children: [{ type: "TEXT", text: "Label" }] });
   const count = figma.currentPage.children.length;
   await assert.rejects(
