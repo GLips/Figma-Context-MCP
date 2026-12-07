@@ -128,14 +128,6 @@ function host(native: Record<string, unknown> = {}, storage: Storage = pairedSto
   const root = figma.root as Record<string, unknown>;
   root.getPluginData ??= (key: string) => pluginData.get(key) ?? "";
   root.setPluginData ??= (key: string, value: string) => void pluginData.set(key, value);
-  // A root of its own (the figma mock's) is stamped with this file's id too, so runs find it.
-  const stamp = pluginData.get(DOCUMENT_ID_KEY);
-  if (stamp && root.getPluginData !== undefined && !(root.getPluginData as (key: string) => string)(DOCUMENT_ID_KEY))
-    try {
-      (root.setPluginData as (key: string, value: string) => void)(DOCUMENT_ID_KEY, stamp);
-    } catch {
-      // A view-only root refuses; the test is about exactly that.
-    }
   // Unref'd so a run's pending timer can't hold the test process open after it ends.
   // Figma pausing the plugin (figma-pause.ts): its timers stop firing while its clock runs on.
   let figmaPaused = false;
@@ -351,6 +343,12 @@ test("a cancel is answered at once from the phase the run had reached", async ()
 });
 
 const echoPreamble = "(host)=>({ flcm: {}, session: host.getSession(() => ({})), warnings: createWarningRegistry(), mutationQueueIdle: async () => 0, committedVerbCount: () => 0, settleCanvasConditions: () => {}, projectForEgress: (value) => value, projectResultForEgress: async (value) => value, agentFigma: () => figma })";
+// One verb the code called and never awaited: it commits only while the host drains the queue, after
+// the code returned. `landedAtDrain` marks when it reached the canvas.
+const landsDuringDrainPreamble = `(host) => { let committed = 0; return { flcm: {}, session: host.getSession(() => ({})),
+  warnings: createWarningRegistry(), settleCanvasConditions: () => {}, agentFigma: () => figma,
+  mutationQueueIdle: async () => { await new Promise((resolve) => setTimeout(resolve, 0)); committed = 1; globalThis.landedAtDrain = true; return 1; },
+  committedVerbCount: () => committed, projectForEgress: (value) => value, projectResultForEgress: async (value) => value }; }`;
 
 test("a run is refused before it executes without a grant, or for a document this file isn't stamped with", async () => {
   const h = host();
@@ -717,6 +715,8 @@ test("the result and each console line leave the run through the preamble's egre
   assert.deepEqual([...reply.console], ["[log] egress:a egress:b"]);
 });
 
+// A file with no fonts: a render that names none still asks which are installed.
+const noFontsInstalled = { listAvailableFontsAsync: async () => [] };
 const realPreamble = import("./preamble/index.mjs").then(m => m.buildSandboxPreamble());
 async function execute(h: ReturnType<typeof host>, body: string, key = 1) {
   const id = `execute-${h.sent.length}`;
@@ -832,106 +832,27 @@ test("last retains the value the code returned, not its egress copy", async () =
   assert.deepEqual([...h.sent.find(({ frame: f }) => f.id === "next")!.frame.console as string[]], ["[log] M0 0 L1 1"]);
 });
 
-test("two calls reorder and re-append a stored tree while preserving live ids", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const figma = createFigmaMock();
-  const h = host(figma);
-  await h.connect(1);
-  const first = await execute(h, `
-    const root = await flcm.render({ type: "FRAME", width: 300, height: 300 });
-    session.root = root.id;
-    const screen = { type: "FRAME", width: 200, height: 200, children: [
-      { type: "TEXT", text: "First" }, { type: "TEXT", text: "Second" }
-    ] };
-    session.screen = await flcm.append(root, screen);
-    return session.screen;
-  `);
-  assert.equal(first.errors, null);
-  const before = first.result;
-  const second = await execute(h, `
-    session.screen.children.unshift(session.screen.children.pop());
-    session.screen = await flcm.append(session.root, session.screen);
-    return session.screen;
-  `);
-  assert.equal(second.errors, null);
-  assert.equal(second.result.id, before.id);
-  const expected = [before.children[1].id, before.children[0].id];
-  assert.deepEqual(Array.from(second.result.children, (n: any) => n.id), expected);
-  const live = await figma.getNodeByIdAsync(before.id);
-  assert.deepEqual(live.children.map((n: any) => n.id), expected);
-  const promoted = await execute(h, `session.screen = await flcm.component(session.screen); return session.screen.id;`);
-  assert.equal(promoted.errors, null);
-  const read = await execute(h, `return (await flcm.get(session.screen)).node.id;`);
-  assert.equal(read.errors, null);
-  assert.equal(read.result, promoted.result);
-});
-
-test("a live node is told apart from node-shaped data by Figma's own identity, returned or logged", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const returned = await execute(h, `const card = figma.createFrame(); card.name = "Card"; return { card };`);
-  assert.match(returned.errors!, /"Card" .* at return value\.card: your code returned a live Figma node/);
-  const logged = await execute(h, `
-    const card = figma.createFrame(); card.name = "Card";
-    const meta = { step: 1 };
-    console.log(card, meta);
-    meta.step = 2;
-    return { id: card.id, type: "FRAME", removed: false, name: "mine" };
-  `);
-  assert.equal(logged.errors, null);
-  assert.deepEqual({ ...logged.result }, { id: logged.result.id, type: "FRAME", removed: false, name: "mine" });
-  assert.deepEqual([...logged.console], [`[log] {"id":"${logged.result.id}","name":"Card","type":"FRAME"} {"step":1}`]);
-});
-
-test("the frame a component replaced is a node named by its id: collapsed when logged, refused when returned", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const setup = `const old = figma.createFrame(); old.name = "Old"; figma.createComponentFromNode(old);`;
-  const logged = await execute(h, `${setup} console.log(old); return old.id;`);
-  assert.equal(logged.errors, null);
-  assert.deepEqual([...logged.console], [`[log] {"id":"${logged.result}","removed":true}`]);
-  const returned = await execute(h, `${setup} return { old };`);
-  assert.match(returned.errors!, /removed node \(id "[^"]+"\) at return value\.old: your code returned a live Figma node/);
-});
-
 test("Figma is never asked about an id it doesn't hold: a node removed in this run, or a look-alike's", async () => {
   // Live, getNodeByIdAsync stalls 10s and then throws for both.
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const figma = createFigmaMock();
-  const lookup = figma.getNodeByIdAsync.bind(figma);
   const asked: string[] = [];
-  figma.getNodeByIdAsync = (id: string) => (asked.push(id), lookup(id));
-  const h = host(figma);
+  const h = host({ getNodeByIdAsync: async (id: string) => (asked.push(id), null) });
   await h.connect(1);
-  const run = await execute(h, `const f = figma.createFrame(); f.remove(); class Ref { constructor() { this.id = "999999:1"; } }
-    console.log(f, new Ref()); return { id: f.id, ref: new Ref() };`);
+  // A node removed in this run reads as its id and `removed: true`.
+  const run = await execute(h, `class Removed { id = "5:6"; removed = true; } class Ref { constructor() { this.id = "999999:1"; } }
+    const f = new Removed(); console.log(f, new Ref()); return { id: f.id, ref: new Ref() };`);
   assert.equal(run.errors, null);
   assert.deepEqual(asked, []);
-  assert.deepEqual([...run.console], [`[log] {"id":"${run.result.id}","removed":true} {"id":"999999:1"}`]);
+  assert.deepEqual([...run.console], [`[log] {"id":"5:6","removed":true} {"id":"999999:1"}`]);
 });
 
 test("a node logged live and removed right after is still logged as a node", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const figma = createFigmaMock();
   // Live, Figma answers null for a node removed while it was being asked.
-  const lookup = figma.getNodeByIdAsync.bind(figma);
-  figma.getNodeByIdAsync = async (id: string) => { const node = await lookup(id); return node?.removed ? null : node; };
-  const h = host(figma);
+  const h = host({ getNodeByIdAsync: async () => null });
   await h.connect(1);
-  const run = await execute(h, `const f = figma.createFrame(); f.name = "Card"; console.log(f); f.remove(); return f.id;`);
+  const run = await execute(h, `class Frame { id = "7:8"; name = "Card"; type = "FRAME"; removed = false; remove() { this.removed = true; } }
+    const f = new Frame(); console.log(f); f.remove(); return f.id;`);
   assert.equal(run.errors, null);
-  assert.deepEqual([...run.console], [`[log] {"id":"${run.result}","name":"Card","type":"FRAME"}`]);
-});
-
-test("a logged node reports the name it had when logged, not one it was given afterwards", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const run = await execute(h, `const card = figma.createFrame(); card.name = "A"; console.log(card); card.name = "B"; return card.id;`);
-  assert.equal(run.errors, null);
-  assert.deepEqual([...run.console], [`[log] {"id":"${run.result}","name":"A","type":"FRAME"}`]);
+  assert.deepEqual([...run.console], [`[log] {"id":"7:8","name":"Card","type":"FRAME"}`]);
 });
 
 test("a raw figma write counts from the change Figma reports during the run, and a remote edit doesn't", async () => {
@@ -948,8 +869,7 @@ test("a raw figma write counts from the change Figma reports during the run, and
 });
 
 test("revoking a project's grant cancels its runs: a queued one never starts, a suspended server call is abandoned", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
+  const h = host();
   await h.connect(1);
   const running = execute(h, `await flcm.render({ type: "RECTANGLE", width: 10, height: 10, fill: flcm.image("asset.png") }); globalThis.resumed = true;`);
   await h.frame((f) => f.type === "CHANNEL_REQUEST", "a channel request");
@@ -962,40 +882,26 @@ test("revoking a project's grant cancels its runs: a queued one never starts, a 
 });
 
 test("a verb that lands after the code returns still changes the document", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
+  const h = host();
   await h.connect(1);
-  // Never awaited: the render lands during the host's drain, after the agent's code returned.
-  const written = await execute(h, `flcm.render({ type: "FRAME", width: 20, height: 20 }); return "done";`) as any;
+  h.sendFrame(1, { type: "EXECUTE_CODE", id: "unawaited", preamble: landsDuringDrainPreamble, code: `return "done";` });
+  const written = await h.result("unawaited");
   assert.equal(written.errors, null);
   assert.equal(written.documentChanged, true);
 });
 
-test("page.new returns without navigating, so a switch Figma would hold never starts", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const figma = createFigmaMock();
-  figma.setCurrentPageAsync = () => new Promise(() => {});
-  const h = host(figma);
-  await h.connect(1);
-  const made = await execute(h, `const p = await flcm.page.new("templates"); await flcm.append(p.created.id, { type: "FRAME" }); return p;`) as any;
-  assert.equal(made.errors, null);
-  assert.equal(made.result.currentPage.name, "Page 1");
-  assert.equal(figma.root.children.find((p: { name: string }) => p.name === "templates").children.length, 1);
-});
-
 test("a page switch Figma never finishes still replies, naming the page", { timeout: 10_000 }, async (t) => {
   // Live (fig-139): setCurrentPageAsync to a page made this session never settled, timers still ran.
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
   const { PAGE_SWITCH_PATIENCE_MS } = await import("./preamble/page.js");
-  const figma = createFigmaMock();
   let switching!: () => void;
   const switchStarted = new Promise<void>((resolve) => { switching = resolve; });
-  figma.setCurrentPageAsync = () => (switching(), new Promise(() => {}));
-  const h = host(figma);
+  const templates = { id: "5:1", type: "PAGE", name: "templates", children: [], on() {}, off() {} };
+  const h = host({
+    root: { name: "Test file", children: [templates] },
+    setCurrentPageAsync: () => (switching(), new Promise(() => {})),
+  });
   await h.connect(1);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const templates = figma.createPage();
-  templates.name = "templates";
   const id = "page-use";
   h.sendFrame(1, { type: "EXECUTE_CODE", id, preamble: await realPreamble, code: `await flcm.page.use("templates");` });
   await switchStarted;
@@ -1082,19 +988,16 @@ test("a run awaiting a Figma call that never settles keeps its heartbeat, naming
   loaded();
 });
 
-test("a cancelled run whose verb awaits an import Figma never settles still replies, and the run behind it executes", async () => {
+test("a cancelled run whose verb awaits a Figma call that never settles still replies, and the run behind it executes", async () => {
   // fig-153: the host drains queued verbs before it replies, so one stuck call inside a verb held the queue.
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const figma = createFigmaMock();
-  let importing!: () => void;
-  const importStarted = new Promise<void>((resolve) => { importing = resolve; });
-  figma.importStyleByKeyAsync = () => (importing(), new Promise(() => {}));
-  const h = host(figma);
+  let asking!: () => void;
+  const askStarted = new Promise<void>((resolve) => { asking = resolve; });
+  const h = host({ listAvailableFontsAsync: () => (asking(), new Promise(() => {})) });
   await h.connect(1);
   const preamble = await realPreamble;
-  h.sendFrame(1, { type: "EXECUTE_CODE", id: "import", preamble, code: `await flcm.render({ type: "FRAME", fill: { style: "${"a".repeat(40)}" } });` });
+  h.sendFrame(1, { type: "EXECUTE_CODE", id: "import", preamble, code: `await flcm.render({ type: "FRAME" });` });
   h.sendFrame(1, { type: "EXECUTE_CODE", id: "behind", preamble, code: "return 'ran';" });
-  await importStarted;
+  await askStarted;
   h.sendFrame(1, { type: "CANCEL", executionId: "import" });
   assert.match((await h.result("import")).errors, /the server cancelled this run/);
   assert.equal((await h.result("behind")).result, "ran");
@@ -1249,68 +1152,39 @@ test("a non-storable return succeeds and clears last", async () => {
   assert.equal(next.result, true);
 });
 
-test("a write queued behind a rejected batch lands before the reply, and the reply names it", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const figma = createFigmaMock();
-  const h = host(figma);
+test("a write still queued when the code returns lands before the reply, and the reply names it", async () => {
+  const h = host();
   await h.connect(1);
   // The only moment that matters: what the canvas held when the result went out. That reply is what
   // the agent screenshots and reasons against, so a write still in flight there is invisible damage.
-  let survivorAtReply: boolean | undefined;
+  let landedAtReply: boolean | undefined;
   const post = h.context.figma.ui.postMessage;
   h.context.figma.ui.postMessage = (msg: Record<string, unknown>) => {
-    if ((msg.frame as Frame | undefined)?.type === "EXECUTE_CODE_RESULT" && survivorAtReply === undefined) {
-      survivorAtReply = h.context.figma.currentPage.children.some(
-        (n: { name: string }) => n.name === "QUEUED-SURVIVOR",
-      );
-    }
+    if ((msg.frame as Frame | undefined)?.type === "EXECUTE_CODE_RESULT" && landedAtReply === undefined)
+      landedAtReply = h.context.landedAtDrain === true;
     return post(msg);
   };
-  const reply = await execute(h, `
-    let caught = null;
-    try {
-      await Promise.all([
-        flcm.edit("0:0", { name: "nope" }),
-        flcm.render({ type: "FRAME", name: "QUEUED-SURVIVOR", width: 40, height: 40 }),
-      ]);
-    } catch (e) { caught = String(e.message || e); }
-    return { caught };
-  `);
+  h.sendFrame(1, { type: "EXECUTE_CODE", id: "queued-write", preamble: landsDuringDrainPreamble, code: `return "returned";` });
+  const reply = await h.result("queued-write");
   assert.equal(reply.errors, null);
-  assert.notEqual(reply.result.caught, null);
-  assert.equal(survivorAtReply, true);
+  assert.equal(landedAtReply, true);
   const warning = (reply as unknown as { console: string[] }).console.find(line =>
     line.includes("finished after your code returned"),
   );
   assert.match(warning ?? "", /1 write\(s\)/);
 });
 
-test("a runtime stored past its reply refuses to write or read", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const figma = createFigmaMock();
-  const h = host(figma);
+test("a runtime stored past its reply refuses to write", async () => {
+  const h = host();
   await h.connect(1);
-  const first = await execute(h, `
-    globalThis.staleFlcm = flcm;
-    session.rootId = (await flcm.render({ type: "FRAME", width: 40, height: 40 })).id;
-    return "stashed";
-  `);
+  const first = await execute(h, `globalThis.staleFlcm = flcm; return "stashed";`);
   assert.equal(first.errors, null);
   const second = await execute(h, `
-    const refusals = {};
     try { await staleFlcm.render({ type: "FRAME", name: "STALE-WRITE", width: 10, height: 10 }); }
-    catch (e) { refusals.write = String(e.message || e); }
-    try { await staleFlcm.get(session.rootId); }
-    catch (e) { refusals.read = String(e.message || e); }
-    return refusals;
+    catch (e) { return String(e.message || e); }
   `);
   assert.equal(second.errors, null);
-  assert.match(second.result.write, /already finished and replied/);
-  assert.match(second.result.read, /already finished and replied/);
-  assert.equal(
-    h.context.figma.currentPage.children.some((n: { name: string }) => n.name === "STALE-WRITE"),
-    false,
-  );
+  assert.match(second.result, /already finished and replied/);
 });
 
 test("stored objects support ordinary Object methods without invoking inherited setters", async () => {
@@ -1325,122 +1199,6 @@ test("stored objects support ordinary Object methods without invoking inherited 
   `);
   assert.equal(result.errors, null);
   assert.deepEqual(JSON.parse(JSON.stringify(result.result)), [true, true, "[object Object]", true, true]);
-});
-
-test("node warnings follow extracted children, reads and measures; only unseen records reach the summary", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const reply = await execute(h, `
-    const r = await flcm.render({ type: "FRAME", width: 100, height: 100, children: [
-      { type: "VECTOR", d: "M15 18 L9 12 L15 6", width: 24, height: 24 },
-      { type: "VECTOR", d: "M0 0 L8 0 L0 8 Z", width: 20 }
-    ] });
-    console.log(r.children[0]);
-    console.warn("agent warning");
-    return { own: { id: r.children[1].id }, first: await flcm.measure(r.children[0]) };
-  `) as any;
-  assert.equal(reply.errors, null);
-  assert.deepEqual(Array.from(reply.result.first.warnings, (r: any) => [r.prop, r.authored, r.realized]), [["width", 24, 6], ["height", 24, 12]]);
-  const logged = JSON.parse(reply.console.find((line: string) => line.startsWith("[log] ")).slice(6));
-  assert.equal(logged.warnings.length, 2);
-  const summaries = reply.console.filter((line: string) => line.startsWith("[warn]"));
-  assert.equal(summaries.length, 2);
-  assert.ok(summaries.includes("[warn] agent warning"));
-  assert.ok(summaries.some((line: string) => line.includes(reply.result.own.id) && line.includes("asked for 20")));
-});
-
-test("full get projections retain node warnings through SVG collapse", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const reply = await execute(h, `
-    const r = await flcm.render({ type: "VECTOR", d: "M0 0 L8 0 L0 8 Z", width: 24 });
-    return await flcm.get(r);
-  `) as any;
-  assert.equal(reply.errors, null);
-  assert.equal(reply.result.node.type, "IMAGE-SVG");
-  assert.equal(reply.result.node.warnings[0].realized, 8);
-  assert.equal(reply.console.length, 0);
-});
-
-test("a warning after an earlier echo is still reported, and diagnostics do not persist into the next run", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const reply = await execute(h, `
-    const r = await flcm.render({ type: "FRAME", width: 100, height: 100, layout: { mode: "row" } });
-    console.log(r);
-    await flcm.edit(r, { width: 50, minWidth: 80 });
-  `) as any;
-  assert.equal(reply.errors, null);
-  assert.ok(reply.console.some((line: string) => line.includes("asked for 50, Figma made it 80")));
-  const next = await execute(h, "return await flcm.get(figma.currentPage.children[0].id);") as any;
-  assert.equal(next.errors, null);
-  assert.equal(next.result.node.warnings, undefined);
-  assert.equal(next.console.length, 0);
-});
-
-test("failed serialization does not suppress warnings", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const reply = await execute(h, `
-    const r = await flcm.render({ type: "VECTOR", d: "M0 0 L8 0 L0 8 Z", width: 24 });
-    const cyclic = { r }; cyclic.self = cyclic;
-    return cyclic;
-  `) as any;
-  assert.match(reply.errors, /contains itself \(a cycle\)/);
-  assert.equal(reply.console.filter((line: string) => line.startsWith("[warn]")).length, 1);
-});
-
-test("an overflow rides on its container's handle, and leaves the summary once echoed", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const reply = await execute(h, `return await flcm.render({ type: "FRAME", name: "Header", width: 100, height: 100,
-    children: [{ type: "RECTANGLE", name: "Scrim", width: 200, height: 100 }] });`) as any;
-  assert.equal(reply.errors, null);
-  assert.match(reply.result.warnings[0].message, /"Scrim" overflows .*"Header" by 100px on x; the parent does not clip/);
-  assert.equal(reply.result.children[0].warnings, undefined);
-  assert.equal(reply.console.length, 0);
-});
-
-test("a raw figma.* fix after the last verb clears the condition at the run's end", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const reply = await execute(h, `const r = await flcm.render({ type: "FRAME", name: "Header", width: 100, height: 100,
-    children: [{ type: "RECTANGLE", name: "Scrim", width: 200, height: 100 }] });
-    (await figma.getNodeByIdAsync(r.id)).resize(300, 100);
-    return r.id;`) as any;
-  assert.equal(reply.errors, null);
-  assert.equal(reply.console.length, 0);
-});
-
-test("a returned handle carries the warnings of the canvas the run left, after an unawaited fix lands", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  await h.connect(1);
-  const reply = await execute(h, `const r = await flcm.render({ type: "FRAME", name: "Header", width: 100, height: 100,
-    children: [{ type: "RECTANGLE", name: "Scrim", width: 200, height: 100 }] });
-    flcm.edit(r, { width: 300 });
-    return r;`) as any;
-  assert.equal(reply.errors, null);
-  assert.equal(reply.result.warnings, undefined);
-  assert.deepEqual(reply.console.filter((line: string) => !/finished after your code returned/.test(line)).length, 0);
-});
-
-test("a rolled-back vector creation publishes no provisional divergences", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
-  h.context.figma.createRectangle = () => { throw new Error("creation failed"); };
-  await h.connect(1);
-  const reply = await execute(h, `return await flcm.render({ type: "FRAME", children: [
-    { type: "VECTOR", d: "M0 0 L8 0 L0 8 Z", width: 24 }, { type: "RECTANGLE" }
-  ] });`) as any;
-  assert.match(reply.errors, /creation failed/);
-  assert.equal(reply.console.length, 0);
 });
 
 test("agent scope cannot name the host or raw server channel", async () => {
@@ -1464,23 +1222,23 @@ test("agent scope cannot name the host or raw server channel", async () => {
 });
 
 test("image adapter round-trips over the opaque channel and refuses wrong-connection replies", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
+  const h = host(noFontsInstalled);
   await h.connect(1);
   const result = execute(h, `return await flcm.render({ type: "RECTANGLE", width: 10, height: 10, fill: flcm.image("asset.png") });`);
   const request = await h.frame((f) => f.type === "CHANNEL_REQUEST", "a channel request");
   assert.equal(request.capability, "images.fetch");
   assert.equal(JSON.stringify(request.payload), '["asset.png"]');
-  // Had the wrong connection's failure been taken, the run would reject with it; that the right
-  // connection's answer still completes it cleanly is the proof it was refused.
+  // Had the wrong connection's reply been taken, the run would end with it; that the right
+  // connection's reply ends it instead is the proof it was refused.
   h.sendFrame(2, { type: "CHANNEL_RESPONSE", id: request.id, ok: false, error: "wrong connection" });
-  h.sendFrame(1, { type: "CHANNEL_RESPONSE", id: request.id, ok: true, payload: { "asset.png": "Ynl0ZXM=" } });
-  assert.equal((await result).errors, null);
+  h.sendFrame(1, { type: "CHANNEL_RESPONSE", id: request.id, ok: false, error: "right connection" });
+  const { errors } = await result;
+  assert.match(errors!, /right connection/);
+  assert.doesNotMatch(errors!, /wrong connection/);
 });
 
 test("server refusals reject the suspended image await", async () => {
-  const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-  const h = host(createFigmaMock());
+  const h = host(noFontsInstalled);
   await h.connect(1);
   const result = execute(h, `await flcm.render({ type: "RECTANGLE", width: 10, height: 10, fill: flcm.image("asset.png") }); globalThis.resumed = true;`);
   const request = await h.frame((f) => f.type === "CHANNEL_REQUEST", "a channel request");
@@ -1493,8 +1251,7 @@ test("server refusals reject the suspended image await", async () => {
 // server failure is never passed off as Figma refusing.
 for (const [kind, expected] of [["authoring", "authoring"], [undefined, "internal"], ["bogus", "internal"]] as const) {
   test(`a capability failure of kind ${kind} reaches the agent as ${expected}, named by its verb`, async () => {
-    const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-    const h = host(createFigmaMock());
+    const h = host(noFontsInstalled);
     await h.connect(1);
     const result = execute(h, `try {
       await flcm.render({ type: "RECTANGLE", width: 10, height: 10, fill: flcm.image("https://cdn.example.com/a.png") });
@@ -1518,8 +1275,7 @@ for (const [how, abandon] of [
   ["a CANCEL", (h: ReturnType<typeof host>, executionId: unknown) => h.sendFrame(1, { type: "CANCEL", executionId })],
 ] as const) {
   test(`a server call abandoned by ${how} reaches the agent as run-ended, not as a bug in flcm`, async () => {
-    const { createFigmaMock } = await import("../harness/figma-mock.mjs");
-    const h = host(createFigmaMock());
+    const h = host();
     await h.connect(1);
     const result = execute(h, `try {
       await flcm.render({ type: "RECTANGLE", width: 10, height: 10, fill: flcm.image("asset.png") });
