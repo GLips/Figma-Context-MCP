@@ -375,10 +375,24 @@ function declaredPropertiesAround(node: any): Set<string> {
   return new Set();
 }
 
+// Figma stores a closed subpath with an explicit line back to its start before the Z ("M0 0 L8 0 L0 8
+// Z" reads back "… L0 8 L0 0 Z"), so that line is dropped on both sides: it draws nothing Z doesn't.
+function withoutClosingReturns(normalized: string): string {
+  const commands = normalized.match(/[MLCQZ][^MLCQZ]*/g) ?? [];
+  let start = "";
+  return commands
+    .filter((command, i) => {
+      if (command[0] === "M") start = command.slice(1).trim();
+      return !(command[0] === "L" && command.slice(1).trim() === start && commands[i + 1]?.[0] === "Z");
+    })
+    .join("")
+    .trim();
+}
+
 // Path data compared up to the box it is drawn in: Figma re-scales a path's coordinates whenever its
 // box is resized, and a redrawn path keeps its box or takes a scaled one (bridge writeLivePathGeometry).
 function boxNormalizedPath(data: string): string {
-  const normalized = normalizePathData(data);
+  const normalized = withoutClosingReturns(normalizePathData(data));
   const numbers = normalized.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
   const xs = numbers.filter((_, i) => i % 2 === 0), ys = numbers.filter((_, i) => i % 2 === 1);
   const span = (values: number[]) => ({ min: Math.min(...values), size: Math.max(...values) - Math.min(...values) || 1 });
