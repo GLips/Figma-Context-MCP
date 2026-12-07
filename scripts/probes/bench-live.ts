@@ -3,8 +3,8 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // LIVE BENCHMARK of flcm against the real plugin — how long each verb holds Figma's main thread on a
-// page as heavy as a real marketing file. The mock harness (plugin/harness) can't answer this: the
-// cost lives in Figma's native tree walks, which only a live document has.
+// page as heavy as a real marketing file. Only a live document can answer this: the
+// cost lives in Figma's native tree walks.
 //
 // It builds a reproducible heavy fixture on the bench page (a section of instances of a ~130-node
 // component, each holding a nested variant instance and hidden layers), then runs scenarios that each

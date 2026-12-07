@@ -8,7 +8,7 @@
 // copy is left on the page; and a copy measures as the original shows, variable modes included.
 //
 // Each undo is `figma.triggerUndo()` in a run of its own, after the call it tests, as commit-undo.ts
-// does: the same undo Cmd+Z pops. The mock has no undo history, so only Figma can answer this.
+// does: the same undo Cmd+Z pops. Only Figma can answer this.
 //
 // Live verdict (2026-12-07, protocol 28): all 12 checks pass. A read-only measure leaves no undo
 // step, is not metered and leaves no copy; each undo takes back exactly its call; an instance text

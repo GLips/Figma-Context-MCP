@@ -4,8 +4,8 @@
  */
 // LIVE PROBE for AGENT-DX-NOTES-component-surgery §6 — `constraints: "stretch"` resizing the node the
 // author just sized. A standing runbook: re-run it whenever attachBuiltChild / buildFrame change
-// the order in which a child is constrained and its parent is sized, because no mock can settle
-// what Figma really does when a constrained child's parent grows.
+// the order in which a child is constrained and its parent is sized, because only Figma can settle
+// what it really does when a constrained child's parent grows.
 //
 // What it asks: author a 200×100 absolute child inside a 200×100 frame, four ways (stretch constraints
 // or not, padding 8 or not), and measure the child. The authored size is the expected size in ALL

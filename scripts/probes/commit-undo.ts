@@ -4,8 +4,8 @@
  */
 // LIVE PROBE for the undo contract behind plan invariants 2 and 4 (flcm edit surface, Phase 2 step
 // zero) — a standing runbook, not a one-shot: re-run whenever the verbs' seal placement (commitUndo
-// at entry/success), the rollback path (triggerUndo), or the eval wrapper changes shape. No
-// headless harness can answer this; the mock has no undo history.
+// at entry/success), the rollback path (triggerUndo), or the eval wrapper changes shape. Only
+// Figma can answer this, and a live test must never pop undo steps (plugin/harness/README.md).
 //
 // What it grounds (the plan marks the contract [directional] until this passes):
 //   1. ROLLBACK — semantics hand-verified 2026-08-07: figma.triggerUndo() reverts the last

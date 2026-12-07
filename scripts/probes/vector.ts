@@ -9,7 +9,7 @@
 // It verifies the two vector forms against live Figma: that a `d` path takes its geometry's bounding
 // box (and that `width`/`height` beside it are ignored with a warning, while `scale` multiplies it),
 // and that an `svg` import is a canvas whose art both themes through fill/stroke and SCALES when the
-// frame is resized. The mock can only assert what we told it; these are the facts Figma owns.
+// frame is resized. These are the facts Figma owns.
 //
 // It also OBSERVES what raw figma.createNodeFromSvg leaves on the vectors it parses. The plugin
 // typings say nothing about this (the whole entry is `createNodeFromSvg(svg: string): FrameNode`),

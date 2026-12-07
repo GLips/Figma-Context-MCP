@@ -8,7 +8,7 @@
 // It verifies native track setters, placement/spans, cell sizing, read words, edits, and stacking.
 // Live Figma uses pre-removal insertion indices: insertChild(2, A) on [A,B,C] gives [B,A,C].
 // Appending past a full manual grid adds FIXED rows: this probe’s one 40px row became two
-// FIXED 40px rows while vertical sizing stayed HUG. Automatic growth is unmodeled in the mock, and
+// FIXED 40px rows while vertical sizing stayed HUG. Nothing relies on automatic growth:
 // a grid whose rows nobody named now opens its own HUG row before the child lands, so that FIXED
 // growth is a fallback nothing here relies on.
 

@@ -6,9 +6,9 @@
 // whether flcm then keeps the sizing the author wrote. Two halves:
 //   NATIVE: raw `figma.*` writes, no flcm — does Figma re-aim grow/stretch and primary/counter on a
 //           row↔column flip, what a free-form frame gaining a direction hugs, what a filled child
-//           keeps when its parent leaves auto-layout. These facts are what the mock must copy.
+//           keeps when its parent leaves auto-layout. These facts are what flcm builds on.
 //   FLCM:   each row of fig-183's done-when table, through flcm.render + flcm.edit + flcm.get.
-// Re-run whenever applyContainer, a clearChildren, or the mock's layoutMode setter changes.
+// Re-run whenever applyContainer, or a clearChildren changes.
 //
 // Runbook: open the Framelink plugin in a scratch file, then `pnpm probe:layout-flip` and click
 // Allow (live-probe.ts names the env that picks the file; PROBE_PAGE a page id to draw on).

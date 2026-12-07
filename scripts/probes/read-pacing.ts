@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // LIVE PROBE: does a long read let Figma breathe (thread-pacer.ts), stop at a cancel, and say what
-// changed under it (read-changes.ts)? A heavy page in a real file answers what the mock can't: what a
+// changed under it (read-changes.ts)? A heavy page in a real file answers what only Figma can: what a
 // pause costs, whether a hidden window's timers stall, and when Figma delivers change events.
 //
 // The whole page is read in the foreground and then the background. A timer chained inside the run

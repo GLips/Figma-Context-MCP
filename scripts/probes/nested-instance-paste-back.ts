@@ -2,12 +2,11 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// LIVE PROBE for fig-191: reads of instances that nest instances write back. What the mock assumes
-// and this checks in live Figma: an override sets a nested instance's values and swaps it, exposed
+// LIVE PROBE for fig-191: reads of instances that nest instances write back. What it checks in
+// live Figma: an override sets a nested instance's values and swaps it, exposed
 // or not; each such read, and a slot filled beside its own placeholder, pastes back unchanged with
 // every id kept; a read with its root id removed makes an instance with the same nested swap and
-// one placeholder; and a placeholder moved within its slot comes back under a new id (the mock's
-// _remintMovedPlaceholder). Re-run when instance.ts's nested planning, liveListPlacements
+// one placeholder; and a placeholder moved within its slot comes back under a new id. Re-run when instance.ts's nested planning, liveListPlacements
 // (bridge.ts) or the instance diff (core components.ts) changes.
 //
 // Runbook: open the Framelink plugin in a scratch file, then `pnpm probe:nested-instance-paste-back`
