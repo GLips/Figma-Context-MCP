@@ -117,7 +117,7 @@ export function restoreCloneBindings(copy: any, plan: CloneBindings, created: Cr
 
 // Native addComponentProperty can return the requested display name while the persisted
 // reference has a collision-adjusted name (Label#id -> Label2#id). The # suffix is identity.
-function samePropertyId(actual: unknown, expected: string): boolean {
+export function samePropertyId(actual: unknown, expected: string): boolean {
   if (actual === expected) return true;
   if (typeof actual !== "string") return false;
   const suffix = expected.lastIndexOf("#");

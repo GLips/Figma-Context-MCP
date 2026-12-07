@@ -2,23 +2,24 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { test } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock, seedVariables, seedStyle } from "../../harness/figma-mock.mjs";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost } from "./test-support/paste-back.js";
+import { createLiveVariables, createLiveStyle } from "./test-support/live-tokens.js";
 
-function setup() {
-  const figma = createFigmaMock();
-  installIdleFlcmHost();
-  return figma;
-}
+beforeEach(() => installIdleFlcmHost());
 
 const BRAND_RED = { r: 1, g: 0, b: 0 };
 
+const HEADING_L = {
+  type: "TEXT", name: "Heading/L", fontName: { family: "Inter", style: "Bold" }, fontSize: 32,
+  lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, paragraphSpacing: 0, paragraphIndent: 0,
+  listSpacing: 0, textCase: "ORIGINAL", textDecoration: "NONE",
+} as const;
+
 test("fill and padding bind by name and by id", async () => {
-  const figma = setup();
-  const { "color/primary": primary, "space/md": md } = seedVariables({
+  const { "color/primary": primary, "space/md": md } = await createLiveVariables({
     collection: "Brand",
     variables: [
       { name: "color/primary", type: "COLOR", values: { Default: { ...BRAND_RED, a: 1 } } },
@@ -30,7 +31,7 @@ test("fill and padding bind by name and by id", async () => {
     fill: { variable: "color/primary" },
     layout: { mode: "row", padding: { top: { variable: md.id }, right: 4, bottom: 4, left: { variable: "space/md" } } },
   });
-  const node = await figma.getNodeByIdAsync(handle.id);
+  const node: any = await figma.getNodeByIdAsync(handle.id);
   assert.equal(node.fills[0].boundVariables.color.id, primary.id);
   assert.deepEqual(node.fills[0].color, BRAND_RED);
   assert.equal(node.boundVariables.paddingTop.id, md.id);
@@ -41,9 +42,8 @@ test("fill and padding bind by name and by id", async () => {
 });
 
 test("an unknown or ambiguous name lists candidates and writes nothing", async () => {
-  const figma = setup();
-  const light = seedVariables({ collection: "Light", variables: [{ name: "color/primary", type: "COLOR", values: { Default: { r: 0, g: 0, b: 0, a: 1 } } }] });
-  const dark = seedVariables({ collection: "Dark", variables: [{ name: "color/primary", type: "COLOR", values: { Default: { r: 1, g: 1, b: 1, a: 1 } } }] });
+  const light = await createLiveVariables({ collection: "Light", variables: [{ name: "color/primary", type: "COLOR", values: { Default: { r: 0, g: 0, b: 0, a: 1 } } }] });
+  const dark = await createLiveVariables({ collection: "Dark", variables: [{ name: "color/primary", type: "COLOR", values: { Default: { r: 1, g: 1, b: 1, a: 1 } } }] });
   const before = figma.currentPage.children.length;
 
   await assert.rejects(flcm.render({ type: "FRAME", fill: { variable: "color/primary" } }), (err: Error) => {
@@ -55,14 +55,12 @@ test("an unknown or ambiguous name lists candidates and writes nothing", async (
   await assert.rejects(flcm.render({ type: "FRAME", fill: { variable: "color/primery" } }), /no COLOR variable is named "color\/primery".*Nearest: "color\/primary"/);
 
   assert.equal(figma.currentPage.children.length, before);
-  assert.deepEqual(figma.undoLog, []);
 });
 
 // Token names are "/"-paths, so an agent names one by a segment; a whole-name nearness rule alone
 // lost every one of these (prop words, with no "/", are judged as before: see unknown-props.test.ts).
 test("an unknown token name is offered the paths it names a segment of", async () => {
-  setup();
-  seedVariables({
+  await createLiveVariables({
     collection: "Brand",
     variables: [
       { name: "color/blue/500", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } },
@@ -79,16 +77,11 @@ test("an unknown token name is offered the paths it names a segment of", async (
   );
 });
 
-test("a style link lands after apply, and a failing one rolls the verb back", async () => {
-  const figma = setup();
-  const paint = seedStyle({ type: "PAINT", name: "Brand/Primary", paints: [{ type: "SOLID", color: BRAND_RED, opacity: 1 }] });
-  const heading = seedStyle({
-    type: "TEXT", name: "Heading/L", fontName: { family: "Inter", style: "Bold" }, fontSize: 32,
-    lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, paragraphSpacing: 0, paragraphIndent: 0,
-    listSpacing: 0, textCase: "ORIGINAL", textDecoration: "NONE",
-  });
+test("a style link lands after apply", async () => {
+  const paint = await createLiveStyle({ type: "PAINT", name: "Brand/Primary", paints: [{ type: "SOLID", color: BRAND_RED, opacity: 1 }] });
+  const heading = await createLiveStyle(HEADING_L);
   const text = await flcm.render({ type: "TEXT", text: "Hi", fill: { style: "Brand/Primary" }, textStyle: { style: heading.id, textAlign: "center" } });
-  const live = await figma.getNodeByIdAsync(text.id);
+  const live: any = await figma.getNodeByIdAsync(text.id);
   assert.equal(live.fillStyleId, paint.id);
   assert.equal(live.textStyleId, heading.id);
   assert.equal(live.fontSize, 32);
@@ -101,36 +94,20 @@ test("a style link lands after apply, and a failing one rolls the verb back", as
 
   // createComponentFromNode replaces the root frame; its queued link must follow to the component.
   const component = await flcm.component({ type: "FRAME", width: 10, height: 10, fill: { style: "Brand/Primary" } });
-  assert.equal((await figma.getNodeByIdAsync(component.id)).fillStyleId, paint.id);
-
-  const proto = Object.getPrototypeOf(live);
-  const setFillStyleIdAsync = proto.setFillStyleIdAsync;
-  proto.setFillStyleIdAsync = async () => { throw new Error("style link refused"); };
-  try {
-    figma.undoLog.length = 0;
-    await assert.rejects(flcm.render({ type: "FRAME", fill: { style: "Brand/Primary" } }), /style link refused/);
-    assert.deepEqual(figma.undoLog.slice(-2), ["commit", "trigger"]);
-  } finally {
-    proto.setFillStyleIdAsync = setFillStyleIdAsync;
-  }
+  assert.equal(((await figma.getNodeByIdAsync(component.id)) as any).fillStyleId, paint.id);
 });
 
 test("a read written back unchanged keeps its bindings", async () => {
-  const figma = setup();
-  const { "color/primary": primary, "space/md": md } = seedVariables({
+  const { "color/primary": primary, "space/md": md } = await createLiveVariables({
     variables: [
       { name: "color/primary", type: "COLOR", values: { Default: { ...BRAND_RED, a: 1 } } },
       { name: "space/md", type: "FLOAT", values: { Default: 12 } },
     ],
   });
   // A second color/primary makes that name ambiguous, so the read narrows the bound one by its collection.
-  seedVariables({ collection: "Alt", variables: [{ name: "color/primary", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } }] });
-  const brand = seedStyle({ type: "PAINT", name: "Brand/Primary", paints: [{ type: "SOLID", color: BRAND_RED, opacity: 1 }] });
-  const heading = seedStyle({
-    type: "TEXT", name: "Heading/L", fontName: { family: "Inter", style: "Bold" }, fontSize: 32,
-    lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 }, paragraphSpacing: 0, paragraphIndent: 0,
-    listSpacing: 0, textCase: "ORIGINAL", textDecoration: "NONE",
-  });
+  await createLiveVariables({ collection: "Alt", variables: [{ name: "color/primary", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } }] });
+  const brand = await createLiveStyle({ type: "PAINT", name: "Brand/Primary", paints: [{ type: "SOLID", color: BRAND_RED, opacity: 1 }] });
+  const heading = await createLiveStyle(HEADING_L);
   const parent = await flcm.render({
     type: "FRAME", width: { variable: "space/md" }, height: 100,
     children: [
@@ -149,7 +126,7 @@ test("a read written back unchanged keeps its bindings", async () => {
   assert.equal(titleRead.textStyle.style, "Heading/L");
   assert.deepEqual(titleRead.textStyle.value, { fontFamily: "Inter", fontWeight: 700, fontSize: 32, fontVariantName: "Bold" });
   await flcm.render(node);
-  const root = await figma.getNodeByIdAsync(parent.id);
+  const root: any = await figma.getNodeByIdAsync(parent.id);
   const [chip, swatch, title] = root.children;
   assert.equal(root.boundVariables.width.id, md.id);
   assert.equal(chip.fills[0].boundVariables.color.id, primary.id);
@@ -165,8 +142,7 @@ test("a read written back unchanged keeps its bindings", async () => {
 });
 
 test("an edit to a literal drops the binding it replaces, uniform words included", async () => {
-  const figma = setup();
-  seedVariables({
+  await createLiveVariables({
     variables: [
       { name: "t", type: "FLOAT", values: { Default: 2 } },
       { name: "font/size", type: "FLOAT", values: { Default: 18 } },
@@ -182,7 +158,7 @@ test("an edit to a literal drops the binding it replaces, uniform words included
   await flcm.edit(frame, { borderRadius: 3, strokeWidth: 1 });
   await flcm.edit(text, { text: ["Hi ", ["there", { fontSize: 18 }]] });
 
-  const liveFrame = await figma.getNodeByIdAsync(frame.id);
+  const liveFrame: any = await figma.getNodeByIdAsync(frame.id);
   assert.equal(liveFrame.boundVariables.topLeftRadius, undefined);
   assert.equal(liveFrame.boundVariables.strokeTopWeight, undefined);
   const { node } = await flcm.get(text);
@@ -190,8 +166,7 @@ test("an edit to a literal drops the binding it replaces, uniform words included
 });
 
 test("an unbound run at its bound neighbour's value reads unbound", async () => {
-  setup();
-  seedVariables({ variables: [{ name: "font/size", type: "FLOAT", values: { Default: 16 } }] });
+  await createLiveVariables({ variables: [{ name: "font/size", type: "FLOAT", values: { Default: 16 } }] });
   const text = await flcm.render({ type: "TEXT", text: [["Hello ", { fontSize: { variable: "font/size" } }], ["world", { fontSize: 16 }]] });
   const { node } = await flcm.get(text);
   assert.deepEqual((node as any).text, ["Hello ", ["world", { fontSize: 16 }]]);

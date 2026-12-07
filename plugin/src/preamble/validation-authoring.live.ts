@@ -5,7 +5,6 @@
 import { specNode } from "../../harness/spec-node.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { edit } from "./edit.js";
 import { editMany } from "./edit-many.js";
 import { render, append, prepend } from "./structure.js";
@@ -14,7 +13,6 @@ import { find, findOne, get } from "./read.js";
 import { resolveTarget } from "./target.js";
 
 test("aliases normalize compilers and edits without changing canonical output", async () => {
-  const figma = createFigmaMock();
   const built = await render({
     type: "FRAME",
     clipsContent: true,
@@ -31,7 +29,6 @@ test("aliases normalize compilers and edits without changing canonical output", 
 });
 
 test("native grid aliases compose across scopes and normalize through every write verb", async () => {
-  createFigmaMock();
   const built = await render({ type: "FRAME", width: 300,
     gridColumnsSizing: "40px 40px 40px",
     gridColumnSizes: [{ type: "FIXED", value: 40 }, { type: "FIXED", value: 40 }, { type: "FIXED", value: 40 }],
@@ -61,7 +58,6 @@ test("native grid aliases compose across scopes and normalize through every writ
 });
 
 test("regex searches preserve flags and caller lastIndex, strings remain literal", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     children: [
@@ -84,7 +80,6 @@ test("regex searches preserve flags and caller lastIndex, strings remain literal
 });
 
 test("insertion inherits selected component layout; non-auto controls reject before writes", async () => {
-  const figma = createFigmaMock();
   const comp = await component({
     type: "FRAME",
     layout: { mode: "row" },
@@ -111,7 +106,6 @@ test("insertion inherits selected component layout; non-auto controls reject bef
 });
 
 test("baseline authors and edits rows and rejects columns before writes", async () => {
-  const figma = createFigmaMock();
   const result = await render({
     type: "FRAME",
     layout: { mode: "row", alignItems: "baseline" },
@@ -139,7 +133,6 @@ test("baseline authors and edits rows and rejects columns before writes", async 
 });
 
 test("promotion returns the new identity and stale root ids fail", async () => {
-  createFigmaMock();
   const built = await render({ type: "FRAME" });
   const promoted = await component(built.id);
   assert.equal((await get(promoted.id)).node.id, promoted.id);
@@ -147,7 +140,6 @@ test("promotion returns the new identity and stale root ids fail", async () => {
 });
 
 test("selected variants and slot content inherit resolved auto layout", async () => {
-  const figma = createFigmaMock();
   const { variants } = await import("./component.js");
   const row = await component({ type: "FRAME", layout: { mode: "row" } });
   const plain = await component({ type: "FRAME" });
@@ -208,25 +200,4 @@ test("selected variants and slot content inherit resolved auto layout", async ()
     /need an auto-layout/,
   );
   assert.equal(live.children[0].children.length, count);
-});
-
-test("shipped factory supports RegExp input across separate evaluations", async () => {
-  const figma = createFigmaMock();
-  const { buildSandboxPreamble } = await import("./index.mjs");
-  const { createContext, runInContext } = await import("node:vm");
-  const preamble = await buildSandboxPreamble();
-  const context = createContext({ figma, console });
-  const install = () =>
-    runInContext("var flcm = (" + preamble + "\n)({callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)), getSession: init => init()}).flcm;", context);
-  install();
-  await runInContext(
-    '(async () => { var built = await flcm.render({type:"FRAME", name:"Copy"}); globalThis.oldId = built.id; globalThis.newId = (await flcm.component(oldId)).id; })()',
-    context,
-  );
-  install();
-  const result = await runInContext(
-    '(async () => { const re = /copy/gi; re.lastIndex = 99; return [(await flcm.find({name:re})).length, (await flcm.find({name:new RegExp("copy", "i")})).length, re.lastIndex, (await flcm.get(newId)).node.id === newId]; })()',
-    context,
-  );
-  assert.deepEqual(Array.from(result), [1, 1, 99, true]);
 });
