@@ -5,19 +5,17 @@
 // flcm.get — full inspect through the ONE shared simplify core: the expanded canonical read shape
 // (values inline, never a styles ref) for any node type. Parity of the shape itself is pinned by the
 // REST↔scene harness (src/tests/parity/); these tests pin the live-path plumbing — resolve → adapt →
-// simplify — over the figma mock, for the three node kinds the plan names (frame, text, instance).
+// simplify — against Figma, for the three node kinds the plan names (frame, text, instance).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { ARTBOARD_READ_NOTE } from "@framelink/core";
 import { get } from "./read.js";
 import { render } from "./structure.js";
 import * as flcm from "./runtime.js";
-import { FlcmError, isFigmaRefusal } from "./flcm-error.js";
+import { FlcmError } from "./flcm-error.js";
 import { installIdleFlcmHost, overTheWire } from "./test-support/paste-back.js";
 
 test("get on a frame returns the expanded canonical shape — values inline, children included", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "card",
@@ -41,7 +39,6 @@ test("get on a frame returns the expanded canonical shape — values inline, chi
 });
 
 test("get on a text node reads back content and text style", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "wrap",
@@ -56,6 +53,7 @@ test("get on a text node reads back content and text style", async () => {
   // live segment always carries fontName.style ("Bold") and the adapter reports it faithfully —
   // whether real REST emits the same residual is on the plan's dogfood-verify list; a deliberate
   // change there updates this pin.
+  // live-unverified: the bold run's line height matches the node's, so fontVariantName is its only residual
   assert.deepEqual(read.text, ["Hello ", ["**world**", { fontVariantName: "Bold" }]]);
   assert.ok(typeof read.textStyle === "object");
   assert.equal(read.textStyle.fontSize, 16);
@@ -68,15 +66,13 @@ test("get on a text node reads back content and text style", async () => {
 // named at all. This pins the plugin path end to end: the adapter reads the definitions off a live
 // COMPONENT, the core lifts them into the sidecar `get` returns beside the node.
 test("get on a component names it in the components sidecar, not on the node", async () => {
-  const figma = createFigmaMock();
+  const icon = figma.createComponent();
   const comp = figma.createComponent();
   comp.name = "Card";
-  comp.componentPropertyDefinitions = {
-    "Title#1:0": { type: "TEXT", defaultValue: "Product" },
-    "Icon#1:1": { type: "INSTANCE_SWAP", defaultValue: "9:9", preferredValues: [] },
-    "Content#1:2": { type: "SLOT", defaultValue: { guid: { sessionID: -1, localID: -1 } } },
-  };
-  figma.currentPage.appendChild(comp);
+  comp.addComponentProperty("Title", "TEXT", "Product");
+  comp.addComponentProperty("Icon", "INSTANCE_SWAP", icon.id);
+  // live-unverified: Figma adds a SLOT property to a component with no frame bound to it
+  comp.addComponentProperty("Content", "SLOT", "");
 
   const { node: read, components } = await get(comp.id);
   assert.equal(read.type, "COMPONENT");
@@ -92,10 +88,8 @@ test("get on a component names it in the components sidecar, not on the node", a
 });
 
 test("get on an instance carries an honest type and its componentId", async () => {
-  const figma = createFigmaMock();
   const comp = figma.createComponent();
   comp.name = "Chip";
-  figma.currentPage.appendChild(comp);
   const inst = comp.createInstance();
 
   const { node: read } = await get(inst.id);
@@ -106,7 +100,6 @@ test("get on an instance carries an honest type and its componentId", async () =
 // Beyond-CSS effects: `{}` takes every default, and the read prints each default back in full, so
 // the printed form is what an author would have had to write. Core's codec tests pin the values.
 test("get reads beyond-CSS effects back as their objects, every default filled in", async () => {
-  createFigmaMock();
   await render({
     type: "RECTANGLE",
     key: "pane",
@@ -156,7 +149,6 @@ test("get reads beyond-CSS effects back as their objects, every default filled i
 // Figma stores effects bottom-first (live: the LAST of two offset shadows paints on top); the read
 // speaks CSS, top-first. A get → copy must land the original storage order back.
 test("get reads effects top-first and a copy restores Figma's storage order", async () => {
-  const figma = createFigmaMock();
   const original = await render({ type: "FRAME", key: "src", width: 50, height: 50 });
   const shadow = (type: string, r: number) => ({
     type,
@@ -168,7 +160,7 @@ test("get reads effects top-first and a copy restores Figma's storage order", as
     blendMode: "NORMAL",
   });
   const stored = [
-    { type: "BACKGROUND_BLUR", radius: 32, visible: true },
+    { type: "BACKGROUND_BLUR", blurType: "NORMAL", radius: 32, visible: true },
     shadow("DROP_SHADOW", 1),
     shadow("INNER_SHADOW", 0),
     shadow("DROP_SHADOW", 0),
@@ -191,7 +183,6 @@ test("get reads effects top-first and a copy restores Figma's storage order", as
 });
 
 test("get returns hidden targets with their visibility", async () => {
-  const figma = createFigmaMock();
   const out = await render({ type: "FRAME", key: "ghost", width: 10, height: 10 });
   (await figma.getNodeByIdAsync(out.id)).visible = false;
 
@@ -202,7 +193,6 @@ test("get returns hidden targets with their visibility", async () => {
 
 // A-7: a nested node must read the same whether targeted or reached through its parent.
 test("get on a nested node keeps the sizing and position it has as a child; a page-level frame is an artboard", async () => {
-  createFigmaMock();
   const grid = { mode: "grid", gridTemplateColumns: "60px 60px", gridTemplateRows: "40px 40px" } as const;
   await render({
     type: "FRAME",
@@ -240,28 +230,9 @@ test("get on a nested node keeps the sizing and position it has as a child; a pa
   assert.equal((await get("row")).note, undefined);
 });
 
-// Figma throws raw values ("in get_fills: …") that carry no kind and no call; the verb boundary
-// owes the agent both, the same as for any failure flcm raises itself.
-test("a raw Figma throw inside flcm.get names the call and is a Figma refusal", async () => {
-  createFigmaMock();
-  const built = await render({ type: "RECTANGLE", key: "chip", width: 40, height: 40 });
-  const node = await figma.getNodeByIdAsync(built.id);
-  Object.defineProperty(node, "fills", { get() { throw new Error("in get_fills: boom"); } });
-
-  await assert.rejects(flcm.get(built.id), (err: unknown) => {
-    assert.ok(err instanceof FlcmError);
-    assert.equal(err.kind, "figma");
-    assert.equal(err.call, "flcm.get");
-    assert.ok(isFigmaRefusal(err));
-    assert.match(err.message, /^flcm\.get: Figma refused: "in get_fills: boom"/);
-    return true;
-  });
-});
-
 // A depth read reads one level past its cut (the cut node's own words depend on its children) and
 // counts the rest; what goes over the wire is cut at the depth asked for, as get_figma_data cuts it.
 test("get with a depth returns that many levels, each cut node counting what lies under it", async () => {
-  const mock = createFigmaMock();
   installIdleFlcmHost();
   await render({
     type: "FRAME",
@@ -280,7 +251,7 @@ test("get with a depth returns that many levels, each cut node counting what lie
   });
 
   const read = await get("outer", { depth: 1 });
-  const wired = await overTheWire(mock, read);
+  const wired = await overTheWire(figma, read);
   const [card, leaf] = wired.node.children;
   assert.equal(card.children, undefined);
   assert.deepEqual(card.elided, { depth: { children: 2, descendants: 4 } });
@@ -295,7 +266,6 @@ test("get with a depth returns that many levels, each cut node counting what lie
 });
 
 test("get refuses a depth that isn't a positive whole number, and options it doesn't know", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", key: "outer" });
   for (const options of [{ depth: 0 }, { depth: 1.5 }, { depth: "2" }, { deep: 1 }, 3]) {
     await assert.rejects(flcm.get("outer", options as never), (err: unknown) => err instanceof FlcmError && err.kind === "authoring");
