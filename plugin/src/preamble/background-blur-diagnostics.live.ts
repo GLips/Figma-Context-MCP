@@ -7,14 +7,12 @@
 // and the two ways an edit reaches it — the final state is what's judged, not the authored delta.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { render } from "./structure.js";
 import { edit } from "./edit.js";
 import { component } from "./component.js";
 import { EMPTY_WARNING_CHECKPOINT, warnings as diagnostics } from "./warnings.js";
 
 beforeEach(() => {
-  createFigmaMock();
   diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
 });
 

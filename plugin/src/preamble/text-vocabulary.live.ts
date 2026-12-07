@@ -9,12 +9,8 @@
 // their stated disposition (derived → dropped, unwritable → loud) instead of an "unknown prop".
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
-
 import { render } from "./structure.js";
 import { edit } from "./edit.js";
-
-createFigmaMock();
 
 test("the base text words land on the node — casing, vertical align, paragraph metrics, whole-node link", async () => {
   const out = await render({
@@ -36,11 +32,7 @@ test("the base text words land on the node — casing, vertical align, paragraph
   assert.equal(node.paragraphIndent, 8); // "8px" rides the same length() parse every metric does
   assert.equal(node.listSpacing, 4);
   // A whole-node link is a RANGE write over every character, not a node property.
-  assert.deepEqual(node._rangeHyperlinks[0], {
-    start: 0,
-    end: "terms and conditions".length,
-    value: { type: "URL", value: "https://example.com/terms" },
-  });
+  assert.deepEqual(node.getRangeHyperlink(0, "terms and conditions".length), { type: "URL", value: "https://example.com/terms" });
 });
 
 test("textTransform and fontVariant are two CSS words for ONE Figma slot", async () => {
@@ -71,8 +63,9 @@ test("a run delta carries casing and paragraph metrics over its own slice", asyn
     text: ["plain ", ["SHOUT", { textTransform: "uppercase", paragraphSpacing: 20 }]],
   });
   const node = await figma.getNodeByIdAsync(out.id);
-  assert.deepEqual(node._rangeCases[0], { start: 6, end: 11, value: "UPPER" });
-  assert.deepEqual(node._rangeParagraphSpacings[0], { start: 6, end: 11, value: 20 });
+  assert.equal(node.getRangeTextCase(6, 11), "UPPER");
+  assert.equal(node.getRangeTextCase(0, 6), "ORIGINAL");
+  assert.equal(node.getRangeParagraphSpacing(6, 11), 20);
 });
 
 test("edit rides the same compile — a live node takes the new words too", async () => {
@@ -84,20 +77,20 @@ test("edit rides the same compile — a live node takes the new words too", asyn
 });
 
 test("a read textStyle renders derived font identity and refuses unwritable fields by name", async () => {
-  // The Goal case: `{ ...node.textStyle, fontSize: 18 }`. fontVariantName ("Bold Italic") IS
+  // The Goal case: `{ ...node.textStyle, fontSize: 18 }`. fontVariantName ("Italic") IS
   // fontWeight + fontStyle restated in Figma's own label, so it drops rather than blocking the spread.
   const out = await render({
     type: "TEXT",
     text: "x",
     textStyle: {
-      fontVariantName: "Bold Italic",
-      fontWeight: 700,
+      fontVariantName: "Italic",
+      fontWeight: 400,
       fontStyle: "italic",
       fontSize: 18,
     } as never,
   });
   const node = await figma.getNodeByIdAsync(out.id);
-  assert.equal(node.fontName.style, "Bold Italic");
+  assert.equal(node.fontName.style, "Italic");
   assert.equal(node.fontSize, 18);
   // opentypeFlags is real state with no setter anywhere in the plugin API — named, with the reason.
   await assert.rejects(
@@ -118,7 +111,7 @@ test("a hyperlink takes the author string or the read form; a NODE link has no a
     textStyle: { hyperlink: { type: "URL", url: "https://x.co" } },
   });
   const node = await figma.getNodeByIdAsync(out.id);
-  assert.deepEqual(node._rangeHyperlinks[0].value, { type: "URL", value: "https://x.co" });
+  assert.deepEqual(node.getRangeHyperlink(0, "docs".length), { type: "URL", value: "https://x.co" });
   await assert.rejects(
     render({
       type: "TEXT",
@@ -130,13 +123,13 @@ test("a hyperlink takes the author string or the read form; a NODE link has no a
 });
 
 test("a font the file can't honour still renders, and the handle says what it became", async () => {
-  // The mock offers Inter alone, on the 100-step ladder, so both words below must diverge.
-  const out = await render({ type: "TEXT", text: "Hi", textStyle: { fontFamily: "Roboto", fontWeight: 680 } });
+  // No file has this family, and Inter's weights step by 100, so both words below must diverge.
+  const out = await render({ type: "TEXT", text: "Hi", textStyle: { fontFamily: "Flcm Absent Sans", fontWeight: 680 } });
   assert.deepEqual(
     // Property divergences only: the root may also land on an earlier test's root.
     (out.warnings ?? []).filter((w) => w.prop !== undefined).map((w) => [w.prop, w.authored, w.realized]),
     [
-      ["textStyle.fontFamily", "Roboto", "Inter"],
+      ["textStyle.fontFamily", "Flcm Absent Sans", "Inter"],
       ["textStyle.fontWeight", 680, "Bold"],
     ],
   );

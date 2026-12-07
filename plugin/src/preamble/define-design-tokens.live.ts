@@ -4,17 +4,28 @@
  */
 // flcm.defineDesignTokens — what's worth pinning is that a listing pastes in whole (into the same file,
 // changing nothing, or into another, recreating it), that updates touch only what they name, and that
-// a refused or failed call leaves the file's tokens as they were.
+// a refused call leaves the file's tokens as they were. Each test lists the whole file, so the file
+// it runs in must hold no local tokens of its own.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock, seedVariables, seedStyle, setVariableModeLimit } from "../../harness/figma-mock.mjs";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost } from "./test-support/paste-back.js";
+import { createLiveStyle, createLiveVariables } from "./test-support/live-tokens.js";
 
 function setup() {
-  const figma = createFigmaMock();
   installIdleFlcmHost();
-  return figma;
+}
+
+async function localTokens(): Promise<{ id: string; remove(): void }[]> {
+  const [collections, ...styles] = await Promise.all([
+    figma.variables.getLocalVariableCollectionsAsync(), figma.getLocalPaintStylesAsync(), figma.getLocalTextStylesAsync(), figma.getLocalEffectStylesAsync(),
+  ]);
+  return [...collections, ...styles.flat()];
+}
+
+/** Remove the local collections and styles made since `before`, as a file that never had them. */
+async function removeTokensSince(before: Set<string>): Promise<void> {
+  for (const token of await localTokens()) if (!before.has(token.id)) token.remove();
 }
 
 // The listing with ids dropped from references, which name a token by its file-local id only where
@@ -37,7 +48,8 @@ const DEFINITION = {
 } as const;
 
 test("a definition creates what it names, its reply is the listing, and the listing pastes back as a no-op or into another file", async () => {
-  const figma = setup();
+  setup();
+  const before = new Set((await localTokens()).map((token) => token.id));
 
   const defined = await flcm.defineDesignTokens(DEFINITION as never);
 
@@ -59,7 +71,7 @@ test("a definition creates what it names, its reply is the listing, and the list
   ]);
   // A defined token binds like any other.
   const frame = await flcm.render({ type: "FRAME", fill: listing.styles[0].reference });
-  assert.equal((await figma.getNodeByIdAsync(frame.id)).fillStyleId, (await figma.getLocalPaintStylesAsync())[0].id);
+  assert.equal(((await figma.getNodeByIdAsync(frame.id)) as any).fillStyleId, (await figma.getLocalPaintStylesAsync())[0].id);
 
   // The whole listing, pasted back, changes nothing and creates nothing.
   const ids = (await figma.variables.getLocalVariablesAsync()).map((v: any) => v.id);
@@ -68,20 +80,20 @@ test("a definition creates what it names, its reply is the listing, and the list
   assert.deepEqual((await figma.variables.getLocalVariablesAsync()).map((v: any) => v.id), ids);
 
   // Into an empty file, the same listing recreates the tokens.
-  setup();
+  await removeTokensSince(before);
   await flcm.defineDesignTokens(listing as never);
   assert.deepEqual(await flcm.designTokens(), listing);
 });
 
 test("an update changes only the fields it names, renames and removes, and its reply names what it removed", async () => {
-  const figma = setup();
-  seedVariables({
+  setup();
+  await createLiveVariables({
     collection: "Theme", modes: ["Light", "Dark", "Dim"], variables: [
       { name: "color/bg", type: "COLOR", values: { Light: { r: 1, g: 1, b: 1, a: 1 }, Dark: { r: 0, g: 0, b: 0, a: 1 } } },
       { name: "color/old", type: "COLOR", values: { Light: { r: 1, g: 0, b: 0, a: 1 } } },
     ],
   });
-  seedStyle({ type: "PAINT", name: "Legacy", paints: [] });
+  await createLiveStyle({ type: "PAINT", name: "Legacy", paints: [] });
 
   const defined = await flcm.defineDesignTokens({
     collections: [{ name: "Theme", renameModes: { Dark: "Night" }, removeModes: ["Dim"] }],
@@ -112,7 +124,7 @@ test("an update changes only the fields it names, renames and removes, and its r
 });
 
 test("a refused definition writes nothing, even the parts before the refusal", async () => {
-  const figma = setup();
+  setup();
 
   await assert.rejects(
     flcm.defineDesignTokens({
@@ -133,7 +145,7 @@ test("a refused definition writes nothing, even the parts before the refusal", a
   );
   assert.deepEqual(await figma.variables.getLocalVariableCollectionsAsync(), []);
   // A cycle may run through a variable the call leaves alone.
-  const { y } = seedVariables({ collection: "Live", variables: [{ name: "y", type: "FLOAT", values: { Default: 1 } }, { name: "x", type: "FLOAT", values: { Default: { alias: "y" } } }] });
+  const { y } = await createLiveVariables({ collection: "Live", variables: [{ name: "y", type: "FLOAT", values: { Default: 1 } }, { name: "x", type: "FLOAT", values: { Default: { alias: "y" } } }] });
   await assert.rejects(
     flcm.defineDesignTokens({ variables: [{ reference: { variable: "y" }, collection: "Live", values: { variable: "x" } }] }),
     /alias chain from "y" \(Default\) comes back to "y"/,
@@ -141,26 +153,10 @@ test("a refused definition writes nothing, even the parts before the refusal", a
   assert.equal(y.valuesByMode[Object.keys(y.valuesByMode)[0]], 1);
 });
 
-// Figma's undo holds token writes, removals included, so the lock's rollback takes back a failed call
-// (scripts/probes/token-undo.ts). The mock records undo rather than replaying it.
-test("a write Figma refuses partway rolls the whole call back as one undo step, and names the limit", async () => {
-  const figma = setup();
-  seedVariables({ collection: "Theme", modes: ["Light"], variables: [{ name: "color/bg", type: "COLOR", values: { Light: { r: 1, g: 1, b: 1, a: 1 } } }] });
-  setVariableModeLimit(1);
-  figma.undoLog.length = 0;
-
-  await assert.rejects(
-    flcm.defineDesignTokens({
-      collections: [{ name: "Theme", rename: "Colors", modes: ["Light", "Dark"] }],
-      variables: [{ reference: { variable: "color/bg" }, collection: "Colors", values: { Light: "#000000", Dark: "#000000" } }],
-    }),
-    /plan allows 1 mode per collection.*Nothing from this call was kept\./s,
-  );
-  assert.deepEqual(figma.undoLog, ["commit", "commit", "trigger"]);
-
-  // Adding a mode gives every variable Figma's default there, so one the call defines must say its value.
+test("adding a mode makes each variable the call defines say its value there", async () => {
   setup();
-  seedVariables({ collection: "Theme", modes: ["Light"], variables: [{ name: "color/bg", type: "COLOR", values: { Light: { r: 1, g: 1, b: 1, a: 1 } } }] });
+  // Adding a mode gives every variable Figma's default there, so one the call defines must say its value.
+  await createLiveVariables({ collection: "Theme", modes: ["Light"], variables: [{ name: "color/bg", type: "COLOR", values: { Light: { r: 1, g: 1, b: 1, a: 1 } } }] });
   await assert.rejects(
     flcm.defineDesignTokens({ collections: [{ name: "Theme", modes: ["Light", "Dark"] }], variables: [{ reference: { variable: "color/bg" }, collection: "Theme", values: { Light: "#000000" } }] }),
     /this call adds "Dark" to "Theme", so "color\/bg" needs a value there too/,

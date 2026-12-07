@@ -4,11 +4,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { render, measure, findOne, edit } from "./runtime.js";
 
 test("returned sizes preserve intent; measure reports final pixels after parent settlement", async () => {
-  createFigmaMock();
   const tree = await render({
     type: "FRAME",
     width: 300,
@@ -25,7 +23,6 @@ test("returned sizes preserve intent; measure reports final pixels after parent 
 });
 
 test("returned coordinates keep authored percentages while measure uses parent-relative pixels", async () => {
-  createFigmaMock();
   const tree = await render({
     type: "FRAME",
     width: 200,

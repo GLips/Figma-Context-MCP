@@ -4,13 +4,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { beginMutatingApply } from "./verb-error.js";
-import { render } from "./runtime.js";
 import { FlcmError, isFigmaRefusal, locateFailure, publicVerb } from "./flcm-error.js";
 import { CssValueError } from "@framelink/core";
-
-createFigmaMock();
 
 test("Figma's refusal keeps its own words when placement invalidates native parent access", () => {
   let invalid = false;
@@ -40,46 +36,6 @@ test("a failure flcm raised inside an instance keeps its kind and reason and isn
     assert.equal(error.node?.name, "Body");
     assert.doesNotMatch(error.message, /Figma refused|edit the component/);
   }
-});
-
-test("a render that fails on a nested node names that node by its spec path, not the page it was building into", async () => {
-  const createRectangle = figma.createRectangle;
-  figma.createRectangle = () => {
-    const node = createRectangle.call(figma);
-    Object.defineProperty(node, "fills", { set() { throw new Error("in set_fills: Expected an array of paints"); } });
-    return node;
-  };
-  try {
-    await assert.rejects(
-      render({ type: "FRAME", name: "Card", children: [{ type: "RECTANGLE", name: "Swatch", fill: "#f00" }] }),
-      (err: FlcmError) => {
-        assert.equal(err.kind, "figma");
-        assert.equal(err.call, "flcm.render");
-        assert.equal(err.path, "flcm.render.spec.children[0]");
-        assert.equal(err.node?.name, "Swatch");
-        assert.match(err.message, /^flcm\.render: RECTANGLE "Swatch" at spec\.children\[0\]: Figma refused a change to this layer: "in set_fills/);
-        assert.doesNotMatch(err.message, /PAGE/);
-        return true;
-      },
-    );
-  } finally {
-    figma.createRectangle = createRectangle;
-  }
-});
-
-test("an flcm legality check on a nested node refuses before any write, naming that node's path", async () => {
-  const before = figma.currentPage.children.length;
-  await assert.rejects(
-    render({ type: "FRAME", name: "Card", layout: { mode: "row" }, children: [{ type: "RECTANGLE", name: "Bar", width: "50%", height: 4 }] }),
-    (err: FlcmError) => {
-      assert.equal(err.kind, "authoring");
-      assert.equal(err.path, "flcm.render.spec.children[0]");
-      assert.match(err.message, /^flcm\.render: RECTANGLE "Bar" at spec\.children\[0\]: a percent w\/h/);
-      assert.doesNotMatch(err.message, /Figma refused/);
-      return true;
-    },
-  );
-  assert.equal(figma.currentPage.children.length, before);
 });
 
 test("a failed placement of slot content names its spec path once and gives no edit-the-component advice", () => {

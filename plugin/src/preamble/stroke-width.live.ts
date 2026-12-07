@@ -5,19 +5,12 @@
 // Per-side `strokeWidth` — read emits the CSS border-width shorthand ("0px 0px 0px 1px") for a node
 // whose sides differ, so the write side must take that same string or a get → copy of a left-only
 // border is refused. Pinned: the round trip, edit's parity with create, and the types with one weight.
-import { test, beforeEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { specNode } from "../../harness/spec-node.js";
 import { get } from "./read.js";
 import { render } from "./structure.js";
 import { edit } from "./edit.js";
-
-let figma = createFigmaMock();
-
-beforeEach(() => {
-  figma = createFigmaMock();
-});
 
 const sides = (node: any) => [node.strokeTopWeight, node.strokeRightWeight, node.strokeBottomWeight, node.strokeLeftWeight];
 

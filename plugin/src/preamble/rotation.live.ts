@@ -3,17 +3,19 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // Rotation turns a node about its centre, as CSS and the Figma UI do — not about the top-left, where
-// Figma's own `rotation` setter pivots. The mock models that setter faithfully (it keeps x/y), so these
-// pin the compensation, and that `left`/`top` mean the unrotated box on both read and write.
+// Figma's own `rotation` setter pivots (it keeps x/y). These pin the compensation, and that
+// `left`/`top` mean the unrotated box on both read and write.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { render, edit, editMany, get, measure, append, clone } from "./runtime.js";
 
 async function liveNode(key: string): Promise<any> {
   const { node } = await get(key);
   return figma.getNodeByIdAsync(node.id);
 }
+
+// Figma holds transforms in single precision, so positions match to a thousandth of a pixel.
+const TOLERANCE = 1e-3;
 
 // The centre of a node's own box, in its parent's frame.
 function centreOf(node: any): { x: number; y: number } {
@@ -22,18 +24,23 @@ function centreOf(node: any): { x: number; y: number } {
 }
 
 function assertNear(actual: { x: number; y: number }, expected: { x: number; y: number }): void {
-  assert.ok(Math.abs(actual.x - expected.x) < 1e-6 && Math.abs(actual.y - expected.y) < 1e-6,
+  assert.ok(Math.abs(actual.x - expected.x) < TOLERANCE && Math.abs(actual.y - expected.y) < TOLERANCE,
     `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+// A turned node's corner is computed through its transform, so it is compared within the tolerance.
+function assertMeasured(box: { x: number; y: number; width: number; height: number }, expected: { x: number; y: number; width: number; height: number }): void {
+  assertNear(box, expected);
+  assert.deepEqual([box.width, box.height], [expected.width, expected.height]);
 }
 
 const board = (child: object) => ({ type: "FRAME", key: "board", width: 400, height: 300, children: [child] });
 
 test("a rotated node turns about its centre, and its read pastes back to the same place", async () => {
-  createFigmaMock();
   await render(board({ type: "RECTANGLE", key: "tile", width: 80, height: 40, left: 100, top: 50, rotation: 30 }));
   const tile = await liveNode("tile");
   assertNear(centreOf(tile), { x: 140, y: 70 });
-  assert.equal(tile.rotation, -30);
+  assert.ok(Math.abs(tile.rotation + 30) < TOLERANCE, `rotation ${tile.rotation}`);
 
   // The root of a read has no parent to be placed in, so the board is read to see the tile's place.
   const { node: boardRead } = await get("board");
@@ -41,7 +48,7 @@ test("a rotated node turns about its centre, and its read pastes back to the sam
   assert.equal(read.left, 100);
   assert.equal(read.top, 50);
   assert.equal(read.rotation, 30);
-  assert.deepEqual(await measure("tile"), { x: 100, y: 50, width: 80, height: 40 });
+  assertMeasured(await measure("tile"), { x: 100, y: 50, width: 80, height: 40 });
 
   // Pasted back, it lands where it was: as a copy (no id), as a move of the live node (its id), and
   // as an edit restating its own words.
@@ -57,7 +64,6 @@ test("a rotated node turns about its centre, and its read pastes back to the sam
 });
 
 test("editing rotation keeps the centre; size and position edits move the unrotated box", async () => {
-  createFigmaMock();
   await render(board({ type: "RECTANGLE", key: "tile", width: 80, height: 40, left: 100, top: 50 }));
   const tile = await liveNode("tile");
   await edit("tile", { rotation: 45 });
@@ -70,15 +76,13 @@ test("editing rotation keeps the centre; size and position edits move the unrota
   assertNear(centreOf(tile), { x: 160, y: 70 });
   await edit("tile", { left: 10, top: 20, width: 60, height: 60 });
   assertNear(centreOf(tile), { x: 40, y: 50 });
-  assert.deepEqual(await measure("tile"), { x: 10, y: 20, width: 60, height: 60 });
+  assertMeasured(await measure("tile"), { x: 10, y: 20, width: 60, height: 60 });
 
   await edit("tile", { rotation: 0 });
-  assert.equal(tile.x, 10);
-  assert.equal(tile.y, 20);
+  assertNear({ x: tile.x, y: tile.y }, { x: 10, y: 20 });
 });
 
 test("a rotated line turns about its midpoint", async () => {
-  createFigmaMock();
   await render(board({ type: "LINE", key: "rule", width: 100, left: 50, top: 100, rotation: 90 }));
   const rule = await liveNode("rule");
   assertNear(centreOf(rule), { x: 100, y: 100 });
@@ -89,7 +93,6 @@ test("a rotated line turns about its midpoint", async () => {
 });
 
 test("a batch percent position resolves against the unrotated box before the pivot", async () => {
-  createFigmaMock();
   await render(board({ type: "RECTANGLE", key: "tile", width: 80, height: 40, left: 0, top: 0, rotation: 60 }));
   const tile = await liveNode("tile");
   await editMany([{ id: tile.id, left: "50%", top: "50%" }]);
@@ -97,7 +100,6 @@ test("a batch percent position resolves against the unrotated box before the piv
 });
 
 test("the flow places an in-flow child; an absolute one pivots about its centre", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME", key: "row", width: 400, height: 200, layout: { mode: "row" },
     children: [
@@ -112,7 +114,6 @@ test("the flow places an in-flow child; an absolute one pivots about its centre"
 });
 
 test("a moved or cloned rotated node lands with its unrotated box at the authored place", async () => {
-  createFigmaMock();
   await render(board({ type: "RECTANGLE", key: "tile", width: 80, height: 40, left: 100, top: 50, rotation: 30 }));
   await render({ type: "FRAME", key: "shelf", width: 400, height: 300 });
   const tile = await liveNode("tile");
@@ -123,7 +124,6 @@ test("a moved or cloned rotated node lands with its unrotated box at the authore
 });
 
 test("a rotated hug node keeps its unrotated corner when what it hugs grows", async () => {
-  const figma: any = createFigmaMock();
   // A moved live node that gains a child, with no other words — the move alone opens the span.
   await render(board({ type: "FRAME", key: "chip", left: 100, top: 50, rotation: 30, layout: { mode: "row" },
     children: [{ type: "RECTANGLE", key: "a", width: 40, height: 40 }] }));
@@ -131,7 +131,7 @@ test("a rotated hug node keeps its unrotated corner when what it hugs grows", as
   await render({ id: chip.id, children: [{ id: (await liveNode("a")).id }, { type: "RECTANGLE", width: 40, height: 40 }] } as never);
   // The box alone: the re-rendered root also lands on top of the board, which its warnings say.
   const { warnings: _overlap, ...chipBox } = await measure("chip");
-  assert.deepEqual(chipBox, { x: 100, y: 50, width: 80, height: 40 });
+  assertMeasured(chipBox, { x: 100, y: 50, width: 80, height: 40 });
 
   // An instance resized by its own component property and by an override: both land after the
   // edit's layout stages, and the pivot waits for them.
@@ -145,8 +145,8 @@ test("a rotated hug node keeps its unrotated corner when what it hugs grows", as
   const width = pill.width;
   await edit(pill.id, { componentProperties: { Label: "A much much longer label" } } as never);
   assert.ok(pill.width > width);
-  assert.deepEqual(await measure(pill.id), { x: 100, y: 50, width: pill.width, height: pill.height });
+  assertMeasured(await measure(pill.id), { x: 100, y: 50, width: pill.width, height: pill.height });
   await edit(pill.id, { componentProperties: { Label: "Label" } } as never);
   await edit(pill.id, { overrides: { [label.id]: { text: "A much much longer label" } } } as never);
-  assert.deepEqual(await measure(pill.id), { x: 100, y: 50, width: pill.width, height: pill.height });
+  assertMeasured(await measure(pill.id), { x: 100, y: 50, width: pill.width, height: pill.height });
 });
