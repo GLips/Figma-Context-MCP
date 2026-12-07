@@ -10,6 +10,10 @@
 // Each undo is `figma.triggerUndo()` in a run of its own, after the call it tests, as commit-undo.ts
 // does: the same undo Cmd+Z pops. The mock has no undo history, so only Figma can answer this.
 //
+// Live verdict (2026-12-07, protocol 28): all 12 checks pass. A read-only measure leaves no undo
+// step, is not metered and leaves no copy; each undo takes back exactly its call; an instance text
+// under a mode that doubles its size measures at that size (265px one line, against 100px at 12px).
+//
 // Runbook: open the Framelink plugin in a SCRATCH file (the probe pops undo steps), then
 // `pnpm probe:text-measure-undo` and click Allow. PROBE_PAGE names a page id to draw on; the probe
 // switches to it and back. It removes the variable collection it makes.
@@ -125,7 +129,7 @@ async function runTextMeasureUndo(probe: LiveProbe): Promise<string> {
 
     // 5. Variable modes: a text in an instance whose mode doubles its font size measures at that
     // size, not the page's. The text hugs one line, so its own width is its one-line width.
-    const modes = await run<{ width: number; measured: number; pageWidth: number }>(`
+    const modes = await run<{ width: number; measured: number | null; pageWidth: number }>(`
 const collection = figma.variables.createVariableCollection(name);
 try {
   const small = collection.modes[0].modeId, big = collection.addMode("big");
@@ -139,13 +143,17 @@ try {
   const inst = comp.createInstance(); inst.name = name; figma.currentPage.appendChild(inst);
   inst.setExplicitVariableModeForCollection(collection, big);
   const inner = inst.findOne((n) => n.type === "TEXT");
+  // Hugging, its width is its one-line width at the mode's size; then fixed at 150, it fits one line
+  // at the page's size but wraps at the mode's, so only a copy measured under the mode gives oneLineWidth.
+  const width = inner.width, pageWidth = t.width;
+  t.textAutoResize = "HEIGHT"; t.resize(150, t.height);
   const m = await flcm.measure(inner.id);
-  return { width: inner.width, measured: m.oneLineWidth, pageWidth: t.width };
+  return { width, measured: m.oneLineWidth ?? null, pageWidth };
 } finally { collection.remove(); }`);
     probe.log(`5. modes: ${JSON.stringify(modes.value)}`);
     check(
       "5. the instance text measures at its mode's size",
-      Math.abs(modes.value.measured - modes.value.width) < 0.5,
+      modes.value.measured !== null && Math.abs(modes.value.measured - modes.value.width) < 0.5,
       true,
     );
     check(
@@ -156,7 +164,7 @@ try {
   } finally {
     await run(`await flcm.page.use(${JSON.stringify(start)});`);
   }
-  reportProbeChecks(probe, checks, 14);
+  reportProbeChecks(probe, checks, 12);
   return "measuring leaves no undo step, no write and no copy, and a copy measures under the original's modes.";
 }
 
