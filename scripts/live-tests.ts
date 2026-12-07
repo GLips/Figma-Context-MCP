@@ -8,7 +8,7 @@
 // project branch) and never in CI, which has no Figma.
 //
 // Runbook: open the Framelink plugin in a scratch file, run `pnpm test:live [path filter…]
-// [--name <regex>]`, and click Allow. Each test runs on a scratch page the run makes and removes;
+// [--name <regex>]`, and click Allow. Run it before merging a branch into the project branch. Each test runs on a scratch page the run makes and removes;
 // FIGMA_DOCUMENT / FIGMA_FILE_KEY pick the file as for the probes (live-probe.ts).
 
 import { readdirSync } from "node:fs";
@@ -22,7 +22,7 @@ const LIVE_TEST_ROOT = resolve(import.meta.dirname, "../plugin/src");
 const TEST_TIMEOUT_MS = 60_000;
 
 const { values, positionals } = parseArgs({
-  options: { name: { type: "string" } },
+  options: { name: { type: "string" }, "bundle-only": { type: "boolean" } },
   allowPositionals: true,
 });
 
@@ -38,6 +38,18 @@ if (files.length === 0) {
 }
 
 const shown = (file: string) => relative(process.cwd(), file);
+
+// Without Figma: every live file still bundles for the sandbox (validate runs this as check:live-tests).
+if (values["bundle-only"]) {
+  for (const file of files)
+    await bundleLiveTestFile(file, {
+      scratchPageName: "",
+      namePattern: null,
+      testTimeoutMs: TEST_TIMEOUT_MS,
+    });
+  console.log(`${files.length} live test file(s) bundle for the sandbox.`);
+  process.exit(0);
+}
 
 await defineLiveProbe({
   name: "live-tests",
