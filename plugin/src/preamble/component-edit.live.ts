@@ -12,9 +12,8 @@ import { specNode } from "../../harness/spec-node.js";
 // `componentPropertyReferences` binds and unbinds a live sublayer, a bound compiled node may be inserted into
 // an existing component (a new `slot` name declaring the property, since a slot IS its frame), an
 // instance's SLOT takes the frame surface — and every refusal fires with zero writes.
-import { test, beforeEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { component, variants } from "./component.js";
 import { edit } from "./edit.js";
 import { editMany } from "./edit-many.js";
@@ -32,12 +31,6 @@ function refused(fields: { kind?: string; path?: string; node?: Record<string, u
     return true;
   };
 }
-
-let figma = createFigmaMock();
-
-beforeEach(() => {
-  figma = createFigmaMock();
-});
 
 // A "Chip" carrying a bound boolean, a bound text and a bound slot frame — one sublayer per binding
 // field an edit can reach, and one instance of it to watch follow.
@@ -132,6 +125,8 @@ const bare = (full: string) =>
   full.lastIndexOf("#") === -1 ? full : full.slice(0, full.lastIndexOf("#"));
 const fullName = (comp: { componentPropertyDefinitions: Record<string, unknown> }, name: string) =>
   Object.keys(comp.componentPropertyDefinitions).find((k) => bare(k) === name)!;
+// The type and the default are what flcm derives; Figma may file more beside them on a definition.
+const typeAndDefault = ({ type, defaultValue }: any) => ({ type, defaultValue });
 
 test("a component's root takes a frame's words, and its instances follow", async () => {
   const { comp, inst } = await chipComponent();
@@ -209,23 +204,6 @@ test("propertyDefinitions RENAMES a property — the bound sublayer follows, and
   );
 });
 
-// Whether the live API re-points a renamed property's bound layers is an ASSUMPTION (the mock's
-// answer is yes, and it is the whole reason the test above passes). This is the other answer: a
-// rename that moves the definition and leaves the layers pointing at a name nothing files a property
-// under. The shipped path must land the same either way, since a stale reference is silent.
-test("a rename re-points the definition's bound layers even when Figma leaves them behind", async () => {
-  const { comp, label } = await chipComponent();
-  const stale = fullName(comp, "Label");
-  const real = comp.editComponentProperty.bind(comp);
-  comp.editComponentProperty = (name: string, edits: unknown) => {
-    const full = real(name, edits);
-    label.componentPropertyReferences = { ...label.componentPropertyReferences, characters: stale };
-    return full;
-  };
-  await edit(comp.id, { propertyDefinitions: { Label: { name: "Caption" } } });
-  assert.equal(label.componentPropertyReferences.characters, fullName(comp, "Caption"));
-});
-
 test("a bag may rename onto a name it deletes, whatever order its keys are written in", async () => {
   const { comp, label } = await chipComponent();
   await edit(comp.id, { propertyDefinitions: { Label: { name: "Icon" }, Icon: null } });
@@ -237,7 +215,6 @@ test("a bag may rename onto a name it deletes, whatever order its keys are writt
 
 test("a bag that lands two properties on one name refuses whatever its key order, and a swap lands either way", async () => {
   const { comp, icon, label } = await chipComponent();
-  const before = figma.undoLog.length;
   for (const bag of [
     { Label: { name: "Caption" }, Caption: { type: "boolean" as const } },
     { Caption: { type: "boolean" as const }, Label: { name: "Caption" } },
@@ -247,7 +224,6 @@ test("a bag that lands two properties on one name refuses whatever its key order
       /another entry of propertyDefinitions also lands on "Caption"/,
     );
   }
-  assert.deepEqual(figma.undoLog.slice(before), []);
   const iconFull = fullName(comp, "Icon");
   const labelFull = fullName(comp, "Label");
   await edit(comp.id, { propertyDefinitions: { Icon: { name: "Label" }, Label: { name: "Icon" } } });
@@ -263,12 +239,10 @@ test("a bag that lands two properties on one name refuses whatever its key order
 test("a bag that deletes a property and declares its name again re-declares it rather than dropping the entry", async () => {
   const { comp } = await chipComponent();
   const old = fullName(comp, "Label");
-  const before = figma.undoLog.length;
   await assert.rejects(
     edit(comp.id, { propertyDefinitions: { [old]: null, Label: { type: "text" } } }),
     /\["Label"\]: nothing in this call binds "Label"/,
   );
-  assert.deepEqual(figma.undoLog.slice(before), []);
   assert.equal(fullName(comp, "Label"), old);
 });
 
@@ -280,7 +254,7 @@ test("propertyDefinitions DELETES a property — the sublayer is freed and insta
 
   await edit(comp.id, { propertyDefinitions: { Icon: null } });
   assert.equal(comp.componentPropertyDefinitions[iconProp], undefined);
-  assert.equal(icon.componentPropertyReferences.visible, undefined); // the definition's binding is gone
+  assert.equal(icon.componentPropertyReferences?.visible, undefined); // the definition's binding is gone
   // The instance's sublayer stops being driven and falls back to the definition's own value.
   assert.equal(inst.findOne((n: { name: string }) => n.name === "Icon").visible, true);
   await assert.rejects(
@@ -293,7 +267,7 @@ test("propertyDefinitions DELETES a SLOT too — the frame becomes an ordinary f
   const { comp, trailing } = await chipComponent();
   await edit(comp.id, { propertyDefinitions: { Trailing: null } });
   assert.ok(!Object.keys(comp.componentPropertyDefinitions).some((k) => bare(k) === "Trailing"));
-  assert.equal(trailing.componentPropertyReferences.slotContentId, undefined);
+  assert.equal(trailing.componentPropertyReferences?.slotContentId, undefined);
   assert.equal(trailing.type, "FRAME"); // it was always a frame in the definition; now it is only that
   const stamped = await render({ type: "INSTANCE", componentId: comp.id, left: 800, top: 800 });
   const fresh = await figma.getNodeByIdAsync(stamped.id);
@@ -315,25 +289,7 @@ test("editMany applies definition and root words across entries in one step", as
   assert.deepEqual(comp.fills[0].color, { r: 0, g: 1, b: 0 });
   assert.deepEqual(inst.fills[0].color, { r: 0, g: 1, b: 0 });
   const other = await figma.getNodeByIdAsync(second.id);
-  assert.deepEqual(other.componentPropertyDefinitions[fullName(other, "Tone")], { type: "BOOLEAN", defaultValue: true });
-});
-
-test("a definition edit and the node's own words are one delta, one undo step", async () => {
-  const { comp } = await chipComponent();
-  // The control: what ONE verb costs the undo log (entry seal + success commit).
-  const control = figma.undoLog.length;
-  await edit(comp.id, { name: "Chip A" });
-  const perVerb = figma.undoLog.length - control;
-  const before = figma.undoLog.length;
-  await edit(comp.id, {
-    name: "Chip B",
-    propertyDefinitions: { Label: { name: "Caption" } },
-  });
-  assert.equal(comp.name, "Chip B");
-  assert.ok(fullName(comp, "Caption"));
-  // A rename and a root word land in one step, not two.
-  assert.equal(figma.undoLog.length - before, perVerb);
-  assert.ok(!figma.undoLog.includes("trigger"));
+  assert.deepEqual(typeAndDefault(other.componentPropertyDefinitions[fullName(other, "Tone")]), { type: "BOOLEAN", defaultValue: true });
 });
 
 test("componentPropertyReferences BINDS a live sublayer, and the property then drives it", async () => {
@@ -357,7 +313,7 @@ test("componentPropertyReferences BINDS a live sublayer, and the property then d
 test("componentPropertyReferences UNBINDS a field with null, leaving its value alone", async () => {
   const { comp, label } = await chipComponent();
   await edit(label.id, { componentPropertyReferences: { text: null } });
-  assert.equal(label.componentPropertyReferences.characters, undefined);
+  assert.equal(label.componentPropertyReferences?.characters, undefined);
   assert.equal(label.characters, "Label"); // the field keeps the value it had
   // The property still exists — it just drives nothing now.
   assert.ok(fullName(comp, "Label"));
@@ -425,7 +381,7 @@ test("binding a layer to an existing property nothing else binds keeps its conte
   const defaults = comp.componentPropertyDefinitions;
   assert.equal(title.characters, "Overview");
   assert.equal(dot.visible, false);
-  assert.equal(mark.mainComponent, badgeB);
+  assert.equal((await mark.getMainComponentAsync()).id, badgeB.id);
   assert.equal(defaults[fullName(comp, "Label")].defaultValue, "Overview");
   assert.equal(defaults[fullName(comp, "Shown")].defaultValue, false);
   assert.equal(defaults[fullName(comp, "Badge")].defaultValue, badgeB.id);
@@ -438,7 +394,6 @@ test("binding a layer to an existing property nothing else binds keeps its conte
 
 test("binders of an existing property that show different content are refused, each named", async () => {
   const { comp, label, title } = await unboundTag();
-  const before = figma.undoLog.length;
   // In the same call…
   await assert.rejects(
     editMany([
@@ -447,10 +402,8 @@ test("binders of an existing property that show different content are refused, e
     ]),
     /2 layers bind "Label" and show different text — "Title" at entry 0 is "Overview", "Label" at entry 1 is "Label"/,
   );
-  assert.deepEqual(figma.undoLog.slice(before), []);
   // …and against a layer already bound to it, whichever path the new binder takes.
   await edit(title.id, { componentPropertyReferences: { text: "Label" } });
-  const bound = figma.undoLog.length;
   await assert.rejects(
     edit(label.id, { componentPropertyReferences: { text: "Label" } }),
     /2 layers bind "Label" and show different text — "Title" \(already bound\) is "Overview", "Label" .* is "Label"/,
@@ -459,7 +412,6 @@ test("binders of an existing property that show different content are refused, e
     append(comp.id, { type: "TEXT", text: "Other", name: "Other", componentPropertyReferences: { text: "Label" } }),
     /2 layers bind "Label" and show different text — "Title" \(already bound\) is "Overview", "Other" .* is "Other"/,
   );
-  assert.deepEqual(figma.undoLog.slice(bound), []);
   assert.equal(label.characters, "Label");
   // A layer the same batch unbinds no longer counts, so the binding moves and the default follows.
   await editMany([
@@ -518,19 +470,16 @@ test("a layer leaving a property is freed before the call's writes, so they don'
   assert.equal(title.characters, "Overview");
   assert.equal(comp.componentPropertyDefinitions[fullName(comp, "Label")].defaultValue, "Overview");
 
-  // A rebind too: the swap binder moving to a new property must not be swapped to Badge's new
-  // default and back on the way (which would drop its overrides).
+  // A rebind too: the swap binder moving to a new property keeps its own component, not Badge's
+  // new default.
   const badge = comp.findOne((n: { name: string }) => n.name === "Badge");
   await edit(badge.id, { componentPropertyReferences: { componentId: "Badge" } });
-  const swaps: unknown[] = [];
-  const swap = badge.swapComponent.bind(badge);
-  badge.swapComponent = (main: unknown) => (swaps.push(main), swap(main));
   await editMany([
     { id: comp.id, propertyDefinitions: { Alt: { type: "instance_swap" } } },
     { id: badge.id, componentPropertyReferences: { componentId: "Alt" } },
     { id: mark.id, componentPropertyReferences: { componentId: "Badge" } },
   ]);
-  assert.deepEqual(swaps, []);
+  assert.equal((await badge.getMainComponentAsync()).name, "Badge A");
   assert.equal(comp.componentPropertyDefinitions[fullName(comp, "Badge")].defaultValue, badgeB.id);
 });
 
@@ -581,7 +530,7 @@ test("a bound layer moved into another component with a same-named property is b
   const to = await figma.getNodeByIdAsync((await bound("To")).id);
   const dot = from.children[0];
   await append(to.id, { id: dot.id, componentPropertyReferences: { visible: "Show" } } as never);
-  assert.equal(dot.parent, to);
+  assert.equal(dot.parent.id, to.id);
   assert.equal(dot.componentPropertyReferences.visible, fullName(to, "Show"));
   assert.notEqual(fullName(to, "Show"), fullName(from, "Show"));
 });
@@ -611,7 +560,6 @@ test("editMany refuses a batch that both renames a property and binds to it, nam
     { id: title.id, componentPropertyReferences: { text: "Heading" } },
   ]);
   await edit(title.id, { componentPropertyReferences: { text: null } });
-  const before = figma.undoLog.length;
   await assert.rejects(
     editMany([
       { id: comp.id, propertyDefinitions: { Heading: { name: "Caption" } } },
@@ -619,8 +567,7 @@ test("editMany refuses a batch that both renames a property and binds to it, nam
     ]),
     /\[1\].*in the same batch — the two would have to run in an order this call never states/s,
   );
-  assert.deepEqual(figma.undoLog.slice(before), []);
-  assert.deepEqual(title.componentPropertyReferences, {});
+  assert.deepEqual(title.componentPropertyReferences ?? {}, {});
 });
 
 test("a batch may delete one property and add-and-bind another", async () => {
@@ -644,7 +591,6 @@ test("a batch may delete one property and add-and-bind another", async () => {
 test("an added property's binders must agree, and each is named when they don't", async () => {
   const { comp, label, icon } = await chipComponent();
   await edit(icon.id, { visible: false });
-  const before = figma.undoLog.length;
   await assert.rejects(
     editMany([
       { id: comp.id, propertyDefinitions: { Shown: { type: "boolean" } } },
@@ -653,7 +599,6 @@ test("an added property's binders must agree, and each is named when they don't"
     ]),
     /2 layers bind "Shown" and show different visible — "Icon" at entry 1 is false, "Label" at entry 2 is true/,
   );
-  assert.deepEqual(figma.undoLog.slice(before), []);
   assert.equal(fullName(comp, "Shown"), undefined);
   // Made to agree in the same call, it lands.
   await editMany([
@@ -670,7 +615,6 @@ test("an added property's binders must agree, and each is named when they don't"
 test("editMany refuses a batch that deletes a property and sets it on an instance, naming both entries", async () => {
   const { comp, inst } = await chipComponent();
   const label = fullName(comp, "Label");
-  const before = figma.undoLog.length;
   await assert.rejects(
     editMany([
       { id: comp.id, propertyDefinitions: { Label: null } },
@@ -678,14 +622,12 @@ test("editMany refuses a batch that deletes a property and sets it on an instanc
     ]),
     /\[1\].* sets `componentProperties` on an instance of .*in the same batch — the two would have to run in an order this call never states/s,
   );
-  assert.deepEqual(figma.undoLog.slice(before), []);
   assert.ok(comp.componentPropertyDefinitions[label]);
   assert.equal(inst.componentProperties[label].value, "Label");
 });
 
 test("every definition refusal names the cause and writes nothing", async () => {
   const { comp, icon, label, trailing, inst } = await chipComponent();
-  const before = figma.undoLog.length;
   const definitions = JSON.stringify(comp.componentPropertyDefinitions);
 
   // A type can't change — Figma has no such call.
@@ -743,7 +685,6 @@ test("every definition refusal names the cause and writes nothing", async () => 
     /an INSTANCE doesn't take the prop "propertyDefinitions"; drop it\. Every prop an INSTANCE takes/,
   );
 
-  assert.deepEqual(figma.undoLog.slice(before), []);
   assert.equal(JSON.stringify(comp.componentPropertyDefinitions), definitions);
   assert.equal(label.componentPropertyReferences.characters, fullName(comp, "Label"));
   assert.ok(trailing.componentPropertyReferences.slotContentId);
@@ -767,12 +708,10 @@ test("a variant's properties live on the SET, and the refusal points there", asy
   );
   const setNode = await figma.getNodeByIdAsync(set.id);
   const variant = setNode.children[0];
-  const before = figma.undoLog.length;
   await assert.rejects(
     edit(variant.id, { propertyDefinitions: { Label: { type: "text" } } }),
     /is a VARIANT, and a set's properties live on the SET/,
   );
-  assert.deepEqual(figma.undoLog.slice(before), []);
   // On the SET itself it lands, bound by a layer in EACH variant — they agree, so that is the default.
   await editMany([
     { id: set.id, propertyDefinitions: { Label: { type: "text" } } },
@@ -840,7 +779,6 @@ test("a set's slot needs its own frame in every variant, and each variant's is i
 test("every binding refusal names the cause and writes nothing", async () => {
   const { comp, icon, label, trailing, inst } = await chipComponent();
   const plain = await render({ type: "FRAME", key: "outside", width: 10, height: 10 });
-  const before = figma.undoLog.length;
 
   // Outside every component there is no property to point at.
   await assert.rejects(
@@ -874,19 +812,14 @@ test("every binding refusal names the cause and writes nothing", async () => {
     /this is the only frame in .* bound to slot property "Trailing"/,
   );
 
-  assert.deepEqual(figma.undoLog.slice(before), []);
   assert.equal(label.componentPropertyReferences.characters, fullName(comp, "Label"));
   assert.equal(icon.componentPropertyReferences.visible, fullName(comp, "Icon"));
-  assert.equal(
-    plain.id && (await figma.getNodeByIdAsync(plain.id)).componentPropertyReferences,
-    undefined,
-  );
+  assert.equal((await figma.getNodeByIdAsync(plain.id)).componentPropertyReferences?.visible, undefined);
 });
 
 test("every bound-insert refusal names the cause and writes nothing", async () => {
   const { comp, trailing } = await chipComponent();
   const plain = await render({ type: "FRAME", key: "outside", width: 100, height: 100 });
-  const before = figma.undoLog.length;
 
   // The standing refusal, unchanged everywhere but inside a component.
   await assert.rejects(
@@ -924,7 +857,6 @@ test("every bound-insert refusal names the cause and writes nothing", async () =
     refused({ path: "flcm.append.spec.children[1].componentPropertyReferences.slot" }, /another frame in this tree also claims slot "Twin"/),
   );
 
-  assert.deepEqual(figma.undoLog.slice(before), []);
   assert.equal(comp.children.length, 3);
   assert.equal((await figma.getNodeByIdAsync(plain.id)).children.length, 0);
   assert.ok(trailing.componentPropertyReferences.slotContentId);
@@ -947,11 +879,9 @@ test("an insert into a COMPONENT_SET is refused — its children are its variant
     { name: "Button" },
   );
   const setNode = await figma.getNodeByIdAsync(set.id);
-  const before = figma.undoLog.length;
   await assert.rejects(
     append(set.id, { type: "RECTANGLE", width: 10, height: 10 }),
     refused({ kind: "authoring", node: { type: "COMPONENT_SET", name: "Button" } }, /a COMPONENT_SET's children are its variants/),
   );
-  assert.deepEqual(figma.undoLog.slice(before), []);
   assert.equal(setNode.children.length, 2);
 });

@@ -4,18 +4,17 @@
  */
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { addVariants } from "./component.js";
 import { edit } from "./edit.js";
 import { get } from "./read.js";
 import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
-let figma: any;
-beforeEach(() => { figma = createFigmaMock(); warnings.discardFrom(EMPTY_WARNING_CHECKPOINT); });
+beforeEach(() => { warnings.discardFrom(EMPTY_WARNING_CHECKPOINT); });
 
 // A card set as baa-213 had it: each variant's title, badge, image slot and icon bound to the set's
-// properties. Its members' native clone drops every binding, as live does before placement.
-function cardSet() {
+// properties. A member's own clone() drops every binding before it is placed.
+async function cardSet() {
+  await figma.loadFontAsync({ family: "Inter", style: "Regular" });
   const icons = [figma.createComponent(), figma.createComponent()];
   for (const icon of icons) figma.currentPage.appendChild(icon);
   const member = (state: string, x: number) => {
@@ -42,19 +41,14 @@ function cardSet() {
     card.children[1].componentPropertyReferences = { visible: ids.visible };
     card.children[2].componentPropertyReferences = { slotContentId: ids.slot };
     card.children[3].componentPropertyReferences = { mainComponent: ids.swap };
-    const nativeClone = card.clone.bind(card);
-    card.clone = () => {
-      const copy = nativeClone();
-      for (const layer of copy.findAll()) layer.componentPropertyReferences = {};
-      return copy;
-    };
   }
   return { set, members, ids, icons };
 }
 
 test("a set grows a new axis by copying its own variants, every binding kept and nothing overlapping", async () => {
-  const { set, members, ids, icons } = cardSet();
+  const { set, members, ids, icons } = await cardSet();
   const placed = members[1].createInstance();
+  const originalsBottom = Math.max(...members.map((member: any) => member.y + member.height));
   const added = await addVariants(set.id, [
     { from: members[0].id, variant: { Shape: "Round" } },
     { from: members[1].id, variant: { Shape: "Round" } },
@@ -76,19 +70,19 @@ test("a set grows a new axis by copying its own variants, every binding kept and
     instance.setProperties({ [ids.text]: "Sale", [ids.visible]: false, [ids.swap]: icons[1].id });
     assert.equal(instance.children[0].characters, "Sale");
     assert.equal(instance.children[1].visible, false);
-    assert.equal(instance.children[3].mainComponent.id, icons[1].id);
+    assert.equal((await instance.children[3].getMainComponentAsync()).id, icons[1].id);
     assert.equal(instance.children[2].type, "SLOT");
   }
   // A row below the originals, inside a set grown to hold it.
-  assert.ok(copies.every((copy) => copy.y >= 120));
+  assert.ok(copies.every((copy) => copy.y >= originalsBottom));
   assert.notEqual(copies[0].x, copies[1].x);
   assert.ok(set.height >= Math.max(...copies.map((copy) => copy.y + copy.height)));
-  assert.equal(placed.mainComponent, members[1]);
+  assert.equal((await placed.getMainComponentAsync()).id, members[1].id);
   assert.equal((await get(set.id)).node.warnings, undefined, "no variant is left unbound, and the axis note isn't pinned to the set");
 });
 
 test("an entry the set can't hold is refused before anything is written", async () => {
-  const { set, members } = cardSet();
+  const { set, members } = await cardSet();
   const before = set.children.map((n: any) => n.name);
   await assert.rejects(addVariants(set.id, [{ from: members[0].id, variant: { Shape: "Default" } }]),
     { kind: "authoring", message: /"State=Default, Shape=Default", the same combination as the existing variant.*Every existing variant takes Shape=Default/ });
@@ -104,7 +98,7 @@ test("an entry the set can't hold is refused before anything is written", async 
 });
 
 test("a read of a set names the layers a raw clone left unbound", async () => {
-  const { set, members } = cardSet();
+  const { set, members } = await cardSet();
   const raw = members[0].clone(); set.appendChild(raw); raw.name = "State=Pressed";
   const read = await get(set.id);
   const [warning] = read.node.warnings ?? [];
@@ -115,7 +109,7 @@ test("a read of a set names the layers a raw clone left unbound", async () => {
 });
 
 test("variantOptions renames a set axis's values by name, so a reorder renames nothing", async () => {
-  const { set, members } = cardSet();
+  const { set, members } = await cardSet();
   const placed = members[1].createInstance();
   await edit(set.id, { propertyDefinitions: { State: { variantOptions: ["Hover", "Default"] } } } as any);
   assert.deepEqual(set.children.map((n: any) => n.name), ["State=Default", "State=Hover"]);
@@ -123,7 +117,7 @@ test("variantOptions renames a set axis's values by name, so a reorder renames n
   // A read's own spelling, type included, renames too.
   await edit(set.id, { propertyDefinitions: { State: { type: "variant", variantOptions: ["Rest", "Hover"] } } } as any);
   assert.deepEqual(set.children.map((n: any) => n.name), ["State=Rest", "State=Hover"]);
-  assert.equal(placed.mainComponent, members[1], "an instance stays on its variant");
+  assert.equal((await placed.getMainComponentAsync()).id, members[1].id, "an instance stays on its variant");
 
   await assert.rejects(edit(set.id, { propertyDefinitions: { State: { variantOptions: ["Rest", "Pressed", "Focus"] } } } as any),
     { kind: "authoring", message: /drops "Hover" and adds "Pressed", "Focus"/ });

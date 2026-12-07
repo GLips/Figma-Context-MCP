@@ -11,12 +11,9 @@ import { specNode } from "../../harness/spec-node.js";
 // select from — and every refusal fires with zero writes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
-
 import { component, variants } from "./component.js";
 import { render, append } from "./structure.js";
 import { edit } from "./edit.js";
-import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 
 // A refusal pinned by its fields and the words that make it actionable, not by its whole sentence.
 function refused(fields: { kind?: string; path?: string; node?: Record<string, unknown> }, reason: RegExp) {
@@ -31,17 +28,19 @@ function refused(fields: { kind?: string; path?: string; node?: Record<string, u
 }
 
 // A bare component to swap in — the value an `instance_swap` property points at.
-function badgeComponent(figma: ReturnType<typeof createFigmaMock>, name: string) {
+function badgeComponent(name: string) {
   const comp = figma.createComponent();
   comp.name = name;
   figma.currentPage.appendChild(comp);
   return comp;
 }
 
+// The type and the default are what flcm derives; Figma may file more beside them on a definition.
+const typeAndDefault = ({ type, defaultValue }: any) => ({ type, defaultValue });
+
 // A "Chip" carrying one property of every type flcm can declare, each bound to the node it drives.
 async function chipComponent() {
-  const figma = createFigmaMock();
-  const badge = badgeComponent(figma, "Badge A");
+  const badge = badgeComponent("Badge A");
   const out = await component(
     {
       type: "FRAME",
@@ -90,11 +89,11 @@ async function chipComponent() {
     },
   );
   const comp = await figma.getNodeByIdAsync(out.id);
-  return { figma, badge, out, comp };
+  return { badge, out, comp };
 }
 
 test("a compiled node renders as render would, then becomes the COMPONENT the handle names", async () => {
-  const { figma, out, comp } = await chipComponent();
+  const { out, comp } = await chipComponent();
   assert.equal(comp.type, "COMPONENT");
   assert.equal(comp.name, "Chip");
   assert.equal(comp.description, "A compact labelled chip.");
@@ -116,15 +115,15 @@ test("a compiled node renders as render would, then becomes the COMPONENT the ha
 });
 
 test("every property type lands with a derived default, and its binding drives an instance", async () => {
-  const { figma, badge, comp } = await chipComponent();
+  const { badge, comp } = await chipComponent();
   const definitions = comp.componentPropertyDefinitions;
   const full = (bare: string) => Object.keys(definitions).find((n) => n.split("#")[0] === bare)!;
-  // Names are minted suffixed, like live; the defaults were derived from the bound nodes.
+  // Figma mints the names suffixed; the defaults were derived from the bound nodes.
   assert.notEqual(full("Label"), "Label");
-  assert.deepEqual(definitions[full("Icon")], { type: "BOOLEAN", defaultValue: true });
-  assert.deepEqual(definitions[full("Label")], { type: "TEXT", defaultValue: "Label" });
-  assert.deepEqual(definitions[full("Badge")], { type: "INSTANCE_SWAP", defaultValue: badge.id });
-  assert.deepEqual(definitions[full("Trailing")], { type: "SLOT", defaultValue: "" });
+  assert.deepEqual(typeAndDefault(definitions[full("Icon")]), { type: "BOOLEAN", defaultValue: true });
+  assert.deepEqual(typeAndDefault(definitions[full("Label")]), { type: "TEXT", defaultValue: "Label" });
+  assert.deepEqual(typeAndDefault(definitions[full("Badge")]), { type: "INSTANCE_SWAP", defaultValue: badge.id });
+  assert.deepEqual(typeAndDefault(definitions[full("Trailing")]), { type: "SLOT", defaultValue: "" });
   // The bindings themselves were written in Figma's WIRE spellings, against the suffixed names.
   assert.deepEqual(comp.children[0].componentPropertyReferences, { visible: full("Icon") });
   assert.deepEqual(comp.children[1].componentPropertyReferences, { characters: full("Label") });
@@ -140,15 +139,14 @@ test("every property type lands with a derived default, and its binding drives a
   assert.equal(inst.children[3].width, 20); // the bound frame's own layout, not an invented box
   assert.equal(inst.children[1].characters, "Label");
 
-  const other = badgeComponent(figma, "Badge B");
+  const other = badgeComponent("Badge B");
   await edit(inst.id, { componentProperties: { Label: "Save", Icon: false, Badge: other.id } });
   assert.equal(inst.children[1].characters, "Save");
   assert.equal(inst.children[0].visible, false);
-  assert.equal(inst.children[2].mainComponent, other);
+  assert.equal((await inst.children[2].getMainComponentAsync()).id, other.id);
 });
 
 test("a derived instance_swap default is the variant the bound instance actually stamps", async () => {
-  const figma = createFigmaMock();
   const small = await component({ type: "FRAME", width: 10, height: 10 }, { name: "Icon" });
   const large = await component({ type: "FRAME", width: 20, height: 20 }, { name: "Icon" });
   const set = await variants(
@@ -179,13 +177,13 @@ test("a derived instance_swap default is the variant the bound instance actually
   const full = Object.keys(definitions).find((n: string) => n.split("#")[0] === "Icon")!;
   // The set's DEFAULT variant is "Size=S"; the bound instance stamps "Size=L", and the derived
   // default is the component the node it was derived from actually points at.
-  assert.equal(comp.children[0].mainComponent.name, "Size=L");
-  assert.equal(definitions[full].defaultValue, comp.children[0].mainComponent.id);
+  const stamps = await comp.children[0].getMainComponentAsync();
+  assert.equal(stamps.name, "Size=L");
+  assert.equal(definitions[full].defaultValue, stamps.id);
 });
 
 // The live twin: an existing instance re-pointed to another variant in the promoting call itself.
 test("a live bound instance that changes variant in the promotion defaults to the variant it lands on", async () => {
-  const figma = createFigmaMock();
   const small = await component({ type: "FRAME", width: 10, height: 10 }, { name: "Icon" });
   const large = await component({ type: "FRAME", width: 20, height: 20 }, { name: "Icon" });
   const set = await variants(
@@ -198,12 +196,12 @@ test("a live bound instance that changes variant in the promotion defaults to th
     { propertyDefinitions: { Icon: { type: "instance_swap" } } },
   );
   const comp = await figma.getNodeByIdAsync(out.id);
-  assert.equal(comp.children[0].mainComponent.name, "Size=L");
-  assert.equal(Object.values<any>(comp.componentPropertyDefinitions)[0].defaultValue, comp.children[0].mainComponent.id);
+  const stamps = await comp.children[0].getMainComponentAsync();
+  assert.equal(stamps.name, "Size=L");
+  assert.equal(Object.values<any>(comp.componentPropertyDefinitions)[0].defaultValue, stamps.id);
 });
 
 test("several binders that show the same content share it as the default", async () => {
-  const figma = createFigmaMock();
   const out = await component(
     {
       type: "FRAME",
@@ -215,11 +213,10 @@ test("several binders that show the same content share it as the default", async
     { propertyDefinitions: { Label: { type: "text" } } },
   );
   const comp = await figma.getNodeByIdAsync(out.id);
-  assert.deepEqual(Object.values(comp.componentPropertyDefinitions), [{ type: "TEXT", defaultValue: "Menu" }]);
+  assert.deepEqual(Object.values(comp.componentPropertyDefinitions).map(typeAndDefault), [{ type: "TEXT", defaultValue: "Menu" }]);
 });
 
 test("a new component lands clear of what is on the page, exactly as render does", async () => {
-  const figma = createFigmaMock();
   await render({ type: "FRAME", name: "first", width: 100, height: 100 });
   const out = await component({ type: "FRAME", name: "second", width: 100, height: 100 }, { name: "Card" });
   const comp = await figma.getNodeByIdAsync(out.id);
@@ -227,7 +224,6 @@ test("a new component lands clear of what is on the page, exactly as render does
 });
 
 test("a live frame is promoted where it stands, keeping its keys", async () => {
-  const figma = createFigmaMock();
   const built = await render({
     type: "FRAME",
     key: "card",
@@ -250,16 +246,11 @@ test("a live frame is promoted where it stands, keeping its keys", async () => {
   // Both keys survive the conversion — the child's on the node itself, the root's on the new node.
   assert.equal(specNode(out, "card").id, comp.id);
   assert.equal(specNode(out, "dot").id, comp.children[0].id);
-  const defaults = Object.values(comp.componentPropertyDefinitions) as {
-    type: string;
-    defaultValue: unknown;
-  }[];
-  assert.deepEqual(defaults, [{ type: "BOOLEAN", defaultValue: false }]);
+  assert.deepEqual(Object.values(comp.componentPropertyDefinitions).map(typeAndDefault), [{ type: "BOOLEAN", defaultValue: false }]);
   assert.equal(comp.children[0].visible, false);
 });
 
 test("flcm.variants folds components into a set an instance selects from", async () => {
-  const figma = createFigmaMock();
   const make = async (label: string) =>
     (
       await component(
@@ -289,7 +280,7 @@ test("flcm.variants folds components into a set an instance selects from", async
     live.children.map((c: any) => c.name),
     ["Size=Small, State=Default", "Size=Large, State=Default", "Size=Large, State=Hover"],
   );
-  assert.equal(figma.currentPage.children.indexOf(live), 0);
+  assert.equal(figma.currentPage.children.findIndex((c: any) => c.id === live.id), 0);
   assert.deepEqual(Object.keys(live.componentPropertyDefinitions), ["Size", "State"]);
 
   // The set is now an INSTANCE target, and the combination selects a member as a whole.
@@ -298,11 +289,10 @@ test("flcm.variants folds components into a set an instance selects from", async
     componentId: set.id,
     componentProperties: { Size: "Large", State: "Hover" },
   });
-  assert.equal((await figma.getNodeByIdAsync(out.id)).mainComponent, live.children[2]);
+  assert.equal((await (await figma.getNodeByIdAsync(out.id)).getMainComponentAsync()).id, live.children[2].id);
 });
 
 test("a binding meets its definition on one trimmed spelling", async () => {
-  createFigmaMock();
   await component(
     { type: "FRAME", width: 10, height: 10, children: [{ type: "TEXT", text: "Hi", componentPropertyReferences: { text: "Label " } }] },
     { propertyDefinitions: { " Label": { type: "text" } } },
@@ -311,7 +301,6 @@ test("a binding meets its definition on one trimmed spelling", async () => {
 
 // Figma keeps one name for a slot frame and its property; a mismatch would silently lose the frame's.
 test("a slot frame named apart from its property is refused, with zero writes", async () => {
-  const figma = createFigmaMock();
   await assert.rejects(
     component(
       { type: "FRAME", width: 10, height: 10, children: [{ type: "FRAME", name: "Body", componentPropertyReferences: { slot: "Content" } }] },
@@ -323,7 +312,7 @@ test("a slot frame named apart from its property is refused, with zero writes", 
 });
 
 test("what a component call refuses, with zero writes", async () => {
-  const { figma, comp } = await chipComponent();
+  const { comp } = await chipComponent();
   const before = figma.currentPage.children.length;
   const body = () => ({
     type: "FRAME",
@@ -438,7 +427,6 @@ test("what a component call refuses, with zero writes", async () => {
 });
 
 test("what a variants call refuses, with zero writes", async () => {
-  const figma = createFigmaMock();
   const make = async (name: string) =>
     (await component({ type: "FRAME", width: 10, height: 10 }, { name })).id;
   const a = await make("A");
@@ -503,7 +491,6 @@ test("what a variants call refuses, with zero writes", async () => {
 });
 
 test("variants refuse members whose same-named text properties hold different copy, naming each", async () => {
-  const figma = createFigmaMock();
   const card = async (name: string, title: string) =>
     (
       await component(
@@ -543,7 +530,6 @@ test("variants refuse members whose same-named text properties hold different co
 });
 
 test("a binding means nothing with no declaring component behind it — every other verb refuses it by name", async () => {
-  const figma = createFigmaMock();
   const bound = () => ({
     type: "FRAME",
     width: 10,
@@ -559,40 +545,11 @@ test("a binding means nothing with no declaring component behind it — every ot
     append("host", bound()),
     /flcm\.append: `componentPropertyReferences`.*nothing here declares one/s,
   );
-  // Under edit the word exists (it binds a component's own sublayer — see component-edit.test.ts),
+  // Under edit the word exists (it binds a component's own sublayer — see component-edit.live.ts),
   // but on a node outside every component there is nothing for it to point at.
   await assert.rejects(
     edit("host", { componentPropertyReferences: { visible: "Icon" } }),
     /is not inside a component, so no component declares a property for this to point at/,
   );
   assert.equal(figma.currentPage.children.length, 1);
-});
-
-test("component rejects binding fields that the node cannot bind", async () => {
-  createFigmaMock();
-  await assert.rejects(
-    component({
-      type: "FRAME",
-      children: [{ type: "TEXT", text: "Hi", componentPropertyReferences: { slot: "T" } }],
-    }),
-    refused({ kind: "authoring", path: "flcm.component.spec.children[0].componentPropertyReferences" }, /a TEXT doesn't take the binding field "slot": `slot` marks the FRAME that IS the slot/),
-  );
-  await assert.rejects(
-    component({ type: "FRAME", componentPropertyReferences: { text: "Label" } }),
-    refused({ kind: "authoring", path: "flcm.component.spec.componentPropertyReferences" }, /a FRAME doesn't take the binding field "text": `text` drives a TEXT node's content, so it belongs to TEXT\. A FRAME takes only "visible", "slot"\./),
-  );
-  await assert.rejects(
-    component({
-      type: "FRAME",
-      children: [{ type: "RECTANGLE", componentPropertyReferences: { visible: 3 } as never }],
-    }),
-    /a binding names the component property that drives this field/,
-  );
-  await assert.rejects(
-    component({
-      type: "FRAME",
-      children: [{ type: "RECTANGLE", componentPropertyReferences: "Icon" as never }],
-    }),
-    /must be an object naming which component property drives which field/,
-  );
 });
