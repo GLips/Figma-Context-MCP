@@ -90,8 +90,10 @@ export function retargetSizingDiagnostics(from: SizingNode, to: SizingNode): voi
   for (const miss of misses) if (miss.node === from) miss.node = to;
 }
 
+type SizeBoundsReading = Pick<SizingNode, "minWidth" | "maxWidth" | "minHeight" | "maxHeight">;
+
 // The min/max that clamps a requested size, if one does. A clamp is a warning at finish, not a refusal.
-function clampingBound(node: SizingNode, axis: "width" | "height", requested: number): "minWidth" | "maxWidth" | "minHeight" | "maxHeight" | undefined {
+function clampingBound(node: SizeBoundsReading, axis: "width" | "height", requested: number): "minWidth" | "maxWidth" | "minHeight" | "maxHeight" | undefined {
   const [min, max] = axis === "width" ? ["minWidth", "maxWidth"] as const : ["minHeight", "maxHeight"] as const;
   return node[min] != null && requested < node[min]! ? min : node[max] != null && requested > node[max]! ? max : undefined;
 }
@@ -117,22 +119,32 @@ export function resizeToPlannedSize(
   requests.set(node.id, { node, width: size.width, height: size.height });
   for (const axis of ["width", "height"] as const) {
     if (!checks[axis]) continue;
-    const requested = size[axis];
-    // Figma enforces min/max only in auto-layout, so a bound may or may not have clamped.
-    const bound = clampingBound(node, axis, requested);
-    const actual = node[axis];
-    if (Math.abs(actual - requested) <= 0.01) continue;
-    if (bound && Math.abs(actual - node[bound]!) <= 0.01) continue;
-    const message = "asked for " + axis + " " + Number(requested.toFixed(2)) + "; Figma made it " + Number(actual.toFixed(2));
-    if (layout.context.ownWritesLockedBy) {
-      throw new FlcmError("internal", message + ", and inside an instance flcm should have known before writing that Figma wouldn't take this size.", {
-        node: { type: node.type, name: node.name, id: node.id },
-      });
-    }
-    misses.push({ node, prop: axis, authored: requested, realized: actual, message });
+    const requested = size[axis], actual = node[axis];
+    const miss = judgeResizeReadBack(node, axis, requested, actual, !!layout.context.ownWritesLockedBy);
+    if (!miss) continue;
+    if (miss.kind === "internal") throw new FlcmError("internal", miss.text, { node: { type: node.type, name: node.name, id: node.id } });
+    misses.push({ node, prop: axis, authored: requested, realized: actual, message: miss.text });
     // The miss stays a warning; the finalizer accepts this value, and fails only if it moves again.
     concedeRealization(node, { kind: "write-time-resize-miss", axis, realized: actual });
   }
+}
+
+/**
+ * One axis of a planned resize, read back: nothing when Figma made the size asked or the one a
+ * min/max clamps it to; otherwise the miss. On a layer an instance locks the miss is flcm's own bug,
+ * since the policy let the write through; anywhere else it is a warning.
+ */
+export function judgeResizeReadBack(
+  bounds: SizeBoundsReading, axis: "width" | "height", requested: number, actual: number, lockedByInstance: boolean,
+): { kind: "warning" | "internal"; text: string } | undefined {
+  if (Math.abs(actual - requested) <= 0.01) return undefined;
+  // Figma enforces min/max only in auto-layout, so a bound may or may not have clamped.
+  const bound = clampingBound(bounds, axis, requested);
+  if (bound && Math.abs(actual - bounds[bound]!) <= 0.01) return undefined;
+  const message = "asked for " + axis + " " + Number(requested.toFixed(2)) + "; Figma made it " + Number(actual.toFixed(2));
+  return lockedByInstance
+    ? { kind: "internal", text: message + ", and inside an instance flcm should have known before writing that Figma wouldn't take this size." }
+    : { kind: "warning", text: message };
 }
 /**
  * Put back the size a node showed before a layout-mode flip moved it (a hug that took over, a fill
