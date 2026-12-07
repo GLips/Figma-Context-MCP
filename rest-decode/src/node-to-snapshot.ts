@@ -332,10 +332,14 @@ function decodeVariableModes(
  *   - icon VECTORs at exactly pi/2 and pi, sitting axis-aligned in their AABBs.
  * Read as degrees, all of those are sub-degree nudges that no AABB in the file agrees
  * with.
-
+ *
+ * REST also turns the other way: clockwise-positive, where the plugin and the snapshot are
+ * counterclockwise-positive. An AABB can't tell the sign, so this was grounded against the
+ * plugin (Framelink file, 2026-12-07): a frame the plugin reads at 2.4°, with the matching
+ * `relativeTransform`, exports `rotation: -0.041888`.
  */
 function degreesFromWireRotation(radians: number | undefined): number | undefined {
-  return radians === undefined ? undefined : (radians * 180) / Math.PI;
+  return radians === undefined ? undefined : (-radians * 180) / Math.PI;
 }
 
 function isScalarPropertyValue(value: unknown): value is boolean | string {

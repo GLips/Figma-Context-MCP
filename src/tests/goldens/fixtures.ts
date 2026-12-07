@@ -23,12 +23,13 @@ import type {
  */
 
 /**
- * Degrees a designer would type → the RADIANS the REST wire actually carries (verified
- * live; see `degreesFromWireRotation` in the adapter). Fixtures state the authored angle
+ * Degrees a designer would type (counterclockwise, as the plugin reads them) → the clockwise
+ * RADIANS the REST wire actually carries (verified live; see `degreesFromWireRotation` in the
+ * adapter). Fixtures state the authored angle
  * so they stay readable, and convert here so the bytes are the bytes Figma sends — which
  * is what makes the adapter's unit conversion something these goldens can gate.
  */
-const wireRotation = (degrees: number): number => (degrees * Math.PI) / 180;
+const wireRotation = (degrees: number): number => (-degrees * Math.PI) / 180;
 
 // Only the fields the transform reads are populated; the Figma node type is a
 // deeply discriminated union, so we cast through unknown as the existing tests do.
