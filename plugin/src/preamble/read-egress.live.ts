@@ -4,15 +4,14 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock, seedVariables, seedStyle } from "../../harness/figma-mock.mjs";
+import { createLiveStyle, createLiveVariables } from "./test-support/live-tokens.js";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost, overTheWire } from "./test-support/paste-back.js";
 import { TOKEN_ENTRY_MARK } from "./token-mark.js";
 
 function setup() {
-  const figma = createFigmaMock();
   installIdleFlcmHost();
-  return { figma, wire: (value: unknown) => overTheWire(figma, value) };
+  return { wire: (value: unknown) => overTheWire(figma, value) };
 }
 
 test("read objects project wherever returned or logged; authored lookalikes and extracted path strings remain whole", async () => {
@@ -37,7 +36,7 @@ test("read objects project wherever returned or logged; authored lookalikes and 
 });
 
 test("VECTOR reads can move/edit or create a copy, including multiple paths and winding rules", async () => {
-  const { figma } = setup();
+  setup();
   for (const geometry of [
     { d: "M0 0 L8 0 L0 8 Z" },
     { vectorPaths: [{ data: "M0 0 L8 0 L0 8 Z", windingRule: "EVENODD" as const }, { data: "M1 1 L2 2", windingRule: "NONE" as const }] },
@@ -57,20 +56,20 @@ test("VECTOR reads can move/edit or create a copy, including multiple paths and 
 });
 
 test("a retyped marker preserves live children and is never created as content", async () => {
-  const { figma } = setup();
+  setup();
   const parent = await flcm.render({ type: "FRAME", children: [{ type: "TEXT", text: "Keep" }] });
   const live = await figma.getNodeByIdAsync(parent.id);
   const child = live.children[0];
   const marker = { elided: { children: 42 } };
   await flcm.render({ id: parent.id, children: [marker as any] });
-  assert.deepEqual(live.children, [child]);
+  assert.deepEqual(live.children.map((n: any) => n.id), [child.id]);
   await assert.rejects(flcm.render(marker as any), { kind: "authoring", path: "flcm.render.spec", message: /an `elided` marker is valid only inside a children array/ });
   await assert.rejects(flcm.render({ id: parent.id, children: [{ elided: {} } as any] }), { kind: "authoring", path: "flcm.render.spec.children[0].type", message: /must be FRAME, TEXT/ });
-  assert.deepEqual(live.children, [child]);
+  assert.deepEqual(live.children.map((n: any) => n.id), [child.id]);
 });
 
 test("blend modes, constraints and clipping read back in authorable fields", async () => {
-  const { figma } = setup();
+  setup();
   const original = await flcm.render({ type: "FRAME", width: 80, height: 60, clip: true, mixBlendMode: "multiply", constraints: { x: "right", y: "bottom" } });
   const { node } = await flcm.get(original);
   assert.equal(node.clip, true);
@@ -86,34 +85,38 @@ test("blend modes, constraints and clipping read back in authorable fields", asy
 });
 
 test("a paint style reads as a style reference in the authoring field, id only when unresolved", async () => {
-  const { figma, wire } = setup();
+  const { wire } = setup();
   const original = await flcm.render({ type: "RECTANGLE", fill: "#123456" });
   const live = await figma.getNodeByIdAsync(original.id);
-  live.fillStyleId = "missing-style";
+  const style = await createLiveStyle({ type: "PAINT", name: "Brand", paints: [{ type: "SOLID", color: { r: 0x12 / 255, g: 0x34 / 255, b: 0x56 / 255 } }] });
+  await live.setFillStyleIdAsync(style.id);
+  // A deleted style is one the read can't resolve.
+  style.remove();
   const { node } = await flcm.get(original);
-  assert.deepEqual(node.fill, { style: "missing-style", value: "#123456" });
-  assert.deepEqual((await wire(node)).fill, { style: "missing-style", value: "#123456" });
+  // live-unverified: a node keeps a deleted local style's id, and getStyleByIdAsync then answers null
+  assert.deepEqual(node.fill, { style: style.id, value: "#123456" });
+  assert.deepEqual((await wire(node)).fill, { style: style.id, value: "#123456" });
 });
 
 test("inherited instance echoes survive verb copies and JSON round-trips without source metadata", async () => {
-  const { figma } = setup();
+  setup();
   const component = await flcm.component({ type: "FRAME", children: [{ type: "FRAME", children: [{ type: "TEXT", text: "Before" }] }] });
   const instance = await flcm.render({ type: "INSTANCE", componentId: component.id });
   const parent = await flcm.render({ type: "FRAME" });
   const { node } = await flcm.get(instance);
   const live = await figma.getNodeByIdAsync(instance.id);
-  const children = [...live.children];
+  const children = live.children.map((n: any) => n.id);
   const first = await flcm.append(parent, node);
   const copy = await flcm.append(parent, first);
   const third = await flcm.append(parent, JSON.parse(JSON.stringify(copy)));
   assert.equal(third.id, instance.id);
-  assert.deepEqual(live.children, children);
+  assert.deepEqual(live.children.map((n: any) => n.id), children);
   const withoutSource = JSON.parse(JSON.stringify(node), (key, value) => key === "readOnlySource" ? undefined : value);
   await flcm.append(parent, withoutSource);
-  assert.deepEqual(live.children, children);
+  assert.deepEqual(live.children.map((n: any) => n.id), children);
   for (const child of [{ type: "TEXT", text: "New" }, { id: "foreign", type: "TEXT" }, { ...node.children![0], children: [{ id: "foreign" }] }]) {
     await assert.rejects(flcm.append(parent, { ...node, children: [child] } as any), /must belong to this instance/);
-    assert.deepEqual(live.children, children);
+    assert.deepEqual(live.children.map((n: any) => n.id), children);
   }
 });
 
@@ -130,7 +133,7 @@ test("hidden nodes report visible false in get, predicates and slim handles", as
 });
 
 test("warnings are stripped from placement specs and edit deltas", async () => {
-  const { figma, wire } = setup();
+  const { wire } = setup();
   const r = await flcm.render({ type: "FRAME", width: 100, height: 100 });
   const diagnostic = { id: r.id, message: "stale diagnostic" };
   const moved = await flcm.render({ ...r, warnings: [diagnostic] });
@@ -143,7 +146,7 @@ test("warnings are stripped from placement specs and edit deltas", async () => {
 
 test("designTokens entries leave the run marked by identity, wherever they're returned, and stay plain in the script", async () => {
   const { wire } = setup();
-  seedVariables({
+  await createLiveVariables({
     collection: "Brand",
     modes: ["Light"],
     variables: [
@@ -151,14 +154,18 @@ test("designTokens entries leave the run marked by identity, wherever they're re
       { name: "space/md", type: "FLOAT", values: { Light: 12 } },
     ],
   });
-  seedStyle({ type: "PAINT", name: "Surface", paints: [{ type: "SOLID", color: { r: 1, g: 1, b: 1 }, opacity: 1, visible: true, blendMode: "NORMAL" }] });
+  await createLiveStyle({ type: "PAINT", name: "Surface", paints: [{ type: "SOLID", color: { r: 1, g: 1, b: 1 }, opacity: 1, visible: true, blendMode: "NORMAL" }] });
   const tokens = await flcm.designTokens();
-  const [brand, space] = tokens.variables;
+  // The file may hold tokens of its own beside these.
+  const ours = (type: string) => tokens.variables.find((v) => v.collection === "Brand" && v.type === type)!;
+  const [brand, space] = [ours("COLOR"), ours("FLOAT")];
   assert.equal(TOKEN_ENTRY_MARK in brand, false);
 
   const out = await wire({ all: tokens, kept: tokens.variables.filter((v) => v === space), found: brand, copy: { ...brand } });
-  assert.deepEqual(out.all.variables.map((v: any) => v[TOKEN_ENTRY_MARK]), ["variable", "variable"]);
-  assert.equal(out.all.styles[0][TOKEN_ENTRY_MARK], "style");
+  assert.ok(out.all.variables.length >= 2);
+  assert.ok(out.all.variables.every((v: any) => v[TOKEN_ENTRY_MARK] === "variable"));
+  assert.ok(out.all.styles.length >= 1);
+  assert.ok(out.all.styles.every((s: any) => s[TOKEN_ENTRY_MARK] === "style"));
   assert.equal(out.kept[0][TOKEN_ENTRY_MARK], "variable");
   assert.equal(out.found[TOKEN_ENTRY_MARK], "variable");
   // A copy the agent built is its own data, even though it looks exactly like an entry.

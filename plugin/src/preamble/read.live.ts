@@ -7,12 +7,10 @@ import { specNode } from "../../harness/spec-node.js";
 // key/count) on not-found or ambiguous, so a blind agent never silently acts on the wrong node.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { render } from "./structure.js";
 import { resolveTarget } from "./target.js";
 
 test("resolves the SAME node from its key, bare id, and a handle", async () => {
-  createFigmaMock();
   const out = await render({
     type: "FRAME",
     key: "root",
@@ -26,25 +24,21 @@ test("resolves the SAME node from its key, bare id, and a handle", async () => {
 });
 
 test("a not-found target throws, naming the target", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", key: "root", children: [{ type: "RECTANGLE", key: "card" }] });
   await assert.rejects(() => resolveTarget("ghost"), /no node found.*ghost/s);
 });
 
 test("an id-shaped target to a deleted/absent node fails loud", async () => {
-  createFigmaMock();
   await assert.rejects(() => resolveTarget("99:99"), /no live node has the id "99:99".*flcm\.find/s);
 });
 
 test("a duplicated key throws, naming the key and the count", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", key: "a", children: [{ type: "RECTANGLE", key: "dup" }] });
   await render({ type: "FRAME", key: "b", children: [{ type: "RECTANGLE", key: "dup" }] });
   await assert.rejects(() => resolveTarget("dup"), /ambiguous.*2 nodes.*dup/s);
 });
 
 test("a key spelled like a node id is refused, so a bare id string always resolves by id", async () => {
-  createFigmaMock();
   const out = await render({
     type: "FRAME",
     key: "root",
@@ -56,7 +50,6 @@ test("a key spelled like a node id is refused, so a bare id string always resolv
 });
 
 test("`within` scopes the key scan to a subtree, disambiguating a page-wide clash", async () => {
-  createFigmaMock();
   const a = await render({
     type: "FRAME",
     key: "a",

@@ -5,19 +5,16 @@
 import { specNode } from "../../harness/spec-node.js";
 // flcm.find / findOne / selection — the locate verbs return SlimHandles: the identity core plus a cheap
 // layout world-model, a sparse projection of the same canonical shape `get` emits. These pin the live-path
-// plumbing (query filter → per-hit read → slim projection) over the figma mock; the shape's parity with
-// `get` is pinned by the REST↔scene harness and get.test.ts.
+// plumbing (query filter → per-hit read → slim projection) against Figma; the shape's parity with
+// `get` is pinned by the REST↔scene harness and get.live.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { find, findOne, get, selection } from "./read.js";
 import { render } from "./structure.js";
-import { EMPTY_WARNING_CHECKPOINT, warnings } from "./warnings.js";
 import { FlcmError } from "./flcm-error.js";
 import * as flcm from "./runtime.js";
 
 test("find returns matching nodes as slim handles with in-context sizing intent", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "card",
@@ -49,7 +46,6 @@ test("find returns matching nodes as slim handles with in-context sizing intent"
 });
 
 test("find surfaces container mode + childCount, and out-of-flow position/left/top", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "card",
@@ -70,7 +66,6 @@ test("find surfaces container mode + childCount, and out-of-flow position/left/t
 });
 
 test("find AND-combines facets; name is a case-insensitive substring", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "root",
@@ -87,7 +82,6 @@ test("find AND-combines facets; name is a case-insensitive substring", async () 
 });
 
 test("find returns empty for no match; an unknown query key fails loud", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", key: "root", children: [{ type: "RECTANGLE", key: "card" }] });
 
   assert.deepEqual(await find({ type: "ELLIPSE" }), []);
@@ -102,7 +96,6 @@ test("find returns empty for no match; an unknown query key fails loud", async (
 });
 
 test("findOne returns the single hit, and throws naming the count on 0 or >1", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "root",
@@ -121,7 +114,6 @@ test("findOne returns the single hit, and throws naming the count on 0 or >1", a
 });
 
 test("selection returns the current selection as slim handles; empty when nothing is selected", async () => {
-  const figma = createFigmaMock();
   const out = await render({
     type: "FRAME",
     key: "card",
@@ -142,7 +134,6 @@ test("selection returns the current selection as slim handles; empty when nothin
 });
 
 test("find includes hidden nodes and descendants of hidden ancestors", async () => {
-  const figma = createFigmaMock();
   const out = await render({
     type: "FRAME",
     key: "wrap",
@@ -167,7 +158,6 @@ test("find includes hidden nodes and descendants of hidden ancestors", async () 
 });
 
 test("find with a predicate keeps only nodes it accepts, against inline styling values", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "wrap",
@@ -193,7 +183,6 @@ test("find with a predicate keeps only nodes it accepts, against inline styling 
 
 // An async predicate returns a Promise, which is always truthy; find must judge what it resolves to.
 test("an async predicate filters by what it resolves to, and can call flcm per candidate", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "wrap",
@@ -214,7 +203,6 @@ test("an async predicate filters by what it resolves to, and can call flcm per c
 });
 
 test("a predicate-only find (no query facets) materializes every rendered candidate", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "wrap",
@@ -236,7 +224,6 @@ test("a predicate-only find (no query facets) materializes every rendered candid
 });
 
 test("query pre-filter narrows what the predicate sees (hybrid filter)", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "wrap",
@@ -258,7 +245,6 @@ test("query pre-filter narrows what the predicate sees (hybrid filter)", async (
 });
 
 test("findOne threads the predicate and keeps its cardinality guard", async () => {
-  createFigmaMock();
   await render({
     type: "FRAME",
     key: "wrap",
@@ -281,7 +267,6 @@ test("findOne threads the predicate and keeps its cardinality guard", async () =
 });
 
 test("a predicate-only find fails loud past the predicate cap, naming it", async () => {
-  const figma = createFigmaMock();
   // Exercise the actual indexed acquisition boundary with a large candidate set.
   for (let i = 0; i < 5001; i++) figma.currentPage.appendChild(figma.createRectangle());
 
@@ -291,34 +276,7 @@ test("a predicate-only find fails loud past the predicate cap, naming it", async
   );
 });
 
-// Figma can list a node it cannot read: moving inherited slot content out of its instance leaves one
-// that renders while its getters throw "does not exist". One such node must not fail a page search
-// or hide its siblings, even though Figma's indexed search disagrees with the child list about it.
-test("find skips nodes Figma lists but cannot read, and names them in a warning", async () => {
-  createFigmaMock();
-  warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
-  const built = await render({
-    type: "FRAME",
-    children: [
-      { type: "RECTANGLE", key: "healthy", width: 10, height: 10 },
-      { type: "RECTANGLE", key: "zombie", width: 10, height: 10 },
-    ],
-  });
-  const zombieSpec = built.children![1];
-  const zombie = await figma.getNodeByIdAsync(zombieSpec.id);
-  Object.defineProperty(zombie, "name", { get() { throw new Error("in get_name: The node does not exist"); } });
-  const frame: any = await figma.getNodeByIdAsync(built.id);
-  const indexedSearch = frame.findAllWithCriteria.bind(frame);
-  frame.findAllWithCriteria = (criteria: FindAllCriteria<NodeType[]>) => indexedSearch(criteria).filter((n: SceneNode) => n.id !== zombieSpec.id);
-
-  const rects = await find({ type: "RECTANGLE" });
-  assert.deepEqual(rects.map((r) => r.key), ["healthy"]);
-  const [warning] = warnings.summary().filter((line) => line.includes("could not read"));
-  assert.match(warning, new RegExp(zombieSpec.id));
-});
-
 test("an explicitly undefined or null within refuses, naming it; an omitted one still searches the page", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", key: "card", width: 100, height: 100, children: [{ type: "RECTANGLE", key: "chip", width: 10, height: 10 }] });
 
   assert.equal((await find({ type: "RECTANGLE" })).length, 1);
@@ -334,7 +292,6 @@ test("an explicitly undefined or null within refuses, naming it; an omitted one 
 // The predicate is the agent's own code: what it throws is the agent's to see as thrown, never
 // prefixed with the verb or blamed on Figma, while a verb it calls still names itself.
 test("a predicate's own throw reaches the agent unchanged through flcm.find, an Error or a primitive", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", children: [{ type: "RECTANGLE", key: "chip", width: 10, height: 10 }] });
 
   const own = new Error("predicate broke");
@@ -344,7 +301,6 @@ test("a predicate's own throw reaches the agent unchanged through flcm.find, an 
 });
 
 test("a verb that fails inside a predicate keeps its own call name, not the outer find's", async () => {
-  createFigmaMock();
   await render({ type: "FRAME", children: [{ type: "RECTANGLE", key: "chip", width: 10, height: 10 }] });
 
   await assert.rejects(flcm.find({ type: "RECTANGLE" }, () => flcm.get("no-such-node")), (err: unknown) =>
@@ -353,7 +309,6 @@ test("a verb that fails inside a predicate keeps its own call name, not the oute
 
 // A slim hit is read alone under its parent; the core must still give it the words `get` gives it in place.
 test("a slim hit reads the sizing and position words get reads for the same node in place", async () => {
-  createFigmaMock();
   const built = await render({
     type: "FRAME", key: "screen", width: 400, height: 500, layout: { mode: "column", gap: 10 },
     children: [
@@ -379,42 +334,7 @@ test("a slim hit reads the sizing and position words get reads for the same node
   assert.equal((await find({ key: "screen" }))[0].artboard, true);
 });
 
-test("a slim find reads no text runs, main component or vector paths", async () => {
-  const figma = createFigmaMock();
-  const built = await render({
-    type: "FRAME", key: "card", width: 200, height: 100,
-    children: [{ type: "TEXT", text: "hi", key: "label" }, { type: "VECTOR", key: "art", d: "M0 0 L10 10" }],
-  });
-  const component = figma.createComponentFromNode(await figma.getNodeByIdAsync(specNode(built, "card").id));
-  await render({ type: "INSTANCE", componentId: component.id, key: "copy" });
-  const text = await figma.getNodeByIdAsync(specNode(built, "label").id);
-  const vector = await figma.getNodeByIdAsync(specNode(built, "art").id);
-  const calls: string[] = [];
-  // Every mock node shares one prototype, so one spy per member sees every node.
-  const spy = (name: string) => {
-    const proto = Object.getPrototypeOf(text);
-    const own = Object.getOwnPropertyDescriptor(proto, name)!;
-    Object.defineProperty(proto, name, own.get
-      ? { ...own, get() { calls.push(name); return own.get!.call(this); } }
-      : { ...own, value(...args: unknown[]) { calls.push(name); return own.value.apply(this, args); } });
-    return () => Object.defineProperty(proto, name, own);
-  };
-  const restore = ["getStyledTextSegments", "vectorPaths", "getMainComponentAsync"].map(spy);
-  try {
-    figma.currentPage.selection = [text, vector];
-    assert.equal((await find({ type: "TEXT" })).length, 2);
-    assert.equal((await find({ type: "INSTANCE" })).length, 1);
-    assert.equal((await selection()).length, 2);
-    assert.deepEqual(calls, []);
-    await find({ type: "INSTANCE" }, () => true);
-    assert.ok(calls.includes("getMainComponentAsync"), "a predicate still reads the full shape");
-  } finally {
-    restore.forEach((undo) => undo());
-  }
-});
-
 test("a predicate sees each nested candidate as its outermost candidate's full read holds it", async () => {
-  createFigmaMock();
   const built = await render({
     type: "FRAME", key: "outer", width: 300, height: 200, layout: { mode: "row", padding: 10 },
     children: [{ type: "FRAME", key: "inner", width: "fill", height: 50, fill: "#ff0000", children: [

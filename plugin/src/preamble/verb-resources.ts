@@ -50,15 +50,7 @@ export interface LoadedTreeResources extends LoadedResources {
 // lookups, never a host round trip), and again in the verb's gate (gateTreeResources), against the
 // document as it stands at the seal, which is the plan the build walk gets.
 //
-// Fonts and images both settle BEFORE this resolves or rejects (hand-rolled: the tsconfig lib pins
-// the QuickJS floor below ES2020's allSettled). A fail-fast Promise.all would release the verb's
-// queue slot while the sibling await is still in flight — the next verb's prepare could then issue
-// a second image request beside the orphaned one, breaking "one in-flight fetch per run" (the host
-// comment relies on it). A separate `failed` flag, not a sentinel on the reason: a promise can
-// legally reject with undefined, and mistaking that for success would carry a missing resource map
-// into the SEALED apply span. Both catch handlers attach before either await — attaching the second
-// only after the first settles would leave an early font rejection briefly unhandled and mis-order
-// which failure wins.
+// Fonts and images both settle BEFORE this resolves or rejects (settleBothOrFirstFailure).
 export async function loadTreeResources(tree: WriteNode): Promise<LoadedTreeResources> {
   const live = await loadLiveTree(tree);
   const targets = createResolvedTargets();
@@ -73,21 +65,7 @@ export async function loadTreeResources(tree: WriteNode): Promise<LoadedTreeReso
     live.loaded.tokens,
     await resolveTokenRefs(collectTokenRefs([...trees, ...needs.fontNeeds.map((n) => n.patch)])),
   );
-  let failed = false;
-  let firstFailure: unknown;
-  const settled = <V>(p: Promise<V>) =>
-    p.catch((err: unknown) => {
-      if (!failed) {
-        failed = true;
-        firstFailure = err;
-      }
-      return undefined as unknown as V;
-    });
-  const settledImages = settled(fetchImagesForTrees(trees));
-  const settledFonts = settled(loadAllFonts());
-  const images = await settledImages;
-  const fonts = await settledFonts;
-  if (failed) throw firstFailure;
+  const [images, fonts] = await settleBothOrFirstFailure(fetchImagesForTrees(trees), loadAllFonts());
   // Categories last of the three: resolving one can CREATE a file-scoped category, so a tree whose
   // image or font load was going to fail anyway never creates one to be cleaned up again.
   await resolveAnnotationCategories();
@@ -101,6 +79,36 @@ export async function loadTreeResources(tree: WriteNode): Promise<LoadedTreeReso
     if (!needs.fontNeeds.length) return own;
     return { ...own, ...(await loadFontsForTextEdits(needs.fontNeeds, [], tokens)) };
   }
+}
+
+/**
+ * Both loads, once both have settled, or the earlier of their failures. Hand-rolled: the tsconfig
+ * lib pins the QuickJS floor below ES2020's allSettled.
+ *
+ * A fail-fast Promise.all would release the verb's queue slot while the sibling await is still in
+ * flight, so the next verb's prepare could issue a second image request beside the orphaned one,
+ * breaking "one in-flight fetch per run" (the host comment relies on it). A separate `failed` flag,
+ * not a sentinel on the reason: a promise can legally reject with undefined, and mistaking that for
+ * success would carry a missing resource map into the SEALED apply span. Both catch handlers attach
+ * before either await: attaching the second only after the first settles would leave an early
+ * rejection briefly unhandled and mis-order which failure wins.
+ */
+export async function settleBothOrFirstFailure<A, B>(first: Promise<A>, second: Promise<B>): Promise<[A, B]> {
+  let failed = false;
+  let firstFailure: unknown;
+  const settled = <V>(p: Promise<V>) =>
+    p.catch((err: unknown) => {
+      if (!failed) {
+        failed = true;
+        firstFailure = err;
+      }
+      return undefined as unknown as V;
+    });
+  const settledFirst = settled(first);
+  const settledSecond = settled(second);
+  const results: [A, B] = [await settledFirst, await settledSecond];
+  if (failed) throw firstFailure;
+  return results;
 }
 
 /**
