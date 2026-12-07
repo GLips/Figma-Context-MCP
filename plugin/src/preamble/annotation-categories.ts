@@ -71,8 +71,15 @@ export async function resolveAnnotationCategories(): Promise<void> {
  * leftover is named rather than silently kept.
  */
 export function removeFailedAnnotationCategories(cause: unknown): unknown {
+  const created = createdCategories;
+  createdCategories = [];
+  return removeAnnotationCategoriesAfterFailure(created, cause);
+}
+
+/** removeFailedAnnotationCategories over the categories it is given, which a pure test can hand it. */
+export function removeAnnotationCategoriesAfterFailure(categories: readonly Pick<AnnotationCategory, "label" | "remove">[], cause: unknown): unknown {
   const unremoved: string[] = [];
-  for (const category of createdCategories) {
+  for (const category of categories) {
     const label = category.label;
     try {
       category.remove();
@@ -80,7 +87,6 @@ export function removeFailedAnnotationCategories(cause: unknown): unknown {
       unremoved.push(`${JSON.stringify(label)} (${describeFailure(err)})`);
     }
   }
-  createdCategories = [];
   if (!unremoved.length) return cause;
   return appendToFailure(cause, `The exception is annotation categories this call created that could not be removed, so these are still in the file: ${unremoved.join(", ")}; delete them in Figma if unwanted.`);
 }
