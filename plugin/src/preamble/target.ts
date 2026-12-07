@@ -45,7 +45,7 @@ function hasId(value: unknown): value is { id: string } {
 }
 
 // getNodeByIdAsync, treating a removed node as absent (the live API already returns null for removed; the
-// guard keeps the mock and any stale reference honest). Async because the manifest declares
+// guard keeps any stale reference honest). Async because the manifest declares
 // `documentAccess: dynamic-page` — the sync getNodeById throws under it — which is what makes every
 // target-taking verb below async. Cast to SceneNode — every resolvable target is one in practice, and the
 // read/edit verbs that consume this operate on scene nodes.

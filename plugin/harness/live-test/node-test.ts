@@ -8,7 +8,7 @@
 // as the run's result.
 //
 // Every test starts on an empty scratch page and leaves the file as it found it: what it added
-// (pages, nodes on the scratch page, local variable collections and styles) is removed after it,
+// (pages, nodes on the scratch page, local variable collections, styles and annotation categories) is removed after it,
 // pass or fail. The scratch page itself goes when the file ends, or in the runner's sweep when a
 // run dies partway. Negative space: a test that edits the person's own nodes is not undone, so a
 // live test touches only what it made.
@@ -66,6 +66,7 @@ interface FileBaseline {
   pages: Set<string>;
   collections: Set<string>;
   styles: Set<string>;
+  annotationCategories: Set<string>;
 }
 
 async function localStyles(): Promise<BaseStyle[]> {
@@ -83,6 +84,7 @@ async function readBaseline(): Promise<FileBaseline> {
     pages: new Set(figma.root.children.map((page) => page.id)),
     collections: new Set((await figma.variables.getLocalVariableCollectionsAsync()).map((c) => c.id)),
     styles: new Set((await localStyles()).map((style) => style.id)),
+    annotationCategories: new Set((await figma.annotations.getAnnotationCategoriesAsync()).map((c) => c.id)),
   };
 }
 
@@ -94,6 +96,8 @@ async function restoreBaseline(baseline: FileBaseline, scratch: PageNode): Promi
   for (const collection of await figma.variables.getLocalVariableCollectionsAsync())
     if (!baseline.collections.has(collection.id)) collection.remove();
   for (const style of await localStyles()) if (!baseline.styles.has(style.id)) style.remove();
+  for (const category of await figma.annotations.getAnnotationCategoriesAsync())
+    if (!baseline.annotationCategories.has(category.id)) category.remove();
 }
 
 async function runHooks(list: Hook[]): Promise<void> {

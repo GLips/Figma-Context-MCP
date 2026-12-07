@@ -560,7 +560,7 @@ async function sceneSubtreeToSnapshot(
   }
 
   const childSpace = spaceUnder(type, fields);
-  // `in` as well as the type: a fixture or the mock may leave an empty container's list out, and a
+  // `in` as well as the type: a fixture may leave an empty container's list out, and a
   // container without one reads differently from an empty one (see `children` below).
   const hasChildList = sceneTypeDeclares(type, "children") && "children" in node;
   const listed = hasChildList ? readableChildren(node) : [];

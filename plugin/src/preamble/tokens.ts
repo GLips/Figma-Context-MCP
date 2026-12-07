@@ -474,23 +474,19 @@ export class TokenLookups {
 /** One enabled library collection and its variables, or null for one the user can't open. */
 export interface LibraryCollectionListing { collection: LibraryVariableCollection; variables: LibraryVariable[] | null }
 
-// Keyed by the teamLibrary object, so a test's fresh mock lists afresh. Live, the preamble is evaluated
-// anew for every run, so this lasts one run: short enough that the enabled set can't change under it.
-const libraryListings = new WeakMap<object, Promise<LibraryCollectionListing[]>>();
+// Live, the preamble is evaluated anew for every run, so this lasts one run: short enough that the
+// enabled set can't change under it.
+let libraryListing: Promise<LibraryCollectionListing[]> | undefined;
 
 /** Every enabled library collection's variables, listed once per run — it rides the network. */
 export function enabledLibraryListing(): Promise<LibraryCollectionListing[]> {
   const teamLibrary = figma.teamLibrary;
-  let listing = libraryListings.get(teamLibrary);
-  if (!listing) {
-    listing = (async () => {
-      const collections = await teamLibrary.getAvailableLibraryVariableCollectionsAsync();
-      const lists = await Promise.all(collections.map((c) => teamLibrary.getVariablesInLibraryCollectionAsync(c.key).catch(() => null)));
-      return collections.map((collection, i) => ({ collection, variables: lists[i] }));
-    })();
-    libraryListings.set(teamLibrary, listing);
-  }
-  return listing;
+  libraryListing ??= (async () => {
+    const collections = await teamLibrary.getAvailableLibraryVariableCollectionsAsync();
+    const lists = await Promise.all(collections.map((c) => teamLibrary.getVariablesInLibraryCollectionAsync(c.key).catch(() => null)));
+    return collections.map((collection, i) => ({ collection, variables: lists[i] }));
+  })();
+  return libraryListing;
 }
 
 // Grid styles are left out: nothing flcm writes binds one, and every field read here is a host call,

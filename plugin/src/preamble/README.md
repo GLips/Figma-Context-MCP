@@ -18,4 +18,4 @@ Paint and effect helpers return reusable values. CSS strings compile through `cs
 
 ## Checks
 
-Run `pnpm validate` at the repository root. It includes plugin type-checks, behavior tests, the zod-free preamble build, and generated-document drift checks. Tests use `plugin/harness/figma-mock.mjs`; the live harness remains available for Figma-specific verification.
+Run `pnpm validate` at the repository root. It includes plugin type-checks, behavior tests, the zod-free preamble build, and generated-document drift checks. Pure-logic tests run in Node; anything Figma decides is a `*.live.ts` test, run against real Figma with `pnpm test:live` (see `plugin/harness/README.md`).

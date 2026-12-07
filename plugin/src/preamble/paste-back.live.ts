@@ -6,22 +6,13 @@
 // read of a component, an instance and a slot each place back unchanged, whether pasted within the
 // call or as the JSON an earlier call's output carried. An echoed binding is the risk: read as a new
 // one, it has no declaring component and the paste is refused.
-import { test, beforeEach, afterEach } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createLiveStyle, createLiveVariables } from "./test-support/live-tokens.js";
 import { stableStringify } from "@framelink/core";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost, overTheWire, restatableWords, PAINT_ROUND_TRIP_FIXTURES, EFFECT_ROUND_TRIP_FIXTURES, LENGTH_ROUND_TRIP_FIXTURES } from "./test-support/paste-back.js";
 
-// A note's category is created in the file when it has none of that name, and the live runner
-// removes only the nodes, variables and styles a test adds.
-let categoriesBefore = new Set<string>();
-beforeEach(async () => {
-  categoriesBefore = new Set((await figma.annotations.getAnnotationCategoriesAsync()).map((category) => category.id));
-});
-afterEach(async () => {
-  for (const category of await figma.annotations.getAnnotationCategoriesAsync()) if (!categoriesBefore.has(category.id)) category.remove();
-});
 
 async function chipOnHolder() {
   installIdleFlcmHost();

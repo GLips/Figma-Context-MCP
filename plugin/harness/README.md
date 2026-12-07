@@ -25,7 +25,7 @@ everything the run made, however it ends). Each run returns every test's outcome
 Inside a run:
 
 - Each test starts on an empty scratch page, which is the current page. Whatever it adds (pages,
-  nodes, local variable collections, local styles) is removed after it, pass or fail. The scratch page
+  nodes, local variable collections, local styles, annotation categories) is removed after it, pass or fail. The scratch page
   goes when the file ends, or in the runner's sweep if the run dies partway.
 - `figma` is the real API, and refuses assignment: the plugin shares that object, so a test can't
   replace a `figma.*` member to inject a fault. Test the logic behind it pure instead.

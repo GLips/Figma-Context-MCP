@@ -183,7 +183,7 @@ export function isInheritedSlotContent(node: ParentedNode & { id: string }): boo
 }
 
 // The wire key a FRAME's `componentPropertyReferences` carries when it IS a slot property's frame —
-// the one spelling the binding writers (component.ts), the mock, and the slot predicate below share.
+// the one spelling the binding writers (component.ts) and the slot predicate below share.
 export const SLOT_CONTENT_WIRE_KEY = "slotContentId";
 
 // The key Figma actually stores each binding field under. The author writes the READ's spelling on

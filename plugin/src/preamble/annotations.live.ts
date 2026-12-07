@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { specNode } from "../../harness/spec-node.js";
-import { test, beforeEach, afterEach } from "node:test";
+import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { get, find, selection } from "./read.js";
@@ -14,16 +14,12 @@ import { render, clone } from "./structure.js";
 import { component } from "./component.js";
 import type { FlcmError } from "./flcm-error.js";
 
-// Annotation categories belong to the file, and the live runner restores only pages, variables and
-// styles, so each test counts and removes just the categories it added.
+// The file may hold categories of its own; a test counts only those it added.
 let categoriesBefore = new Set<string>();
 const addedCategories = async () =>
   (await figma.annotations.getAnnotationCategoriesAsync()).filter((category) => !categoriesBefore.has(category.id));
 beforeEach(async () => {
   categoriesBefore = new Set((await figma.annotations.getAnnotationCategoriesAsync()).map((category) => category.id));
-});
-afterEach(async () => {
-  for (const category of await addedCategories()) category.remove();
 });
 
 test("a deeply nested task is found and completed, preserving the same-text survivor and its pins", async () => {
