@@ -58,6 +58,7 @@ await defineLiveProbe({
     const failed: string[] = [];
     let passed = 0;
     let skipped = 0;
+    const todos: string[] = [];
     for (const file of files) {
       const code = await bundleLiveTestFile(file, {
         scratchPageName: probe.nodeName(`scratch page for ${shown(file)}`),
@@ -78,6 +79,12 @@ await defineLiveProbe({
           skipped++;
           continue;
         }
+        if (test.outcome === "todo") {
+          const verdict = test.failure === null ? "now passes, so its todo can go" : "still fails";
+          todos.push(`${shown(file)} › ${test.name}: ${verdict} (${test.reason})`);
+          console.log(`  ○ todo, ${verdict}: ${test.name} (${test.reason})`);
+          continue;
+        }
         if (test.outcome === "pass") {
           passed++;
           console.log(`  ✓ ${test.name} (${test.ms}ms)`);
@@ -88,7 +95,10 @@ await defineLiveProbe({
       }
       if (outcomes.some((test) => test.outcome === "fail")) printConsole(reply.console);
     }
-    console.log(`\n${passed} passed, ${failed.length} failed, ${skipped} skipped`);
+    console.log(
+      `\n${passed} passed, ${failed.length} failed, ${todos.length} todo, ${skipped} skipped`,
+    );
+    for (const todo of todos) console.log(`  ○ ${todo}`);
     if (failed.length) probe.fail(`failed:\n${failed.map((name) => `  ${name}`).join("\n")}`);
     return `${passed} live test(s) passed in ${files.length} file(s)`;
   },

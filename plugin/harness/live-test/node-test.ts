@@ -22,6 +22,8 @@ interface RegisteredTest {
   name: string;
   body: TestBody;
   skip: boolean;
+  /** node:test's todo: the test runs and reports, but a failure doesn't fail the run. Its reason names the ticket. */
+  todo: string | null;
   only: boolean;
 }
 
@@ -36,7 +38,8 @@ const hooks = { before: [] as Hook[], after: [] as Hook[], beforeEach: [] as Hoo
 
 export function test(name: string, optionsOrBody: TestOptions | TestBody, maybeBody?: TestBody): void {
   const [options, body] = typeof optionsOrBody === "function" ? [{}, optionsOrBody] : [optionsOrBody, maybeBody!];
-  registered.push({ name, body, skip: !!options.skip || !!options.todo, only: !!options.only });
+  const todo = options.todo ? (typeof options.todo === "string" ? options.todo : "todo") : null;
+  registered.push({ name, body, skip: !!options.skip, todo, only: !!options.only });
 }
 test.skip = (name: string, body: TestBody) => test(name, { skip: true }, body);
 test.only = (name: string, body: TestBody) => test(name, { only: true }, body);
@@ -140,7 +143,8 @@ export async function runLiveTestFile(options: LiveTestFileOptions): Promise<Liv
         failure ??= `cleanup: ${describeFailure(error)}`;
       }
       const ms = Date.now() - started;
-      outcomes.push(failure === null ? { name: entry.name, outcome: "pass", ms } : { name: entry.name, outcome: "fail", ms, failure });
+      if (entry.todo !== null) outcomes.push({ name: entry.name, outcome: "todo", ms, reason: entry.todo, failure });
+      else outcomes.push(failure === null ? { name: entry.name, outcome: "pass", ms } : { name: entry.name, outcome: "fail", ms, failure });
     }
     await runHooks(hooks.after);
   } finally {

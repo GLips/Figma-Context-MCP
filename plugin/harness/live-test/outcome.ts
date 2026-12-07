@@ -16,4 +16,6 @@ export interface LiveTestFileOptions {
 export type LiveTestOutcome =
   | { name: string; outcome: "pass"; ms: number }
   | { name: string; outcome: "skip"; ms: number }
-  | { name: string; outcome: "fail"; ms: number; failure: string };
+  | { name: string; outcome: "fail"; ms: number; failure: string }
+  /** A known gap, named by `reason`: it ran, and `failure` is null once it passes and the todo can go. */
+  | { name: string; outcome: "todo"; ms: number; reason: string; failure: string | null };
