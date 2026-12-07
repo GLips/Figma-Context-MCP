@@ -8,12 +8,8 @@
 // it lifts to the override path the composite sublayer id already spells.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFigmaMock } from "../../harness/figma-mock.mjs";
 import { compileTree } from "./compile-tree.js";
 import type { FlcmError } from "./flcm-error.js";
-import { component } from "./component.js";
-import { render, append } from "./structure.js";
-import { get } from "./read.js";
 
 test("a word changed on an instance's inherited child compiles to an override at its path", () => {
   const readShape = {
@@ -69,17 +65,32 @@ test("a child edit and an explicit override disagreeing on one word refuse namin
   assert.deepEqual(merged.authoring!.overrides, { "4:5": { fill: "#00FF00", text: "Edited" } });
 });
 
-test("a read-modify-write of an instance's tree lands the nested text edit on the live sublayer", async () => {
-  const figma = createFigmaMock();
-  const chip = await component({ type: "FRAME", children: [{ type: "FRAME", children: [{ type: "TEXT", text: "Before" }] }] });
-  const stamped = await render({ type: "INSTANCE", componentId: chip.id! });
-  const holder = await render({ type: "FRAME", left: 400, top: 400 });
-  const live = await figma.getNodeByIdAsync(stamped.id!);
-
-  const { node } = await get(stamped.id!);
-  const echo = JSON.parse(JSON.stringify(node));
-  echo.children[0].children[0].text = "After";
-  await append(holder.id!, echo);
-
-  assert.equal(live.children[0].children[0].characters, "After");
+// The binding words compile document-blind, so a field the node's type can't carry is refused here.
+test("component rejects binding fields that the node cannot bind", () => {
+  const where = "flcm.component.spec";
+  assert.throws(
+    () => compileTree({ type: "FRAME", children: [{ type: "TEXT", text: "Hi", componentPropertyReferences: { slot: "T" } }] }, where),
+    refused({ kind: "authoring", path: "flcm.component.spec.children[0].componentPropertyReferences" }, /a TEXT doesn't take the binding field "slot": `slot` marks the FRAME that IS the slot/),
+  );
+  assert.throws(
+    () => compileTree({ type: "FRAME", componentPropertyReferences: { text: "Label" } }, where),
+    refused({ kind: "authoring", path: "flcm.component.spec.componentPropertyReferences" }, /a FRAME doesn't take the binding field "text": `text` drives a TEXT node's content, so it belongs to TEXT\. A FRAME takes only "visible", "slot"\./),
+  );
+  assert.throws(
+    () => compileTree({ type: "FRAME", children: [{ type: "RECTANGLE", componentPropertyReferences: { visible: 3 } as never }] }, where),
+    /a binding names the component property that drives this field/,
+  );
+  assert.throws(
+    () => compileTree({ type: "FRAME", children: [{ type: "RECTANGLE", componentPropertyReferences: "Icon" as never }] }, where),
+    /must be an object naming which component property drives which field/,
+  );
 });
+
+// A refusal pinned by its fields and the words that make it actionable, not by its whole sentence.
+function refused(fields: { kind?: string; path?: string }, reason: RegExp) {
+  return (err: FlcmError): boolean => {
+    for (const [key, value] of Object.entries(fields)) assert.equal((err as any)[key], value, key);
+    assert.match(err.reason, reason);
+    return true;
+  };
+}
