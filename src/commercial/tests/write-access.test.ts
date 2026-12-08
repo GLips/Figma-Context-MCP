@@ -261,15 +261,18 @@ describe("write authorization", () => {
 
   it("takes a larger allowance from the app, and never one below the built-in", async () => {
     const { app, writeAccess, writeMeter } = await setup();
+    // At the limit with nothing reported yet: the refusal itself asks the app, and the raise it
+    // brings back lets this same call start.
     app.allowance = BUILT_IN_FREE_WRITE_ALLOWANCE + 100;
     spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE);
-    await writeAccess.reportWriteUsage(USER_ID);
     expect(await gateAnswer(writeMeter)).toMatchObject({ kind: "authorized", via: "allowance" });
 
-    // The raise outlasts an outage; an answer below the built-in number changes nothing.
+    // The raise outlasts an outage.
     app.down = true;
     spendAllowance(writeAccess, 99);
     expect(await gateAnswer(writeMeter)).toMatchObject({ kind: "authorized", via: "allowance" });
+
+    // An answer below the built-in number withdraws the raise and lowers nothing further.
     app.down = false;
     app.allowance = 10;
     await writeAccess.reportWriteUsage(USER_ID);
@@ -277,6 +280,14 @@ describe("write authorization", () => {
       kind: "refused",
       allowance: BUILT_IN_FREE_WRITE_ALLOWANCE,
     });
+  });
+
+  it("an app answer below the built-in allowance stops no Write within it", async () => {
+    const { app, writeAccess, writeMeter } = await setup();
+    app.allowance = 10;
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE - 1);
+    await writeAccess.reportWriteUsage(USER_ID);
+    expect(await gateAnswer(writeMeter)).toMatchObject({ kind: "authorized", via: "allowance" });
   });
 
   it("keeps a validated seat writing through an outage and through a rejected re-sign-in", async () => {

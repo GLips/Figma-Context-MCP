@@ -147,16 +147,22 @@ export function applyUsageReportResponse(
   const executions = current.executions
     .map((e) => (reported.has(e.executionId) ? { ...e, reported: true } : e))
     .filter((e) => !e.reported || utcMonthOf(new Date(e.at)) >= month);
+  // Servers sharing the file can have replies land out of order across a month's end: an answer
+  // for an earlier month must not replace the count and allowance already held for a later one.
+  const heldForLaterMonth =
+    current.serverReported !== null && current.serverReported.month > serverMonth;
   return {
     ...ledger,
     [figmaUserId]: {
       executions,
-      serverReported: {
-        month: serverMonth,
-        usedThisMonth: response.usedThisMonth,
-        allowance: response.allowance ?? null,
-        reportedAt: now.toISOString(),
-      },
+      serverReported: heldForLaterMonth
+        ? current.serverReported
+        : {
+            month: serverMonth,
+            usedThisMonth: response.usedThisMonth,
+            allowance: response.allowance ?? null,
+            reportedAt: now.toISOString(),
+          },
     },
   };
 }

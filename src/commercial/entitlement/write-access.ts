@@ -96,14 +96,23 @@ export class WriteAccess {
 
   /**
    * A Plugin Owner refused for the allowance may have just bought a seat, or the app may now give
-   * them a larger allowance: ask for both, each throttled.
+   * them a larger allowance: ask for both at once, each throttled. A usage report already on its
+   * way is waited for, not repeated. Best effort: an answer that can't be fetched or saved leaves
+   * the refusal standing, and must not replace it with an error.
    */
   async recheckRefusedWriteAccess(figmaUserId: string): Promise<void> {
     const now = this.now().getTime();
-    if (now - (this.lastSeatCheckAt.get(figmaUserId) ?? 0) >= REFUSAL_RECHECK_MS)
-      await this.validateSeat(figmaUserId);
-    if (now - (this.lastReportAt.get(figmaUserId) ?? 0) >= REFUSAL_RECHECK_MS)
-      await this.reportWriteUsage(figmaUserId);
+    const seatDue = now - (this.lastSeatCheckAt.get(figmaUserId) ?? 0) >= REFUSAL_RECHECK_MS;
+    const reportDue =
+      this.reportsInFlight.has(figmaUserId) ||
+      now - (this.lastReportAt.get(figmaUserId) ?? 0) >= REFUSAL_RECHECK_MS;
+    const answers = await Promise.allSettled([
+      seatDue ? this.validateSeat(figmaUserId) : undefined,
+      reportDue ? this.reportWriteUsage(figmaUserId) : undefined,
+    ]);
+    for (const answer of answers)
+      if (answer.status === "rejected")
+        Logger.log(`Write access re-check failed, refusing as decided: ${answer.reason}`);
   }
 
   /**

@@ -33,7 +33,7 @@ const WriteUsageResponseBody = z.object({
   usedThisMonth: z.number().int().nonnegative(),
   // Present when the app gives this Figma user more than the release's built-in allowance.
   allowance: z.number().int().positive().optional(),
-  resetsAt: z.string(),
+  resetsAt: z.iso.datetime(),
 });
 export type WriteUsageResponse = z.infer<typeof WriteUsageResponseBody>;
 
