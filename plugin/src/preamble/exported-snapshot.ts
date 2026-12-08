@@ -138,8 +138,8 @@ interface SceneFieldRules {
   defaults: ReadonlyArray<readonly [SnapshotField, unknown]>;
 }
 
-// Built once per type and layout: asked per field per layer instead, it was most of a big page's
-// reshape (fig-208: 1.8 s of Website's 40,000 layers in QuickJS).
+// Which fields a layer states depends only on its type and its parent's layout, so the rules are
+// built once per pair: a big page reshapes tens of thousands of layers in QuickJS.
 const SCENE_FIELD_RULES = new Map<string, SceneFieldRules>();
 
 function sceneFieldRulesOf(sceneType: string, layout: SceneChildLayout): SceneFieldRules {
@@ -165,7 +165,6 @@ export function sceneShapedSnapshot(
   { layout, underComponent }: ExportedRootContext,
 ): NodeSnapshot {
   const type = snapshot.type === "CANVAS" ? "PAGE" : snapshot.type;
-  // The snapshot spells the plugin's POLYGON as REST does.
   // The snapshot spells the plugin's POLYGON as REST does.
   const { unstated, defaults } = sceneFieldRulesOf(type === "REGULAR_POLYGON" ? "POLYGON" : type, layout);
   const stated = (field: SnapshotField) => !unstated.has(field);
