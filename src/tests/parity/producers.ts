@@ -158,6 +158,8 @@ function fixtureExportSource(
     },
     descendantsOfTypes: (node, types) =>
       descendants(node).filter((layer) => types.includes(layer.type)),
+    // The fixtures state no transforms, so none mirrors.
+    mirroredLayerIds: () => new Set(),
     nodeById: async (id) => findScene(scene.roots, id) ?? null,
   };
 }

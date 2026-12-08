@@ -113,6 +113,16 @@ async function liveExportSource(nodes: readonly (PageNode | SceneNode)[]): Promi
     exportSubtree: async (node) => (await native(node).exportAsync({ format: "JSON_REST_V1" })) as unknown as RestExport,
     descendantsOfTypes: (node, types) =>
       (native(node) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: types as NodeType[] }) as unknown as SceneNodeLike[],
+    mirroredLayerIds: (node) => {
+      const root = native(node);
+      const mirrored = (transform: Transform) => transform[0][0] * transform[1][1] - transform[0][1] * transform[1][0] < 0;
+      const ids = new Set<string>();
+      if (mirrored(root.absoluteTransform)) ids.add(root.id);
+      if ("findAll" in root) {
+        for (const layer of root.findAll((layer) => mirrored(layer.relativeTransform))) ids.add(layer.id);
+      }
+      return ids;
+    },
     nodeById: async (id) => (await figma.getNodeByIdAsync(id)) as SceneNodeLike | null,
   };
 }

@@ -26,13 +26,14 @@ import {
   decodePerCornerRadii,
   decodeSceneText,
   decodeStyleSlots,
+  decodeScenePaints,
   decodeVariableModes,
   mainComponentOf,
   mainComponentRef,
   nameVariables,
   namedRef,
   ownOriginIn,
-  spaceUnder,
+  sceneOwnPlacement,
   styleSlotIds,
   variableRefsOf,
   type MainComponentSink,
@@ -77,6 +78,11 @@ export interface SceneExportSource {
   exportSubtree(node: SceneNodeLike): Promise<RestExport>;
   /** The node's live descendants of these types, in document order. */
   descendantsOfTypes(node: SceneNodeLike, types: readonly string[]): ReadonlyArray<SceneNodeLike>;
+  /**
+   * The ids of the node and its descendants whose transform mirrors them: the node by its page
+   * transform, which carries every ancestor's mirror, each descendant by its own.
+   */
+  mirroredLayerIds(node: SceneNodeLike): ReadonlySet<string>;
   nodeById(id: string): Promise<SceneNodeLike | null>;
 }
 
@@ -233,6 +239,9 @@ async function readExportedSubtree(
     for (const descendant of source.descendantsOfTypes(node, PATCHED_TYPES)) live.set(descendant.id, descendant);
   }
   const livePatched = new Set<string>();
+  // The export states no transform, so a box can't show a mirror: a mirrored layer, and every layer
+  // below it, is placed live.
+  const mirrored = new Set(source.mirroredLayerIds(node));
   for (const [layer, raw, parent] of layers) {
     for (let pause = pace?.due(); pause; pause = pace?.due()) await pause;
     read.visited?.add(layer.id);
@@ -240,9 +249,11 @@ async function readExportedSubtree(
       live.get(layer.id) ??
       (PATCHED_BY_ID_TYPES.includes(layer.type) ? ((await source.nodeById(layer.id)) ?? undefined) : undefined);
     if (liveLayer && (await patchLiveLayer(layer, liveLayer, read))) livePatched.add(layer.id);
-    if (parent && layer.ownOrigin === undefined && sceneTypeDeclares(layer.type, "x")) {
+    if (parent && mirrored.has(parent.id)) mirrored.add(layer.id);
+    if (parent && (layer.ownOrigin === undefined || mirrored.has(layer.id)) && sceneTypeDeclares(layer.type, "x")) {
       await placeLayerLive(layer, parent, source);
     }
+    if (hasImagePaint(layer.fills) || hasImagePaint(layer.strokes)) await readPaintsLive(layer, liveLayer, source);
     if (sceneTypeDeclares(layer.type, "annotations")) {
       setField(layer, "annotations", decodeAnnotations(raw.annotations, read.annotationCategories));
     }
@@ -306,14 +317,29 @@ async function patchLiveLayer(layer: NodeSnapshot, node: SceneNodeLike, read: Sc
 }
 
 /**
- * A half-turned layer's corner, which a box can't solve: Figma states a horizontal flip as a
- * half-turn too. Read live, with its parent, as the walk reads them.
+ * A placement a box can't solve: a half-turned layer's (Figma states a horizontal flip as a
+ * half-turn too), and a mirrored one's. Read live, with its parent, as the walk reads them.
  */
 async function placeLayerLive(layer: NodeSnapshot, parent: NodeSnapshot, source: SceneExportSource): Promise<void> {
   const [node, parentNode] = await Promise.all([source.nodeById(layer.id), source.nodeById(parent.id)]);
   if (!node || !parentNode) return;
-  const space = spaceUnder(parentNode.type, readSceneFieldsOf(parentNode, parentNode.type, "free", ["x", "y", "rotation", "layoutMode"]));
-  setField(layer, "ownOrigin", ownOriginIn(readSceneFieldsOf(node, layer.type, space.childLayout, ["x", "y"]), space));
+  const { ownOrigin, rotation } = sceneOwnPlacement(node, parentNode);
+  setField(layer, "ownOrigin", ownOrigin);
+  setField(layer, "rotation", rotation);
+}
+
+const hasImagePaint = (paints: NodeSnapshot["fills"]): boolean => !!paints?.some((paint) => paint.type === "IMAGE");
+
+/**
+ * The export spells a video paint as an image, which the walk leaves out; so a layer showing an
+ * image has its paints read live. A text's mixed fills were read with its runs.
+ */
+async function readPaintsLive(layer: NodeSnapshot, liveLayer: SceneNodeLike | undefined, source: SceneExportSource): Promise<void> {
+  const node = liveLayer ?? (await source.nodeById(layer.id));
+  if (!node) return;
+  const { fills, strokes } = readSceneFieldsOf(node, layer.type, "free", ["fills", "strokes"]);
+  if (typeof fills !== "symbol") setField(layer, "fills", decodeScenePaints(fills));
+  setField(layer, "strokes", decodeScenePaints(strokes));
 }
 
 /**
