@@ -47,7 +47,12 @@ const WriteAccessStateFile = z.object({
         z.object({ executionId: z.string(), at: z.string(), reported: z.boolean() }),
       ),
       serverReported: z
-        .object({ month: z.string(), usedThisMonth: z.number(), reportedAt: z.string() })
+        .object({
+          month: z.string(),
+          usedThisMonth: z.number(),
+          allowance: z.number().nullable().default(null),
+          reportedAt: z.string(),
+        })
         .nullable(),
     }),
   ),

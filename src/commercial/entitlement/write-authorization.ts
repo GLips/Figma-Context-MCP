@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The write gate's decision, pure: given the Plugin Owner, their cached seat, and how many Writes they
-// have spent this month, may an execution START? It can't be known to mutate before it runs, so the
+// The write gate's decision, pure: given the Plugin Owner, their cached seat, their allowance, and how
+// many Writes they have spent this month, may an execution START? It can't be known to mutate before it runs, so the
 // gate refuses to start one once the allowance is spent and no seat covers the Plugin Owner.
 import type { WriteAccessNotice } from "@framelink/plugin/protocol";
-import { FREE_WRITE_ALLOWANCE, allowanceResetsAt } from "./write-ledger.js";
+import { allowanceResetsAt } from "./write-ledger.js";
 
 /**
  * A signed-in Plugin Owner's seat as last validated. `seat`/`validatedAt` are null until the first
@@ -35,6 +35,7 @@ export type WriteAuthorization =
       reason: "allowance-exhausted";
       figmaUserId: string;
       usedThisMonth: number;
+      allowance: number;
       resetsAt: Date;
       signedIn: boolean;
     };
@@ -45,22 +46,25 @@ export function authorizeWriteExecution({
   figmaUserId,
   seat,
   usedThisMonth,
+  allowance,
   now,
 }: {
   figmaUserId: string | null;
   seat: CachedSeat | null;
   usedThisMonth: number;
+  allowance: number;
   now: Date;
 }): WriteAuthorization {
   if (figmaUserId === null) return { kind: "refused", reason: "no-plugin-owner" };
   if (seat?.seat === true) return { kind: "authorized", via: "seat", figmaUserId };
-  if (usedThisMonth < FREE_WRITE_ALLOWANCE)
+  if (usedThisMonth < allowance)
     return { kind: "authorized", via: "allowance", figmaUserId, usedThisMonth };
   return {
     kind: "refused",
     reason: "allowance-exhausted",
     figmaUserId,
     usedThisMonth,
+    allowance,
     resetsAt: allowanceResetsAt(now),
     signedIn: seat !== null,
   };
@@ -77,7 +81,7 @@ export function allowanceExhaustedNotice(
 ): WriteAccessNotice {
   return {
     kind: "allowance-exhausted",
-    allowance: FREE_WRITE_ALLOWANCE,
+    allowance: refusal.allowance,
     resetsAt: refusal.resetsAt.toISOString(),
     signedIn: refusal.signedIn,
   };
@@ -100,7 +104,7 @@ export function writeRefusalText(refusal: WriteRefusal, framelinkApiUrl: string)
       `they use in the plugin and get a seat. Then retry this call.`;
   return (
     `Framelink did not start this execution, so nothing ran on the canvas. The free allowance of ` +
-    `${FREE_WRITE_ALLOWANCE} writes this month for the Figma user signed in to the plugin is used up ` +
+    `${refusal.allowance} writes this month for the Figma user signed in to the plugin is used up ` +
     `(it resets ${resets} UTC), and writes past it need a Framelink seat. ${next} ` +
     `get_screenshot and get_flcm_reference still work.`
   );

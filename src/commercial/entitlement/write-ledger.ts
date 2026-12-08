@@ -9,8 +9,12 @@
 // the release: one execution that changed the document is one Write; an executionId counts once however
 // often it is recorded or reported; months reset at 00:00 UTC on the 1st with no rollover.
 
-/** Writes per Plugin Owner per UTC calendar month. Shipped with the release; no server response lowers or raises it. */
-export const FREE_WRITE_ALLOWANCE = 100;
+/**
+ * Writes per Plugin Owner per UTC calendar month that this release guarantees. The license names
+ * this number as the free allowance, so the app can raise a Plugin Owner's allowance above it
+ * (freeWriteAllowance) and nothing can lower it.
+ */
+export const BUILT_IN_FREE_WRITE_ALLOWANCE = 100;
 
 /** The report endpoint's batch ceiling. */
 export const MAX_EXECUTIONS_PER_USAGE_REPORT = 500;
@@ -32,7 +36,13 @@ export interface PluginOwnerLedger {
    * The server's last answer for this Plugin Owner: its count covers every device and install,
    * including this one's reported Writes but none of its unreported ones (writesUsedThisMonth).
    */
-  serverReported: { month: UtcMonth; usedThisMonth: number; reportedAt: string } | null;
+  serverReported: {
+    month: UtcMonth;
+    usedThisMonth: number;
+    /** The allowance the app gives this Plugin Owner for `month`; null when it named none. */
+    allowance: number | null;
+    reportedAt: string;
+  } | null;
 }
 
 /** Keyed by figmaUserId. */
@@ -96,6 +106,16 @@ export function writesUsedThisMonth(ledger: WriteLedger, figmaUserId: string, no
   return current.serverReported.usedThisMonth + thisMonth.filter((e) => !e.reported).length;
 }
 
+/**
+ * This Plugin Owner's allowance for the month: the app's number for this month when it is larger
+ * than the built-in one. An answer for another month says nothing about this one.
+ */
+export function freeWriteAllowance(ledger: WriteLedger, figmaUserId: string, now: Date): number {
+  const { serverReported } = ledgerFor(ledger, figmaUserId);
+  if (serverReported?.month !== utcMonthOf(now)) return BUILT_IN_FREE_WRITE_ALLOWANCE;
+  return Math.max(BUILT_IN_FREE_WRITE_ALLOWANCE, serverReported.allowance ?? 0);
+}
+
 /** The next batch to report: executions the server hasn't accepted yet, oldest first. */
 export function nextUsageReport(
   ledger: WriteLedger,
@@ -115,7 +135,7 @@ export function applyUsageReportResponse(
   ledger: WriteLedger,
   figmaUserId: string,
   reportedExecutionIds: readonly string[],
-  response: { usedThisMonth: number; resetsAt: string },
+  response: { usedThisMonth: number; allowance?: number; resetsAt: string },
   now: Date,
 ): WriteLedger {
   const current = ledgerFor(ledger, figmaUserId);
@@ -134,6 +154,7 @@ export function applyUsageReportResponse(
       serverReported: {
         month: serverMonth,
         usedThisMonth: response.usedThisMonth,
+        allowance: response.allowance ?? null,
         reportedAt: now.toISOString(),
       },
     },

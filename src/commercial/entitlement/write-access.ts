@@ -9,7 +9,8 @@
 //
 // Network is NEVER on the path that says yes: the gate decides from the cached seat and the counts
 // on disk, so an outage can't stop a validated seat or an unspent allowance from writing. The only
-// awaited request is a seat re-check for a signed-in Plugin Owner who would otherwise be refused.
+// awaited requests are for a Plugin Owner who would otherwise be refused: a seat re-check when signed
+// in, and a usage report that may bring back a larger allowance.
 //
 // What the gate counts is more than the file: executions authorized but not finished (WriteMeter's
 // reservations) and Writes the file couldn't take (a failed save, kept here). Both live in this
@@ -30,6 +31,7 @@ import {
 } from "./write-authorization.js";
 import {
   applyUsageReportResponse,
+  freeWriteAllowance,
   mergeWriteLedgers,
   nextUsageReport,
   recordWriteExecution,
@@ -42,8 +44,9 @@ import {
 const USAGE_REPORT_INTERVAL_MS = 10_000;
 // How stale the server's count may get before a connected server asks again, pending writes or not.
 const USAGE_RECONCILE_MS = 30 * 60 * 1000;
-// A refused, signed-in Plugin Owner may have just bought a seat; re-check at most this often while refused.
-const REFUSAL_SEAT_RECHECK_MS = 30_000;
+// A refused Plugin Owner may have just bought a seat or been given a larger allowance; ask at most
+// this often while refused.
+const REFUSAL_RECHECK_MS = 30_000;
 // How often to retry saving Writes the state file refused.
 const PERSIST_RETRY_MS = 30_000;
 
@@ -86,15 +89,21 @@ export class WriteAccess {
         figmaUserId === null
           ? 0
           : writesUsedThisMonth(state.ledger, figmaUserId, now) + inFlightWrites,
+      allowance: figmaUserId === null ? 0 : freeWriteAllowance(state.ledger, figmaUserId, now),
       now,
     });
   }
 
-  /** A signed-in Plugin Owner refused for the allowance may have just bought a seat: re-check, throttled. */
-  async recheckRefusedSeat(figmaUserId: string): Promise<void> {
-    const checkedAt = this.lastSeatCheckAt.get(figmaUserId) ?? 0;
-    if (this.now().getTime() - checkedAt >= REFUSAL_SEAT_RECHECK_MS)
+  /**
+   * A Plugin Owner refused for the allowance may have just bought a seat, or the app may now give
+   * them a larger allowance: ask for both, each throttled.
+   */
+  async recheckRefusedWriteAccess(figmaUserId: string): Promise<void> {
+    const now = this.now().getTime();
+    if (now - (this.lastSeatCheckAt.get(figmaUserId) ?? 0) >= REFUSAL_RECHECK_MS)
       await this.validateSeat(figmaUserId);
+    if (now - (this.lastReportAt.get(figmaUserId) ?? 0) >= REFUSAL_RECHECK_MS)
+      await this.reportWriteUsage(figmaUserId);
   }
 
   /**
@@ -146,7 +155,7 @@ export class WriteAccess {
   }
 
   /**
-   * Report unreported Writes and take the server's count back. Paid Plugin Owners don't report. Also
+   * Report unreported Writes and take the server's count and allowance back. Paid Plugin Owners don't report. Also
    * used with an empty batch to reconcile: the server's count covers the Plugin Owner's other devices.
    */
   reportWriteUsage(figmaUserId: string): Promise<void> {
