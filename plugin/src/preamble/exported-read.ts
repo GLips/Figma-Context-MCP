@@ -297,8 +297,11 @@ async function patchExportedLayer(
     await placeLayerLive(layer, parent, source);
   }
   if (hasImagePaint(layer.fills) || hasImagePaint(layer.strokes)) await readPaintsLive(layer, liveLayer, source);
-  if (sceneTypeDeclares(layer.type, "annotations")) {
-    setField(layer, "annotations", decodeAnnotations(raw.annotations, read.annotationCategories));
+  // The export spells an annotation by an HTML-escaped label alone, with no category: read it live.
+  if (raw.annotations?.length && sceneTypeDeclares(layer.type, "annotations")) {
+    const node = liveLayer ?? (await source.nodeById(layer.id));
+    const { annotations } = node ? readSceneFieldsOf(node, layer.type, "free", ["annotations"]) : {};
+    setField(layer, "annotations", decodeAnnotations(annotations, read.annotationCategories));
   }
   const modes = raw.explicitVariableModes;
   if (layer.type !== "PAGE" && modes && Object.keys(modes).length) {
