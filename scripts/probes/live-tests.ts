@@ -8,8 +8,10 @@
 // project branch) and never in CI, which has no Figma.
 //
 // Runbook: open the Framelink plugin in a scratch file, run `pnpm test:live [path filter…]
-// [--name <regex>]`, and click Allow. Run it before merging a branch into the project branch. Each test runs on a scratch page the run makes and removes;
-// FIGMA_DOCUMENT / FIGMA_FILE_KEY pick the file as for the probes (live-probe.ts).
+// [--name <regex>]`, and click Allow. Run it before merging a branch into the project branch. Each
+// test runs on a scratch page the run makes and removes; FIGMA_DOCUMENT / FIGMA_FILE_KEY pick the
+// file as for the probes (live-probe.ts). Each run's timings go to logs/live-tests/, and the run
+// prints its slowest tests and what got much slower since the last run (live-test-timings.ts).
 
 import { readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
@@ -17,6 +19,7 @@ import { parseArgs } from "node:util";
 import { bundleLiveTestFile } from "../../plugin/harness/live-test/bundle.js";
 import type { LiveTestOutcome } from "../../plugin/harness/live-test/outcome.js";
 import { defineLiveProbe } from "./live-probe.js";
+import { recordLiveTestTimings, type LiveTestTimings } from "./live-test-timings.js";
 
 const LIVE_TEST_ROOT = resolve(import.meta.dirname, "../../plugin/src");
 const TEST_TIMEOUT_MS = 60_000;
@@ -59,13 +62,17 @@ await defineLiveProbe({
     let passed = 0;
     let skipped = 0;
     const todos: string[] = [];
+    const startedAt = new Date();
+    const timed: LiveTestTimings["files"] = [];
     for (const file of files) {
       const code = await bundleLiveTestFile(file, {
         scratchPageName: probe.nodeName(`scratch page for ${shown(file)}`),
         namePattern: values.name ?? null,
         testTimeoutMs: TEST_TIMEOUT_MS,
       });
+      const fileStarted = Date.now();
       const reply = await probe.execute(code);
+      const fileMs = Date.now() - fileStarted;
       console.log(`\n${shown(file)}`);
       if (reply.errors) {
         failed.push(`${shown(file)} (the file did not run to the end)`);
@@ -74,6 +81,11 @@ await defineLiveProbe({
         continue;
       }
       const outcomes = reply.result as LiveTestOutcome[];
+      timed.push({
+        file: shown(file),
+        ms: fileMs,
+        tests: outcomes.map(({ name, outcome, ms }) => ({ name, outcome, ms })),
+      });
       for (const test of outcomes) {
         if (test.outcome === "skip") {
           skipped++;
@@ -99,6 +111,13 @@ await defineLiveProbe({
       `\n${passed} passed, ${failed.length} failed, ${todos.length} todo, ${skipped} skipped`,
     );
     for (const todo of todos) console.log(`  ○ ${todo}`);
+    const timings = recordLiveTestTimings({
+      startedAt: startedAt.toISOString(),
+      filters: [...positionals, ...(values.name ? [`--name ${values.name}`] : [])],
+      totalMs: Date.now() - startedAt.getTime(),
+      files: timed,
+    });
+    console.log(`\n${timings.join("\n")}`);
     if (failed.length) probe.fail(`failed:\n${failed.map((name) => `  ${name}`).join("\n")}`);
     return `${passed} live test(s) passed in ${files.length} file(s)`;
   },
