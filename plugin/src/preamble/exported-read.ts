@@ -233,41 +233,80 @@ async function readExportedSubtree(
   };
   gather(snapshot, exported.document as unknown as ExportedLayer, undefined);
 
-  const live = new Map<string, SceneNodeLike>();
-  live.set(snapshot.id, node);
-  if (snapshot.children?.length) {
-    for (const descendant of source.descendantsOfTypes(node, PATCHED_TYPES)) live.set(descendant.id, descendant);
+  // A live read can find a layer Figma lists but can't read, which the walk leaves out and reports;
+  // so a subtree whose live reads fail is handed back to the walk. Pauses stay outside, so a cancel
+  // still ends the read at its next one.
+  const taken: string[] = [];
+  const handBack = (): undefined => {
+    for (const id of taken) read.visited?.delete(id);
+    if (timings) timings.patchMs += Date.now() - startedAt;
+    return undefined;
+  };
+  let patch: LayerPatch;
+  try {
+    patch = livePatchOf(node, snapshot, source);
+  } catch {
+    return handBack();
   }
-  const livePatched = new Set<string>();
-  // The export states no transform, so a box can't show a mirror: a mirrored layer, and every layer
-  // below it, is placed live.
-  const mirrored = new Set(source.mirroredLayerIds(node));
   for (const [layer, raw, parent] of layers) {
     for (let pause = pace?.due(); pause; pause = pace?.due()) await pause;
     read.visited?.add(layer.id);
-    const liveLayer =
-      live.get(layer.id) ??
-      (PATCHED_BY_ID_TYPES.includes(layer.type) ? ((await source.nodeById(layer.id)) ?? undefined) : undefined);
-    if (liveLayer && (await patchLiveLayer(layer, liveLayer, read))) livePatched.add(layer.id);
-    if (parent && mirrored.has(parent.id)) mirrored.add(layer.id);
-    const unplaced = layer.ownOrigin === undefined || layer.ownSize === undefined;
-    if (parent && (unplaced || mirrored.has(layer.id)) && sceneTypeDeclares(layer.type, "x")) {
-      await placeLayerLive(layer, parent, source);
+    taken.push(layer.id);
+    try {
+      await patchExportedLayer(layer, raw, parent, patch, read, styles);
+    } catch {
+      return handBack();
     }
-    if (hasImagePaint(layer.fills) || hasImagePaint(layer.strokes)) await readPaintsLive(layer, liveLayer, source);
-    if (sceneTypeDeclares(layer.type, "annotations")) {
-      setField(layer, "annotations", decodeAnnotations(raw.annotations, read.annotationCategories));
-    }
-    const modes = raw.explicitVariableModes;
-    if (layer.type !== "PAGE" && modes && Object.keys(modes).length) {
-      layer.variableModes = await decodeVariableModes(modes, read.resolveToken);
-    }
-    if (layer.styles && !livePatched.has(layer.id)) await nameStyles(layer, read, styles);
-    const variables = variableRefsOf(layer);
-    if (variables.length) await nameVariables(variables, read.resolveToken);
   }
   if (timings) timings.patchMs += Date.now() - startedAt;
   return snapshot;
+}
+
+/** The live layers an exported subtree is patched from, found once per subtree. */
+interface LayerPatch {
+  live: Map<string, SceneNodeLike>;
+  // The export states no transform, so a box can't show a mirror: a mirrored layer, and every layer
+  // below it, is placed live.
+  mirrored: Set<string>;
+}
+
+function livePatchOf(node: SceneNodeLike, snapshot: NodeSnapshot, source: SceneExportSource): LayerPatch {
+  const live = new Map<string, SceneNodeLike>([[snapshot.id, node]]);
+  if (snapshot.children?.length) {
+    for (const descendant of source.descendantsOfTypes(node, PATCHED_TYPES)) live.set(descendant.id, descendant);
+  }
+  return { live, mirrored: new Set(source.mirroredLayerIds(node)) };
+}
+
+async function patchExportedLayer(
+  layer: NodeSnapshot,
+  raw: ExportedLayer,
+  parent: NodeSnapshot | undefined,
+  { live, mirrored }: LayerPatch,
+  read: SceneExportReadOptions,
+  styles: Map<string, Promise<SnapshotTokenRef | undefined>>,
+): Promise<void> {
+  const { source } = read;
+  const liveLayer =
+    live.get(layer.id) ??
+    (PATCHED_BY_ID_TYPES.includes(layer.type) ? ((await source.nodeById(layer.id)) ?? undefined) : undefined);
+  const stylesRead = liveLayer ? await patchLiveLayer(layer, liveLayer, read) : false;
+  if (parent && mirrored.has(parent.id)) mirrored.add(layer.id);
+  const unplaced = layer.ownOrigin === undefined || layer.ownSize === undefined;
+  if (parent && (unplaced || mirrored.has(layer.id)) && sceneTypeDeclares(layer.type, "x")) {
+    await placeLayerLive(layer, parent, source);
+  }
+  if (hasImagePaint(layer.fills) || hasImagePaint(layer.strokes)) await readPaintsLive(layer, liveLayer, source);
+  if (sceneTypeDeclares(layer.type, "annotations")) {
+    setField(layer, "annotations", decodeAnnotations(raw.annotations, read.annotationCategories));
+  }
+  const modes = raw.explicitVariableModes;
+  if (layer.type !== "PAGE" && modes && Object.keys(modes).length) {
+    layer.variableModes = await decodeVariableModes(modes, read.resolveToken);
+  }
+  if (layer.styles && !stylesRead) await nameStyles(layer, read, styles);
+  const variables = variableRefsOf(layer);
+  if (variables.length) await nameVariables(variables, read.resolveToken);
 }
 
 /**

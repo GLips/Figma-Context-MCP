@@ -111,8 +111,9 @@ async function liveExportSource(nodes: readonly (PageNode | SceneNode)[]): Promi
       id: (layer) => (layer as BaseNode).id,
     }),
     exportSubtree: async (node) => (await native(node).exportAsync({ format: "JSON_REST_V1" })) as unknown as RestExport,
+    // Searched through scene access, so each layer patched is a view, as the walk's are.
     descendantsOfTypes: (node, types) =>
-      (native(node) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: types as NodeType[] }) as unknown as SceneNodeLike[],
+      (node as unknown as ChildrenMixin).findAllWithCriteria({ types: types as NodeType[] }) as unknown as SceneNodeLike[],
     mirroredLayerIds: (node) => {
       const root = native(node);
       const mirrored = (transform: Transform) => transform[0][0] * transform[1][1] - transform[0][1] * transform[1][0] < 0;
