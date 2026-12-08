@@ -45,7 +45,7 @@ export interface ParityProducer {
 }
 
 /** The wire form both producers egress: compressed projection of a full simplify result. */
-function compressed(full: SimplifyResult): SimplifiedDesign {
+export function compressed(full: SimplifyResult): SimplifiedDesign {
   const { nodes, styles, templates, components } = compressDesign(project(full));
   // `name` is scoped out of the parity view — no source name in a snapshot.
   return { name: "", nodes, components, styles, templates };
@@ -93,27 +93,11 @@ const sceneProducer: ParityProducer = {
 };
 
 /**
- * Export producers — the plugin's full read taking subtrees from Figma's export, which the case's
- * REST response stands in for (Figma's `JSON_REST_V1` is the REST shape). One exports every root
- * whole; the other caps exports at two layers, so walked containers and exported subtrees meet in
- * one tree, as on a big page. Patches read the scene fixture as the live read reads Figma.
+ * Figma's export for a case, which its REST response stands in for (Figma's `JSON_REST_V1` is the REST
+ * shape); patches read the scene fixture as the live read reads Figma. Small limits mix walked
+ * containers and exported subtrees in one tree, as on a big page.
  */
-function exportProducer(id: string, limits: SceneExportLimits): ParityProducer {
-  return {
-    id,
-    produce: async (parityCase) => {
-      if (parityCase.depth !== undefined) return undefined;
-      const full = await readSceneDesign(sceneRootsOf(parityCase), {
-        resolveToken: parityCase.scene.resolveToken,
-        annotationCategories: new Map(),
-        exportSource: fixtureExportSource(parityCase, limits),
-      });
-      return compressed(full);
-    },
-  };
-}
-
-function fixtureExportSource(
+export function fixtureExportSource(
   { rest, scene }: ParityCase,
   limits: SceneExportLimits,
 ): SceneExportSource {
@@ -183,10 +167,4 @@ function findScene(nodes: readonly SceneNodeLike[], id: string): SceneNodeLike |
 }
 
 /** The registered producers; the harness fans over whatever is here. */
-export const PARITY_PRODUCERS: ParityProducer[] = [
-  restProducer,
-  snapshotProducer,
-  sceneProducer,
-  exportProducer("export-whole", { layerCap: Infinity, minLayers: 0 }),
-  exportProducer("export-split", { layerCap: 2, minLayers: 0 }),
-];
+export const PARITY_PRODUCERS: ParityProducer[] = [restProducer, snapshotProducer, sceneProducer];

@@ -5,7 +5,14 @@ import { parseRestResponse } from "~/adapters/rest/response.js";
 import { GOLDEN_FIXTURES } from "./goldens/fixtures.js";
 import { expectedPath } from "./goldens/harness.js";
 import { PARITY_CASES } from "./parity/cases.js";
-import { PARITY_PRODUCERS, sceneRootsOf } from "./parity/producers.js";
+import {
+  compressed,
+  fixtureExportSource,
+  PARITY_PRODUCERS,
+  sceneRootsOf,
+  type ParityCase,
+} from "./parity/producers.js";
+import { readSceneDesign, type SceneExportSource } from "@framelink/plugin/scene-read";
 import { loadSnapshot } from "./parity/snapshots-io.js";
 import { parityView } from "./parity/shared-subset.js";
 import { loadSceneTokenIds } from "./parity/scenes-io.js";
@@ -75,6 +82,66 @@ describe("parity harness", () => {
           const design = await producer.produce(parityCase);
           if (!design) continue;
           expect(parityView(design, tokenIds), `producer "${producer.id}"`).toEqual(target);
+        }
+      });
+    }
+  });
+
+  // The export producers above meet the golden only over the shared subset. A full read taking subtrees
+  // from Figma's export must give the walk's read, and take the same nodes, so a change under it still
+  // warns. The scene fixtures leave out defaults live Figma states, so a field only the export states
+  // in a node's source is no difference, and nor is the size of a cut that holds one.
+  describe("a full read from Figma's export reads as the walk does", () => {
+    const readCase = async (parityCase: ParityCase, exportSource?: SceneExportSource) => {
+      const visited = new Set<string>();
+      const full = await readSceneDesign(sceneRootsOf(parityCase), {
+        resolveToken: parityCase.scene.resolveToken,
+        annotationCategories: new Map(),
+        visited,
+        exportSource,
+      });
+      const fields: Record<string, unknown> = {};
+      const flatten = (value: unknown, path: string) => {
+        if (value && typeof value === "object") {
+          for (const [key, item] of Object.entries(value)) flatten(item, `${path}.${key}`);
+        } else if (value !== undefined) {
+          // Float noise from solving boxes is below what any output prints.
+          fields[path] = typeof value === "number" ? Math.round(value * 1000) / 1000 : value;
+        }
+      };
+      flatten(JSON.parse(JSON.stringify(compressed(full))), "");
+      return { fields, visited: [...visited].sort() };
+    };
+    for (const parityCase of PARITY_CASES.filter(({ depth }) => depth === undefined)) {
+      it(`"${parityCase.name}" reads alike, exported whole, split, or refused`, async () => {
+        const walk = await readCase(parityCase);
+        const whole = fixtureExportSource(parityCase, { layerCap: Infinity, minLayers: 0 });
+        const refused: SceneExportSource = {
+          ...whole,
+          exportSubtree: () => Promise.reject(new Error("Figma refused the export")),
+        };
+        for (const [label, source] of [
+          ["whole", whole],
+          ["split", fixtureExportSource(parityCase, { layerCap: 2, minLayers: 0 })],
+          ["refused", refused],
+        ] as const) {
+          const exported = await readCase(parityCase, source);
+          const differing = [
+            ...new Set([...Object.keys(walk.fields), ...Object.keys(exported.fields)]),
+          ].filter(
+            (path) =>
+              walk.fields[path] !== exported.fields[path] &&
+              !path.endsWith(".elided.children") &&
+              !(path.includes(".readOnlySource.") && !(path in walk.fields)),
+          );
+          expect(
+            differing.map(
+              (path) =>
+                `${path}: walk ${String(walk.fields[path])}, export ${String(exported.fields[path])}`,
+            ),
+            label,
+          ).toEqual([]);
+          expect(exported.visited, label).toEqual(walk.visited);
         }
       });
     }
