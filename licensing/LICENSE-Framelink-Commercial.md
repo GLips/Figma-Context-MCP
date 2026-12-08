@@ -1,100 +1,126 @@
 # Framelink Commercial Source License
 
-Version 1.0-draft.4
-
-**DRAFT FOR COUNSEL REVIEW. Not reviewed by a lawyer. Not yet effective.**
+Version 1.0
 
 Licensor: BranchLabs LLC (support@framelink.ai), called "Licensor" below.
 "Framelink" names Licensor's product and services.
 
 ## Scope
 
-The repository is MIT except for files carrying `SPDX-License-Identifier: LicenseRef-Framelink-Commercial`; those per-file headers define this license's scope.
-"Software" means that covered material, including copies and modifications.
-Third-party material retains its own terms.
+This distribution is MIT except for files carrying
+`SPDX-License-Identifier: LicenseRef-Framelink-Commercial`; those per-file headers
+define this license's scope. "Software" means that covered material, including
+copies and modifications. Third-party material retains its own terms.
 
 ## Definitions
 
-A "Write" is one execution of the Software that changes a design document,
-however many elements it changes.
+"You" means the person or organization exercising this license's permissions. An
+organization answers for the people acting on its behalf.
 
-An "Authorizing User" is the human who approves a Software session in the Figma
-plugin's approval prompt. Every Write in that session is made for them.
+A "Write" is one execution of the Software that changes a design document, however
+many elements it changes.
+
+The "Authorizing User" is the human who grants the Software access to a design
+document through their own signed-in Figma account. That approval may cover later
+executions. Every version of the Software must require that approval and attribute
+each Write to that human.
 
 A "Seat" is an active paid Framelink seat assigned to one named human.
 
+A Write is "authorized" when its Authorizing User holds a Seat or has free
+allowance remaining as the execution starts, and personally directs the work. They
+may set a task for an agent or automation, including one that runs unattended, and
+let it choose the edits. They may do so for an employer or client. They may not
+let others supply editing instructions to run under their approval.
+
 ## Grant
 
-Licensor grants you worldwide, non-exclusive permission to use, inspect, copy,
-modify, and redistribute the Software, including for commercial work for employers
-and clients. Exercising these permissions means accepting this license. No
+Subject to this license, Licensor grants you worldwide, non-exclusive permission
+to use, inspect, copy, modify, and redistribute the Software, including for
+commercial work for employers and clients. Use includes making Writes, within the
+limit below. Exercising these permissions means accepting this license. No
 trademark rights are granted beyond truthful identification and rights available
 under law.
 
 ## Limit of the grant: authorized Writes
 
-The grant extends only to Writes made for an Authorizing User who holds a Seat or
-has remaining free allowance. A Write outside that limit is not licensed. There is
-no non-production, internal-business, development, or testing exemption.
+Permission to run, copy, or adapt the Software to make a Write is conditioned on
+that Write being authorized; any other Write is outside the grant. You also agree
+to make only authorized Writes. There is no non-production, internal-business,
+development, or testing exemption.
 
-The free allowance is 100 Writes per Authorizing User per calendar month (UTC),
-without rollover. It needs no signup, purchase, or separate agreement, and covers
-ordinary commercial work. It is shared across that human's devices, installations,
-and identities. A Seat permits unlimited Writes for its assigned human. Routing
-other people's requests through one Authorizing User or one shared automation does
-not extend a Seat or allowance to them.
+Each human has one free allowance per calendar month (UTC), without rollover,
+across all of their accounts, devices, installations, forks, and releases. Its
+size is the number of Writes built into the Licensor-published release their copy
+is based on. Licensor may give a human more for a month, but never less than that
+number. The allowance needs no signup, purchase, or separate agreement. A Seat
+permits unlimited Writes for its assigned human.
 
-An execution counts once, including partial changes and transport retries of the
-same execution; a new execution counts separately. Executions that fail before
-changing anything, and those that only read or capture, do not count. Undo does not
-refund a Write. This release's allowance cannot be reduced by a web page, server
-response, or later version. An Authorizing User whose Seat was last validated may
-keep writing through a Framelink outage unless they know the Seat has ended, been
-revoked, or been reassigned.
+The Software checks access before it starts an execution that could change a
+document. An execution admitted under the free allowance uses one unit of it if
+the plugin reports a change, including a partial one, or if it may have run and
+its result was lost. A confirmed no-change result uses none, and neither do
+retries or status requests for the same execution. The same instructions submitted
+again are a new execution. Undo does not restore allowance.
+
+An Authorizing User may rely on the Software's cached confirmation of their Seat
+while a fresh check is unavailable. That ends when Framelink reports the Seat or
+sign-in invalid, or when they learn the Seat has ended, been revoked, or been
+reassigned.
 
 ## Enforcement and research
 
-You must not circumvent, disable, move, or obscure seat checks or allowance
-metering, or falsify identities, entitlements, or usage.
+You must keep the Software's checks for approval, identity, Seats, and free
+allowance effective. You must not evade or weaken them, falsify identities,
+entitlements, or usage, or supply anyone with a tool, patch, or service designed
+to enable unauthorized Writes, whether or not it contains any of the Software.
 
-You may inspect and analyze enforcement, simulate checks without making Writes, and
-publish security findings with limited proofs of concept. You may not distribute a
-general-purpose bypass. None of this authorizes access to another person's systems
-or data.
+You may inspect and test the checks, simulate outcomes without making unauthorized
+Writes, and publish findings and demonstrations that do not enable others to make
+unauthorized Writes. None of this authorizes access to another person's systems or
+data.
 
 ## Services and client work
 
 Without separate written permission from Licensor, you must not offer third
 parties a hosted or managed service that provides the Software's write
 functionality, whether paid, free, bundled, or agent-mediated. Buying Seats alone
-does not authorize such a service.
+does not authorize such a service, and neither does having each customer install,
+configure, or connect a copy or bring their own Seat.
 
-Agencies and freelancers may deliver design and code work to clients. Remote
-agents, CI, rented infrastructure, and generic agent providers may run the
-Software for Authorizing Users who are individually authorized. Using Framelink's
-hosted services is permitted under their access terms.
+You may use the Software to deliver design and code work to clients. A provider
+may supply general-purpose computing, CI, or agent infrastructure on which a
+customer deploys and controls the Software themselves. Using Framelink's hosted
+services is permitted under their access terms.
 
 ## Redistribution and notices
 
-Redistributed source or binaries must include this license and the notices for
-MIT and third-party portions. Preserve commercial SPDX headers in source and the
+Redistributed source or binaries must include this license and the notices for MIT
+and third-party portions. Preserve commercial SPDX headers in source and the
 covered-files manifest in built artifacts. Mark modified versions as unofficial.
-Recipients receive permissions directly from Licensor and need their own
-authorization; redistribution transfers no Seat.
+Recipients receive permissions directly from Licensor. Redistribution transfers no
+Seat. Part of the Software copied into another work, such as your own codebase,
+remains under this license.
 
 ## Your work
 
-You retain all rights in your designs, inputs, authored code, and outputs.
-Licensor claims no ownership of them and imposes no output fee or attribution
-requirement. Software implementation copied into an output keeps its license.
+Using the Software gives Licensor no ownership of your designs, inputs, code, or
+what the Software produces for you. Licensor requires no fee or credit for them.
 
 ## Violations and cure
 
-Use outside this license terminates it. For a first violation, correcting it
-within 30 days after written notice from Licensor reinstates the license.
-Reinstatement does not waive fees for Writes made without authorization during the
-violation period. Further violations require written reinstatement. Termination
-does not affect your rights in outputs or compliant recipients' licenses.
+Your permissions end automatically when you violate this license. A violation of
+"Enforcement and research" needs Licensor's written reinstatement, even if it is
+your first.
+
+For any other first violation, your permissions return automatically when you
+correct it within 30 days of learning of it or of Licensor's written notice,
+whichever comes first. An unintended first overage, including related Writes made
+before you discovered it, is corrected when you stop making unauthorized Writes;
+you may resume once a Seat or available allowance covers you. Reinstatement does
+not authorize past Writes or waive any claim Licensor has for them. Any later
+violation needs Licensor's written reinstatement. Termination does not affect
+rights in your work or compliant recipients' licenses.
 
 ## Warranty and liability
 

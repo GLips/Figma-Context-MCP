@@ -129,14 +129,14 @@ The server and the CLI send usage telemetry to PostHog: one event per tool call 
 - **Failures are sent as codes.** Expected failures, such as a 403, a rate limit, a rejected argument, or a denied grant, go out as a category, status and field name, never as the error text.
 - **Unexpected errors go to error tracking.** The error message and stack frames are scrubbed of credentials, your home directory, and Figma file and node IDs. Response bodies are replaced with a fingerprint of who answered.
 
-## Licensing proposal
+## Licensing
 
-Reads and the shared read transform stay MIT. The write path ("code mode") is
+Reads and the shared read transform are MIT. The write path ("code mode") is
 source-available under a commercial license, in the same npm package.
 
-The [draft license](LICENSING.md) permits commercial free-allowance use without
-signup and unlimited writes for paid seats. It is not yet effective and has not
-been reviewed by a lawyer.
+Writing to Figma documents is free up to a monthly allowance per person, with no
+signup, including for commercial work. Beyond it, each person needs a paid Framelink
+seat. [LICENSING.md](LICENSING.md) summarizes the terms and links the license.
 
 ## Star History
 
