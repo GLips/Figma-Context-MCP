@@ -250,7 +250,8 @@ async function readExportedSubtree(
       (PATCHED_BY_ID_TYPES.includes(layer.type) ? ((await source.nodeById(layer.id)) ?? undefined) : undefined);
     if (liveLayer && (await patchLiveLayer(layer, liveLayer, read))) livePatched.add(layer.id);
     if (parent && mirrored.has(parent.id)) mirrored.add(layer.id);
-    if (parent && (layer.ownOrigin === undefined || mirrored.has(layer.id)) && sceneTypeDeclares(layer.type, "x")) {
+    const unplaced = layer.ownOrigin === undefined || layer.ownSize === undefined;
+    if (parent && (unplaced || mirrored.has(layer.id)) && sceneTypeDeclares(layer.type, "x")) {
       await placeLayerLive(layer, parent, source);
     }
     if (hasImagePaint(layer.fills) || hasImagePaint(layer.strokes)) await readPaintsLive(layer, liveLayer, source);
@@ -318,14 +319,17 @@ async function patchLiveLayer(layer: NodeSnapshot, node: SceneNodeLike, read: Sc
 
 /**
  * A placement a box can't solve: a half-turned layer's (Figma states a horizontal flip as a
- * half-turn too), and a mirrored one's. Read live, with its parent, as the walk reads them.
+ * half-turn too), one turned near 45° (its box fits many sizes), and a mirrored one's. Read live,
+ * with its parent, as the walk reads them.
  */
 async function placeLayerLive(layer: NodeSnapshot, parent: NodeSnapshot, source: SceneExportSource): Promise<void> {
   const [node, parentNode] = await Promise.all([source.nodeById(layer.id), source.nodeById(parent.id)]);
   if (!node || !parentNode) return;
   const { ownOrigin, rotation } = sceneOwnPlacement(node, parentNode);
+  const { width, height } = readSceneFieldsOf(node, layer.type, "free", ["width", "height"]);
   setField(layer, "ownOrigin", ownOrigin);
   setField(layer, "rotation", rotation);
+  setField(layer, "ownSize", typeof width === "number" && typeof height === "number" ? { width, height } : undefined);
 }
 
 const hasImagePaint = (paints: NodeSnapshot["fills"]): boolean => !!paints?.some((paint) => paint.type === "IMAGE");
