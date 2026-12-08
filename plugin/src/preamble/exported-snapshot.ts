@@ -132,6 +132,33 @@ export interface ExportedRootContext {
   underComponent: boolean;
 }
 
+/** Which snapshot fields one scene type under one layout never states, and the defaults it does. */
+interface SceneFieldRules {
+  unstated: ReadonlySet<SnapshotField>;
+  defaults: ReadonlyArray<readonly [SnapshotField, unknown]>;
+}
+
+// Built once per type and layout: asked per field per layer instead, it was most of a big page's
+// reshape (fig-208: 1.8 s of Website's 40,000 layers in QuickJS).
+const SCENE_FIELD_RULES = new Map<string, SceneFieldRules>();
+
+function sceneFieldRulesOf(sceneType: string, layout: SceneChildLayout): SceneFieldRules {
+  const key = `${sceneType}:${layout}`;
+  let rules = SCENE_FIELD_RULES.get(key);
+  if (!rules) {
+    const stated = (field: SnapshotField) => {
+      const source = SCENE_SOURCE[field];
+      return !source || (sceneTypeDeclares(sceneType, source) && sceneFieldAppliesUnder(source, layout));
+    };
+    rules = {
+      unstated: new Set((Object.keys(SCENE_SOURCE) as SnapshotField[]).filter((field) => !stated(field))),
+      defaults: (Object.entries(SCENE_DEFAULTS) as [SnapshotField, unknown][]).filter(([field]) => stated(field)),
+    };
+    SCENE_FIELD_RULES.set(key, rules);
+  }
+  return rules;
+}
+
 /** The exported subtree as the walk would have read it. */
 export function sceneShapedSnapshot(
   snapshot: NodeSnapshot,
@@ -139,17 +166,16 @@ export function sceneShapedSnapshot(
 ): NodeSnapshot {
   const type = snapshot.type === "CANVAS" ? "PAGE" : snapshot.type;
   // The snapshot spells the plugin's POLYGON as REST does.
-  const sceneType = type === "REGULAR_POLYGON" ? "POLYGON" : type;
-  const stated = (field: SnapshotField) => {
-    const source = SCENE_SOURCE[field];
-    return !source || (sceneTypeDeclares(sceneType, source) && sceneFieldAppliesUnder(source, layout));
-  };
+  // The snapshot spells the plugin's POLYGON as REST does.
+  const { unstated, defaults } = sceneFieldRulesOf(type === "REGULAR_POLYGON" ? "POLYGON" : type, layout);
+  const stated = (field: SnapshotField) => !unstated.has(field);
   const shaped: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(snapshot) as [SnapshotField, unknown][]) {
-    if (value !== undefined && stated(field)) shaped[field] = value;
+  for (const field in snapshot) {
+    const value = snapshot[field as SnapshotField];
+    if (value !== undefined && !unstated.has(field as SnapshotField)) shaped[field] = value;
   }
-  for (const [field, value] of Object.entries(SCENE_DEFAULTS) as [SnapshotField, unknown][]) {
-    if (shaped[field] === undefined && stated(field)) shaped[field] = value;
+  for (const [field, value] of defaults) {
+    if (shaped[field] === undefined) shaped[field] = value;
   }
   // REST states an auto-layout child's sizing, and leaves out every other layer's FIXED.
   if (layout !== "flex") {
