@@ -407,6 +407,15 @@ function extractVisuals(node: NodeSnapshot, result: SimplifiedNode): void {
 
   // border radius — zero is the CSS default, so a literal cornerRadius: 0 (or
   // all-zero per-corner radii) is omitted rather than emitted as "0px".
+  if (
+    !node.cornerRadius &&
+    !node.rectangleCornerRadii &&
+    !bound?.topLeftRadius &&
+    !bound?.topRightRadius &&
+    !bound?.bottomRightRadius &&
+    !bound?.bottomLeftRadius
+  )
+    return;
   const corners = isRectangleCornerRadii(node.rectangleCornerRadii)
     ? node.rectangleCornerRadii
     : new Array<number>(4).fill(node.cornerRadius ?? 0);
