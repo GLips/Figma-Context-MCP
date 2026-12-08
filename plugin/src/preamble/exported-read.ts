@@ -158,8 +158,10 @@ interface ExportedLayer {
 }
 
 // Types a live read still patches: text runs, vector paths, an instance's main component and
-// overrides, a section's corners.
-const PATCHED_TYPES = ["TEXT", "VECTOR", "TEXT_PATH", "HIGHLIGHT", "INSTANCE", "SECTION"];
+// overrides, a section's corners. Figma's findAllWithCriteria refuses TEXT_PATH, so a text path,
+// rare, is looked up by its id.
+const PATCHED_TYPES = ["TEXT", "VECTOR", "HIGHLIGHT", "INSTANCE", "SECTION"];
+const PATCHED_BY_ID_TYPES = ["TEXT_PATH"];
 const TEXT_FIELDS: SceneFieldName[] = [
   "characters", "textAlignHorizontal", "textAlignVertical", "textTruncation", "maxLines", "fills",
   "fillStyleId", "strokeStyleId", "textStyleId", "effectStyleId",
@@ -226,7 +228,7 @@ async function readExportedSubtree(
   gather(snapshot, exported.document as unknown as ExportedLayer, undefined);
 
   const live = new Map<string, SceneNodeLike>();
-  if (PATCHED_TYPES.includes(type)) live.set(snapshot.id, node);
+  live.set(snapshot.id, node);
   if (snapshot.children?.length) {
     for (const descendant of source.descendantsOfTypes(node, PATCHED_TYPES)) live.set(descendant.id, descendant);
   }
@@ -234,7 +236,9 @@ async function readExportedSubtree(
   for (const [layer, raw, parent] of layers) {
     for (let pause = pace?.due(); pause; pause = pace?.due()) await pause;
     read.visited?.add(layer.id);
-    const liveLayer = live.get(layer.id);
+    const liveLayer =
+      live.get(layer.id) ??
+      (PATCHED_BY_ID_TYPES.includes(layer.type) ? ((await source.nodeById(layer.id)) ?? undefined) : undefined);
     if (liveLayer && (await patchLiveLayer(layer, liveLayer, read))) livePatched.add(layer.id);
     if (parent && layer.ownOrigin === undefined && sceneTypeDeclares(layer.type, "x")) {
       await placeLayerLive(layer, parent, source);
