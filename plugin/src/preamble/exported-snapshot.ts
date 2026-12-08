@@ -157,6 +157,11 @@ export function sceneShapedSnapshot(
       if (shaped[field] === undefined && stated(field)) shaped[field] = "FIXED";
     }
   }
+  // The walk leaves out a page's own modes and presets: a page is never a write's node.
+  if (type === "PAGE") {
+    delete shaped.variableModes;
+    delete shaped.exportSettings;
+  }
   shaped.type = type;
   // Figma states property references, empty or not, on a component and on every layer a component
   // or an instance contains, and on nothing else. REST states `{}` on more and leaves some out.
