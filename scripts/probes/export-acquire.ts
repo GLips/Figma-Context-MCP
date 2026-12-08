@@ -234,7 +234,36 @@ for (const node of rotated) {
 return { count: out.length, nodes: out };`,
   );
 
+// How the export names a node's style beside the plugin's style id, on both pages.
+const styleIds: Scenario = (probe) =>
+  run(
+    probe,
+    "style-ids",
+    `
+const out = [];
+for (const pageId of ${JSON.stringify(Object.values(PAGES))}) {
+  const page = await pageById(pageId);
+  const styled = page.findAllWithCriteria({ types: ["FRAME", "TEXT", "RECTANGLE", "INSTANCE"] })
+    .filter((n) => typeof n.fillStyleId === "string" && n.fillStyleId || typeof n.textStyleId === "string" && n.textStyleId).slice(0, 6);
+  for (const node of styled) {
+    const exported = await node.exportAsync({ format: "JSON_REST_V1" });
+    const restStyles = exported.document.styles ?? {};
+    const slots = {};
+    for (const [slot, restId] of Object.entries(restStyles)) {
+      const entry = exported.styles?.[restId];
+      const live = slot === "fill" ? node.fillStyleId : slot === "text" ? node.textStyleId : slot === "stroke" ? node.strokeStyleId : slot === "effect" ? node.effectStyleId : node.gridStyleId;
+      const guess = entry && "S:" + entry.key + "," + restId;
+      const found = guess && await figma.getStyleByIdAsync(guess);
+      slots[slot] = { restId, key: entry?.key, remote: entry?.remote, live: typeof live === "string" ? live : String(live), guessMatches: guess === live, guessResolves: !!found };
+    }
+    out.push({ id: node.id, type: node.type, slots });
+  }
+}
+return { nodes: out };`,
+  );
+
 const SCENARIOS: Record<string, Scenario> = {
+  "style-ids": styleIds,
   tokens,
   annotations,
   sizing,

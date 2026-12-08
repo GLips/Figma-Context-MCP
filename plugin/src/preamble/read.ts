@@ -12,6 +12,8 @@ import { keyedDescendants, readKey, identityOf } from "./identity.js";
 import { resolveTarget, resolveScanRoot, type ScanRoot } from "./target.js";
 import { type UnreadableSink, type SceneNodeLike, type SceneTokenResolver } from "./node-to-snapshot.js";
 import { readSceneDesign, type SceneReadRoot } from "./scene-read.js";
+import type { SceneExportSource } from "./exported-read.js";
+import type { RestExport } from "@framelink/rest-decode";
 import { readSlimLayouts } from "./slim-read.js";
 import { rejectUnknownKeys, showValue } from "./validate.js";
 import { registerGetResult, registerHandle } from "./egress.js";
@@ -77,6 +79,7 @@ async function simplifyScene(
     comments,
     depth,
     countDescendants: (node) => (nativeSceneNode(node as SceneNode) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: [] }).length,
+    exportSource: depth === undefined ? await liveExportSource(nodes) : undefined,
     timings,
     pace,
     visited,
@@ -85,6 +88,33 @@ async function simplifyScene(
   await timeSceneReadPhase("register", timings, () => attachStandingWarnings(full));
   recordSceneReadPhases(nodes.length, timings, pace.stats());
   return full;
+}
+
+/**
+ * Figma's export, below scene access: the native node exports and lists, and lookups by id go through
+ * scene access like any other. Each root's page is loaded first, since an export reads the page's
+ * layers whether or not anything loaded it.
+ */
+async function liveExportSource(nodes: readonly (PageNode | SceneNode)[]): Promise<SceneExportSource> {
+  const pages = new Set<PageNode>();
+  for (const node of nodes) {
+    let at: BaseNode | null = nativeSceneNode(node);
+    while (at && at.type !== "PAGE") at = at.parent;
+    if (at) pages.add(at as PageNode);
+  }
+  for (const page of pages) await page.loadAsync();
+  const native = (node: SceneNodeLike) => nativeSceneNode(node as SceneNode);
+  return {
+    layers: (root) => ({
+      root: native(root),
+      children: (layer) => readableChildren(layer as { readonly children?: ReadonlyArray<BaseNode> }),
+      id: (layer) => (layer as BaseNode).id,
+    }),
+    exportSubtree: async (node) => (await native(node).exportAsync({ format: "JSON_REST_V1" })) as unknown as RestExport,
+    descendantsOfTypes: (node, types) =>
+      (native(node) as SceneNode & ChildrenMixin).findAllWithCriteria({ types: types as NodeType[] }) as unknown as SceneNodeLike[],
+    nodeById: async (id) => (await figma.getNodeByIdAsync(id)) as SceneNodeLike | null,
+  };
 }
 
 /**

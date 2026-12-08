@@ -24,7 +24,12 @@ import {
   type RestVariableAlias,
 } from "./paint.js";
 import { decodeText } from "./text.js";
-import { definitionEntry, mainComponentOf, type RestComponentTables } from "./component-tables.js";
+import {
+  componentTablesOf,
+  definitionEntry,
+  mainComponentOf,
+  type RestComponentTables,
+} from "./component-tables.js";
 
 /**
  * The ~1:1 structural fields carried from a REST node onto the snapshot. The
@@ -506,4 +511,22 @@ function decodeNodeVariables(wire: RawNodeVariables): SnapshotNodeVariables | un
     if (ref) out[field] = ref;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Figma's own `JSON_REST_V1` export of one node: a REST `/nodes` entry's shape. */
+export interface RestExport extends RestComponentTables {
+  document: FigmaDocumentNode;
+  styles?: Record<string, Style>;
+}
+
+/** An exported subtree, decoded with its own tables. */
+export function restExportToSnapshot(
+  exported: RestExport,
+  options: Pick<RestDecodeOptions, "onDrop" | "containerPageRotation"> = {},
+): NodeSnapshot {
+  return restNodeToSnapshot(exported.document, {
+    ...options,
+    styles: exported.styles,
+    tables: componentTablesOf(exported),
+  });
 }

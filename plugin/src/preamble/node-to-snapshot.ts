@@ -231,6 +231,8 @@ export interface SceneNodeLike {
   readonly targetAspectRatio?: { readonly x: number; readonly y: number } | null;
   /** Degrees, counterclockwise-positive — the same raw convention the snapshot carries. */
   readonly rotation?: number;
+  /** Where the node sits on the page; read only for a subtree read from Figma's export (exported-read.ts). */
+  readonly absoluteTransform?: SceneTransform;
   readonly gridColumnAnchorIndex?: number;
   readonly gridRowAnchorIndex?: number;
   readonly gridColumnSpan?: number;
@@ -361,7 +363,7 @@ function ownXY(node: Pick<SceneNodeLike, "x" | "y">): SnapshotPoint | undefined 
  * multiply by its transpose. An unrotated group — the common case — leaves the delta
  * exactly as it is.
  */
-function ownOriginIn(node: Pick<SceneNodeLike, "x" | "y">, parentSpace: SceneParentSpace): SnapshotPoint | undefined {
+export function ownOriginIn(node: Pick<SceneNodeLike, "x" | "y">, parentSpace: SceneParentSpace): SnapshotPoint | undefined {
   const own = ownXY(node);
   if (!own || !parentSpace.transparent) return own;
   if (!parentSpace.origin) return undefined;
@@ -428,7 +430,20 @@ export interface SceneSnapshotOptions {
   pace?: ThreadPacer;
   /** Collects the id of every node the walk read. */
   visited?: Set<string>;
+  /** Reads a whole subtree some faster way than node by node, when it takes the node (exported-read.ts). */
+  acquire?: SceneSubtreeAcquirer;
 }
+
+/**
+ * Reads the subtree under `node` in one go, or declines with undefined and the walk reads it. Asked
+ * only by a read with no depth limit, before the node's own fields; `name` is already read, and
+ * `parentSpace` says how the node's placement is stated.
+ */
+export type SceneSubtreeAcquirer = (
+  node: SceneNodeLike,
+  name: string,
+  parentSpace: SceneParentSpace,
+) => Promise<NodeSnapshot | undefined> | undefined;
 
 /** The walk's shared state, the same object for every node of one walk. */
 interface SceneWalk {
@@ -438,6 +453,7 @@ interface SceneWalk {
   unreadable?: UnreadableSink;
   pace?: ThreadPacer;
   visited?: Set<string>;
+  acquire?: SceneSubtreeAcquirer;
 }
 
 /**
@@ -448,10 +464,10 @@ interface SceneWalk {
 export async function sceneNodeToSnapshot(
   node: SceneNodeLike,
   resolveToken: SceneTokenResolver,
-  { mainComponents, annotationCategories = new Map(), unreadable, parent, limit = READ_EVERYTHING, pace, visited }: SceneSnapshotOptions = {},
+  { mainComponents, annotationCategories = new Map(), unreadable, parent, limit = READ_EVERYTHING, pace, visited, acquire }: SceneSnapshotOptions = {},
 ): Promise<NodeSnapshot> {
   const space = parent ? spaceUnder(parent.type, parent) : ROOT_SPACE;
-  return sceneSubtreeToSnapshot(node, node.name, space, limit, { resolveToken, mainComponents, annotationCategories, unreadable, pace, visited });
+  return sceneSubtreeToSnapshot(node, node.name, space, limit, { resolveToken, mainComponents, annotationCategories, unreadable, pace, visited, acquire });
 }
 
 /**
@@ -501,7 +517,7 @@ export type MainComponentSink = Map<string, MainComponentLike>;
  * container above the group, so they are a SIBLING of the group's own `x`/`y`
  * rather than an offset from it, and the group's corner has to come out.
  */
-interface SceneParentSpace {
+export interface SceneParentSpace {
   /** Whether the emitted parent is coordinate-transparent. */
   readonly transparent: boolean;
   /**
@@ -521,7 +537,7 @@ interface SceneParentSpace {
 const ROOT_SPACE: SceneParentSpace = { transparent: false, rotation: 0, childLayout: "free" };
 
 /** The space a node's children are stated in. */
-function spaceUnder(
+export function spaceUnder(
   type: string,
   node: Pick<SceneNodeLike, "x" | "y" | "rotation" | "layoutMode">,
 ): SceneParentSpace {
@@ -550,6 +566,9 @@ async function sceneSubtreeToSnapshot(
   // Every property below comes out of `fields`, read once; only the on-demand ones (scene-fields.ts)
   // go back to the node, behind the value that asks for them.
   walk.visited?.add(node.id);
+  const acquiring = limit.levels === Infinity ? walk.acquire?.(node, name, parentSpace) : undefined;
+  const acquired = acquiring && (await acquiring);
+  if (acquired) return acquired;
   const type = node.type;
   const fields = readSceneFields(node, type, parentSpace.childLayout);
   const text = type === "TEXT" ? decodeSceneText(node, fields) : undefined;
@@ -855,7 +874,7 @@ const LINE_BREAKS = /[\n\u2029]/;
  * base style relates to override id 0 in the committed parity fixtures. The
  * properties that cannot vary per run (alignment) join the base from the node.
  */
-function decodeSceneText(node: SceneNodeLike, fields: SceneFields): SnapshotText {
+export function decodeSceneText(node: SceneNodeLike, fields: SceneFields): SnapshotText {
   if (!node.getStyledTextSegments) {
     throw new FlcmError("internal", "this text layer's styled text runs couldn't be read.", { node: { type: "TEXT", name: node.name, id: node.id } });
   }
@@ -1103,7 +1122,7 @@ function decodePerSideWeights(node: SceneNodeLike): NodeSnapshot["individualStro
   };
 }
 
-function decodePerCornerRadii(node: SceneNodeLike): number[] {
+export function decodePerCornerRadii(node: SceneNodeLike): number[] {
   // REST/CSS order: top-left, top-right, bottom-right, bottom-left.
   return [
     node.topLeftRadius ?? 0,
@@ -1132,7 +1151,7 @@ function decodeOverflow(
 // Component metadata
 // ---------------------------------------------------------------------------
 
-async function mainComponentOf(node: SceneNodeLike): Promise<MainComponentLike | null> {
+export async function mainComponentOf(node: SceneNodeLike): Promise<MainComponentLike | null> {
   if (!node.getMainComponentAsync) return null;
   return await node.getMainComponentAsync();
 }
@@ -1212,7 +1231,7 @@ const STYLE_SLOTS = [
 ] as const satisfies ReadonlyArray<readonly [SnapshotStyleSlot, keyof SceneFields]>;
 
 /** The node's styled slots with their style ids, in slot order. */
-function styleSlotIds(node: SceneFields): [SnapshotStyleSlot, string][] {
+export function styleSlotIds(node: SceneFields): [SnapshotStyleSlot, string][] {
   const ids: [SnapshotStyleSlot, string][] = [];
   for (const [slot, prop] of STYLE_SLOTS) {
     const styleId = node[prop];
@@ -1221,7 +1240,7 @@ function styleSlotIds(node: SceneFields): [SnapshotStyleSlot, string][] {
   return ids;
 }
 
-async function decodeStyleSlots(
+export async function decodeStyleSlots(
   ids: [SnapshotStyleSlot, string][],
   resolveToken: SceneTokenResolver,
 ): Promise<NodeSnapshot["styles"]> {
@@ -1304,7 +1323,7 @@ function decodeNodeVariables(bound: SceneNodeVariables | undefined): SnapshotNod
  * run. Gathered after the decode because paints and segments decode synchronously; the refs are the
  * ones this node just built, so naming them mutates nothing anyone else holds.
  */
-function variableRefsOf(snapshot: NodeSnapshot): SnapshotTokenRef[] {
+export function variableRefsOf(snapshot: NodeSnapshot): SnapshotTokenRef[] {
   const paintRefs = (paints: SnapshotPaint[] | undefined) =>
     (paints ?? []).flatMap((paint) => (paint.type === "SOLID" && paint.colorVariable ? [paint.colorVariable] : []));
   const textRefs = (style: SnapshotTextStyle) => [
@@ -1322,7 +1341,7 @@ function variableRefsOf(snapshot: NodeSnapshot): SnapshotTokenRef[] {
 }
 
 // A collection is named only when its name finds it again on a write; its mode, whenever unique in it.
-async function decodeVariableModes(
+export async function decodeVariableModes(
   modes: { readonly [collectionId: string]: string },
   resolveToken: SceneTokenResolver,
 ): Promise<NodeSnapshot["variableModes"]> {
@@ -1336,7 +1355,7 @@ async function decodeVariableModes(
   }));
 }
 
-async function nameVariables(refs: SnapshotTokenRef[], resolveToken: SceneTokenResolver): Promise<void> {
+export async function nameVariables(refs: SnapshotTokenRef[], resolveToken: SceneTokenResolver): Promise<void> {
   for (const ref of refs) {
     const variable = await resolveToken("variable", ref.id);
     if (variable?.name) Object.assign(ref, namedRef(ref.id, variable));

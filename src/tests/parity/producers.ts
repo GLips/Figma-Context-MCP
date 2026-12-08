@@ -1,6 +1,12 @@
-import type { GetFileResponse, GetFileNodesResponse } from "@figma/rest-api-spec";
+import type { GetFileResponse, GetFileNodesResponse, Node as RestNode } from "@figma/rest-api-spec";
+import type { RestExport } from "@framelink/rest-decode";
 import type { SceneNodeLike } from "@framelink/plugin/node-to-snapshot";
-import { readSceneDesign, type SceneReadRoot } from "@framelink/plugin/scene-read";
+import {
+  readSceneDesign,
+  type SceneExportLimits,
+  type SceneExportSource,
+  type SceneReadRoot,
+} from "@framelink/plugin/scene-read";
 import type { NodeSnapshot } from "@framelink/core/snapshot";
 import type { SimplifiedDesign, SimplifyResult } from "@framelink/core";
 import { simplify, project } from "@framelink/core";
@@ -86,6 +92,76 @@ const sceneProducer: ParityProducer = {
   },
 };
 
+/**
+ * Export producers — the plugin's full read taking subtrees from Figma's export, which the case's
+ * REST response stands in for (Figma's `JSON_REST_V1` is the REST shape). One exports every root
+ * whole; the other caps exports at two layers, so walked containers and exported subtrees meet in
+ * one tree, as on a big page. Patches read the scene fixture as the live read reads Figma.
+ */
+function exportProducer(id: string, limits: SceneExportLimits): ParityProducer {
+  return {
+    id,
+    produce: async (parityCase) => {
+      if (parityCase.depth !== undefined) return undefined;
+      const full = await readSceneDesign(sceneRootsOf(parityCase), {
+        resolveToken: parityCase.scene.resolveToken,
+        annotationCategories: new Map(),
+        exportSource: fixtureExportSource(parityCase, limits),
+      });
+      return compressed(full);
+    },
+  };
+}
+
+function fixtureExportSource(
+  { rest, scene }: ParityCase,
+  limits: SceneExportLimits,
+): SceneExportSource {
+  const envelopes: Omit<RestExport, "document">[] = [];
+  const restNodes = new Map<string, [RestNode, Omit<RestExport, "document">]>();
+  const index = (node: RestNode, envelope: Omit<RestExport, "document">) => {
+    restNodes.set(node.id, [node, envelope]);
+    if ("children" in node) node.children.forEach((child) => index(child, envelope));
+  };
+  if ("document" in rest) {
+    const envelope = {
+      styles: rest.styles,
+      components: rest.components,
+      componentSets: rest.componentSets,
+    };
+    envelopes.push(envelope);
+    index(rest.document, envelope);
+  } else {
+    for (const entry of Object.values(rest.nodes)) {
+      if (!entry) continue;
+      const envelope = {
+        styles: entry.styles,
+        components: entry.components,
+        componentSets: entry.componentSets,
+      };
+      index(entry.document, envelope);
+    }
+  }
+  const descendants = (node: SceneNodeLike): SceneNodeLike[] =>
+    (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
+  return {
+    limits,
+    layers: (root) => ({
+      root,
+      children: (layer) => (layer as SceneNodeLike).children,
+      id: (layer) => (layer as SceneNodeLike).id,
+    }),
+    exportSubtree: async (node) => {
+      const found = restNodes.get(node.id);
+      if (!found) throw new Error(`The REST fixture has no node ${node.id}.`);
+      return { document: found[0], ...found[1] };
+    },
+    descendantsOfTypes: (node, types) =>
+      descendants(node).filter((layer) => types.includes(layer.type)),
+    nodeById: async (id) => findScene(scene.roots, id) ?? null,
+  };
+}
+
 /** What the plugin reads for a case: the targeted node under its live parent, or every root. */
 export function sceneRootsOf({ scene, nodeId }: ParityCase): SceneReadRoot[] {
   if (nodeId === undefined) return scene.roots.map((node) => ({ node }));
@@ -105,4 +181,10 @@ function findScene(nodes: readonly SceneNodeLike[], id: string): SceneNodeLike |
 }
 
 /** The registered producers; the harness fans over whatever is here. */
-export const PARITY_PRODUCERS: ParityProducer[] = [restProducer, snapshotProducer, sceneProducer];
+export const PARITY_PRODUCERS: ParityProducer[] = [
+  restProducer,
+  snapshotProducer,
+  sceneProducer,
+  exportProducer("export-whole", { layerCap: Infinity, minLayers: 0 }),
+  exportProducer("export-split", { layerCap: 2, minLayers: 0 }),
+];
