@@ -489,7 +489,17 @@ const DIRECT_VARIABLE_FIELDS = [
   "opacity",
 ] as const satisfies ReadonlyArray<SnapshotNodeVariableField>;
 
+/** Every key of REST's `boundVariables` this decode reads. A node often binds only its paints, read elsewhere. */
+const NODE_VARIABLE_KEYS = new Set<string>([
+  ...DIRECT_VARIABLE_FIELDS,
+  "size",
+  "rectangleCornerRadii",
+  "individualStrokeWeights",
+  "strokeWeight",
+]);
+
 function decodeNodeVariables(wire: RawNodeVariables): SnapshotNodeVariables | undefined {
+  if (!Object.keys(wire).some((key) => NODE_VARIABLE_KEYS.has(key))) return undefined;
   type Pair = [SnapshotNodeVariableField, RestVariableAlias | undefined];
   const sides = wire.individualStrokeWeights;
   const pairs: Pair[] = [
