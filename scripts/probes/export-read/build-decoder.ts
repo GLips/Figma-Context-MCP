@@ -6,13 +6,16 @@
 // probe to run in Figma's sandbox and for memory.mjs to run in QuickJS offline.
 import * as esbuild from "esbuild";
 
-export async function buildDecoder(): Promise<string> {
+export async function buildDecoder(
+  entry = new URL("./sandbox-decode.ts", import.meta.url).pathname,
+  globalName = "__restDecode",
+): Promise<string> {
   const built = await esbuild.build({
-    entryPoints: [new URL("./sandbox-decode.ts", import.meta.url).pathname],
+    entryPoints: [entry],
     bundle: true,
     write: false,
     format: "iife",
-    globalName: "__restDecode",
+    globalName,
     platform: "neutral",
     target: "esnext",
     plugins: [
