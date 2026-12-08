@@ -522,7 +522,7 @@ test("HELLO tells any peer the plugin's versions, and skew advice shows only whi
   assert.deepEqual(toasts, []);
 });
 
-test("a confirmed pairing is stored only by the socket showing its code, and its proof names the plugin owner", async () => {
+test("a confirmed pairing is stored only by the socket showing its code, and its proof names the Authorizing User", async () => {
   const storage = new Map<string, unknown>();
   const h = host({
     currentUser: { id: "figma-user-7", name: "Ada" },

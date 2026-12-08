@@ -20,7 +20,7 @@ import { RUN_STATUS_INTERVAL_MS, type QueueBlocker } from "@framelink/plugin/pro
 import { connectFakePlugin, type FakePluginSocket } from "./fixtures/fake-plugin-socket.js";
 import {
   TEST_DOCUMENT,
-  TEST_PLUGIN_OWNER,
+  TEST_AUTHORIZING_USER,
   TEST_SESSION_REQUEST,
   createTestWriteAccess,
   linkedTestResolution,
@@ -118,9 +118,9 @@ async function mcpOverBridge() {
   const execute = () => callTool("figma_execute_code", { intent: "Test run", code: "x" });
   const awaitRun = (run: string, cancel?: boolean) =>
     callTool("await_figma_execution", cancel ? { run, cancel } : { run });
-  /** Executions charged to the test plugin owner. */
+  /** Executions charged to the test Authorizing User. */
   const charged = () =>
-    access.store.read().ledger[TEST_PLUGIN_OWNER.figmaUserId]?.executions.length ?? 0;
+    access.store.read().ledger[TEST_AUTHORIZING_USER.figmaUserId]?.executions.length ?? 0;
   /** The execution id once the run is on the wire, advancing fake clocks if they are installed. */
   const submitted = async (): Promise<string> => {
     for (let i = 0; i < 100; i++) {

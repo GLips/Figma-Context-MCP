@@ -4,7 +4,7 @@
  */
 import { FramelinkApiClient } from "~/commercial/entitlement/framelink-api.js";
 import { afterEach, expect, it, vi } from "vitest";
-import { createTestWriteAccess, TEST_PLUGIN_OWNER } from "./fixtures/write-access.js";
+import { createTestWriteAccess, TEST_AUTHORIZING_USER } from "./fixtures/write-access.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -28,7 +28,7 @@ it("runtime shutdown interrupts device polling without another authentication re
       if (notice.kind === "sign-in-pending") notified();
     },
   });
-  const signingIn = signIn.start(TEST_PLUGIN_OWNER);
+  const signingIn = signIn.start(TEST_AUTHORIZING_USER);
   await pending;
   signIn.stop();
   await signingIn;

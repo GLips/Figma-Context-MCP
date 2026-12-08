@@ -12,12 +12,12 @@
 import { hmacSha256Hex } from "./hmac-sha256.js";
 import { reply, type ReplyTo } from "./outbound.js";
 import type { ConnKey, PanelPairing } from "./panel.js";
-import { linkProofMessage, type PluginOwner } from "./protocol.js";
+import { linkProofMessage, type AuthorizingUser } from "./protocol.js";
 
 const LINK_CREDENTIAL_STORAGE_PREFIX = "code-mode:link-credential:";
 
-/** The Figma user signed in to this plugin: the owner every write through its links is charged to. */
-export function currentPluginOwner(): PluginOwner | null {
+/** The Figma user signed in to this plugin: the user every write through its links is charged to. */
+export function currentAuthorizingUser(): AuthorizingUser | null {
   const user = figma.currentUser;
   return user?.id ? { figmaUserId: user.id, name: user.name } : null;
 }
@@ -59,7 +59,7 @@ export function createLinkAuth({ show }: { show: (expandTo?: boolean) => void })
         reply(to, {
           type: "LINK_PROOF",
           proof: hmacSha256Hex(secret, linkProofMessage(credentialId, nonce)),
-          owner: currentPluginOwner(),
+          owner: currentAuthorizingUser(),
         });
       }
       show();

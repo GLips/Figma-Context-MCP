@@ -19,7 +19,7 @@
 import type { ActivityFeed } from "./activity-feed.js";
 import type { DocumentIdentity } from "./document-identity.js";
 import { grantKey, type DocumentGrant, type GrantScope, type GrantStore } from "./grant-store.js";
-import { currentPluginOwner } from "./link-auth.js";
+import { currentAuthorizingUser } from "./link-auth.js";
 import { reply, toServer, type ReplyTo } from "./outbound.js";
 import type { ConnKey, PanelPrompt } from "./panel.js";
 import {
@@ -119,7 +119,7 @@ export function createGrantGate({
 
   function scopeOf(key: ConnKey, documentId: string): GrantScope | null {
     const credentialId = credentialOf(key);
-    const owner = currentPluginOwner();
+    const owner = currentAuthorizingUser();
     const project = connections.get(key)?.project ?? null;
     if (credentialId === null || owner === null || project === null) return null;
     return { credentialId, ownerId: owner.figmaUserId, project, documentId };
@@ -208,7 +208,7 @@ export function createGrantGate({
 
   async function refreshDocumentGrants(): Promise<void> {
     const documentId = identity.documentId;
-    const owner = currentPluginOwner();
+    const owner = currentAuthorizingUser();
     if (!documentId || !owner) return;
     try {
       documentGrants = await store.grantsOnDocument(owner.figmaUserId, documentId);
@@ -363,7 +363,7 @@ export function createGrantGate({
     async changedElsewhere(to: ReplyTo, project: string, documentId: string): Promise<void> {
       reply(to, { type: "GRANT_CHANGED_ELSEWHERE_ACK" });
       const credentialId = credentialOf(to.connKey);
-      const owner = currentPluginOwner();
+      const owner = currentAuthorizingUser();
       if (identity.documentId !== documentId || credentialId === null || owner === null) return;
       const scope = { credentialId, ownerId: owner.figmaUserId, project, documentId };
       await store.refresh(scope);
@@ -438,7 +438,7 @@ export function createGrantGate({
     /** Revoke one project's grant on this file: every agent of that project loses it, here and elsewhere. */
     revoke(grant: DocumentGrant): void {
       const documentId = identity.documentId;
-      const owner = currentPluginOwner();
+      const owner = currentAuthorizingUser();
       if (!documentId || !owner) return;
       const scope = { ...grant, ownerId: owner.figmaUserId, documentId };
       void store.revoke(scope).then(() => {

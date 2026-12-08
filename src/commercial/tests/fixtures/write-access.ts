@@ -19,16 +19,16 @@ import type {
 } from "~/commercial/plugin-bridge/bridge.js";
 import type {
   DocumentReport,
-  PluginOwner,
+  AuthorizingUser,
   SessionRequest,
   WriteAccessNotice,
 } from "@framelink/plugin/protocol";
 import type { DocumentId } from "~/commercial/plugin-bridge/document-id.js";
 import type { CallIntent } from "~/commercial/plugin-bridge/call-intent.js";
 
-export const TEST_PLUGIN_OWNER: PluginOwner = {
+export const TEST_AUTHORIZING_USER: AuthorizingUser = {
   figmaUserId: "figma-user-1",
-  name: "Test Plugin Owner",
+  name: "Test Authorizing User",
 };
 
 /** The document fake bridges bind every call to. */
@@ -50,7 +50,7 @@ export const TEST_DOCUMENT_REPORT: DocumentReport = {
 };
 
 /** A stand-in authenticated link, for fake bridges that never touch a socket. */
-export const TEST_PLUGIN_LINK = { owner: TEST_PLUGIN_OWNER } as unknown as PluginLink;
+export const TEST_PLUGIN_LINK = { owner: TEST_AUTHORIZING_USER } as unknown as PluginLink;
 
 /** A fake bridge's `resolveLink`: always the one authenticated TEST_PLUGIN_LINK. */
 export async function linkedTestResolution(): Promise<LinkResolution> {

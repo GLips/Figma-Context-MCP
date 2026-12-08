@@ -6,11 +6,11 @@ import {
   PROTOCOL_VERSION,
   mintDocumentId,
   type DocumentReport,
-  type PluginOwner,
+  type AuthorizingUser,
 } from "@framelink/plugin/protocol";
 import { LinkCredentialStore, linkProof } from "~/commercial/plugin-bridge/link-credential.js";
 import { openInstanceOf } from "./fake-plugin-socket.js";
-import { TEST_DOCUMENT_REPORT, TEST_PLUGIN_OWNER } from "./write-access.js";
+import { TEST_DOCUMENT_REPORT, TEST_AUTHORIZING_USER } from "./write-access.js";
 
 /**
  * Answer the link-setup envelope the way a plugin paired with the current state dir would (or, with
@@ -22,12 +22,12 @@ export function answerLinkSetup(
   frame: Record<string, unknown>,
   {
     credentials = new LinkCredentialStore(),
-    owner = TEST_PLUGIN_OWNER,
+    owner = TEST_AUTHORIZING_USER,
     paired = true,
     document = TEST_DOCUMENT_REPORT,
   }: {
     credentials?: LinkCredentialStore;
-    owner?: PluginOwner | null;
+    owner?: AuthorizingUser | null;
     paired?: boolean;
     document?: DocumentReport;
   } = {},

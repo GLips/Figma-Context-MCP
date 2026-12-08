@@ -14,7 +14,7 @@ import { stubPostHogNetwork } from "../../tests/fixtures/posthog-network.js";
 import type { PluginBridge } from "~/commercial/plugin-bridge/bridge.js";
 import type { PluginBridgeRuntime } from "~/commercial/plugin-bridge/index.js";
 import {
-  TEST_PLUGIN_OWNER,
+  TEST_AUTHORIZING_USER,
   createTestWriteAccess,
   targetedTestCall,
   linkedTestResolution,
@@ -79,7 +79,7 @@ afterEach(async () => {
 });
 
 describe("code-mode tool telemetry", () => {
-  it("attributes an executed run to its Plugin Owner, without the code or its result", async () => {
+  it("attributes an executed run to its Authorizing User, without the code or its result", async () => {
     const { call, close } = await connectedServer();
     await call("figma_execute_code", {
       intent: "Test run",
@@ -93,7 +93,7 @@ describe("code-mode tool telemetry", () => {
       tool: "figma_execute_code",
       has_intent: true,
       is_error: false,
-      figma_user_id: TEST_PLUGIN_OWNER.figmaUserId,
+      figma_user_id: TEST_AUTHORIZING_USER.figmaUserId,
       outcome: "executed",
       script_source: "code",
     });

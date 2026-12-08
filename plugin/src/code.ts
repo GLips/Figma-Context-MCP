@@ -14,7 +14,7 @@ import { createPluginPresence } from "./presence.js";
 import { createGrantGate } from "./grant-gate.js";
 import { createGrantStore, grantKey } from "./grant-store.js";
 import { createAgentSessions } from "./agent-sessions.js";
-import { createLinkAuth, currentPluginOwner } from "./link-auth.js";
+import { createLinkAuth, currentAuthorizingUser } from "./link-auth.js";
 import { createRunExecutor } from "./run-executor.js";
 import { createUiYield } from "./ui-yield.js";
 import { createGrantPanel } from "./grant-panel.js";
@@ -168,7 +168,7 @@ const presence = createPluginPresence({
     };
   },
   grantKeysOf: async (documentId) => {
-    const owner = currentPluginOwner();
+    const owner = currentAuthorizingUser();
     if (!owner) return [];
     const held = await grants.grantsOnDocument(owner.figmaUserId, documentId);
     return held.map((grant) => grantKey({ ...grant, ownerId: owner.figmaUserId, documentId }));
@@ -325,7 +325,7 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
       return;
     case "OPEN_INSTANCES": {
       const credentialId = linkAuth.credentialOf(key);
-      const owner = currentPluginOwner();
+      const owner = currentAuthorizingUser();
       const project = gate.projectOf(key);
       const asker =
         credentialId !== null && owner !== null && project !== null

@@ -2,14 +2,14 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The write gate's decision, pure: given the Plugin Owner, their cached seat, their allowance, and how
+// The write gate's decision, pure: given the Authorizing User, their cached seat, their allowance, and how
 // many Writes they have spent this month, may an execution START? It can't be known to mutate before it runs, so the
-// gate refuses to start one once the allowance is spent and no seat covers the Plugin Owner.
+// gate refuses to start one once the allowance is spent and no seat covers the Authorizing User.
 import type { WriteAccessNotice } from "@framelink/plugin/protocol";
 import { allowanceResetsAt } from "./write-ledger.js";
 
 /**
- * A signed-in Plugin Owner's seat as last validated. `seat`/`validatedAt` are null until the first
+ * A signed-in Authorizing User's seat as last validated. `seat`/`validatedAt` are null until the first
  * successful validation (sign-in finished during an outage).
  *
  * The seat outlives any failed request or outage by design (licensing/LICENSE-Framelink-Commercial.md
@@ -29,7 +29,7 @@ export const SEAT_REVALIDATE_MS = 3 * 60 * 60 * 1000;
 export type WriteAuthorization =
   | { kind: "authorized"; via: "seat"; figmaUserId: string }
   | { kind: "authorized"; via: "allowance"; figmaUserId: string; usedThisMonth: number }
-  | { kind: "refused"; reason: "no-plugin-owner" }
+  | { kind: "refused"; reason: "no-authorizing-user" }
   | {
       kind: "refused";
       reason: "allowance-exhausted";
@@ -55,7 +55,7 @@ export function authorizeWriteExecution({
   allowance: number;
   now: Date;
 }): WriteAuthorization {
-  if (figmaUserId === null) return { kind: "refused", reason: "no-plugin-owner" };
+  if (figmaUserId === null) return { kind: "refused", reason: "no-authorizing-user" };
   if (seat?.seat === true) return { kind: "authorized", via: "seat", figmaUserId };
   if (usedThisMonth < allowance)
     return { kind: "authorized", via: "allowance", figmaUserId, usedThisMonth };
@@ -89,7 +89,7 @@ export function allowanceExhaustedNotice(
 
 /** The tool result for a refused execution: nothing ran, why, and what the human does next. */
 export function writeRefusalText(refusal: WriteRefusal, framelinkApiUrl: string): string {
-  if (refusal.reason === "no-plugin-owner")
+  if (refusal.reason === "no-authorizing-user")
     return (
       "Framelink did not start this execution, so nothing ran: the Figma plugin did not report which " +
       "Figma user it is signed in as, and every write is attributed to that person. Make sure Figma " +

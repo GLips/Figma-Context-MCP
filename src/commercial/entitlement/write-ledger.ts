@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The free-allowance ledger: which Writes each Plugin Owner has spent, per UTC calendar month. Pure —
+// The free-allowance ledger: which Writes each Authorizing User has spent, per UTC calendar month. Pure —
 // every function returns a new ledger; write-access-store.ts persists it.
 //
 // The counting rules are licensing/LICENSE-Framelink-Commercial.md "Limit of the grant", fixed for
@@ -10,8 +10,8 @@
 // often it is recorded or reported; months reset at 00:00 UTC on the 1st with no rollover.
 
 /**
- * Writes per Plugin Owner per UTC calendar month that this release guarantees. The license names
- * this number as the free allowance, so the app can raise a Plugin Owner's allowance above it
+ * Writes per Authorizing User per UTC calendar month that this release guarantees. The license names
+ * this number as the free allowance, so the app can raise an Authorizing User's allowance above it
  * (freeWriteAllowance) and nothing can lower it.
  */
 export const BUILT_IN_FREE_WRITE_ALLOWANCE = 100;
@@ -30,23 +30,23 @@ export interface LedgerExecution {
   reported: boolean;
 }
 
-export interface PluginOwnerLedger {
+export interface AuthorizingUserLedger {
   executions: LedgerExecution[];
   /**
-   * The server's last answer for this Plugin Owner: its count covers every device and install,
+   * The server's last answer for this Authorizing User: its count covers every device and install,
    * including this one's reported Writes but none of its unreported ones (writesUsedThisMonth).
    */
   serverReported: {
     month: UtcMonth;
     usedThisMonth: number;
-    /** The allowance the app gives this Plugin Owner for `month`; null when it named none. */
+    /** The allowance the app gives this Authorizing User for `month`; null when it named none. */
     allowance: number | null;
     reportedAt: string;
   } | null;
 }
 
 /** Keyed by figmaUserId. */
-export type WriteLedger = Record<string, PluginOwnerLedger>;
+export type WriteLedger = Record<string, AuthorizingUserLedger>;
 
 export function utcMonthOf(at: Date): UtcMonth {
   return at.toISOString().slice(0, 7);
@@ -57,7 +57,7 @@ export function allowanceResetsAt(at: Date): Date {
   return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
 }
 
-function ledgerFor(ledger: WriteLedger, figmaUserId: string): PluginOwnerLedger {
+function ledgerFor(ledger: WriteLedger, figmaUserId: string): AuthorizingUserLedger {
   return ledger[figmaUserId] ?? { executions: [], serverReported: null };
 }
 
@@ -107,7 +107,7 @@ export function writesUsedThisMonth(ledger: WriteLedger, figmaUserId: string, no
 }
 
 /**
- * This Plugin Owner's allowance for the month: the app's number for this month when it is larger
+ * This Authorizing User's allowance for the month: the app's number for this month when it is larger
  * than the built-in one. An answer for another month says nothing about this one.
  */
 export function freeWriteAllowance(ledger: WriteLedger, figmaUserId: string, now: Date): number {

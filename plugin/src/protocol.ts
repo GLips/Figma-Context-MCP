@@ -284,13 +284,13 @@ function parseQueueWait(value: unknown): QueueWait | null {
  * when the link authenticates. Writes through the link are charged to `figmaUserId`; `name` is
  * display-only.
  */
-export interface PluginOwner {
+export interface AuthorizingUser {
   figmaUserId: string;
   name: string;
 }
 
-/** A link owner off untrusted JSON; anything without a Figma user id is none. */
-export function parsePluginOwner(value: unknown): PluginOwner | null {
+/** A link's Authorizing User off untrusted JSON; anything without a Figma user id is none. */
+export function parseAuthorizingUser(value: unknown): AuthorizingUser | null {
   if (!isRecord(value)) return null;
   const { figmaUserId, name } = value;
   if (typeof figmaUserId !== "string" || figmaUserId.length === 0) return null;
@@ -875,7 +875,7 @@ export type HelloReply = { type: "HELLO_RESULT"; pluginVersion?: string; protoco
 
 /** The answer to AUTHENTICATE: a proof under the named credential, or that this plugin holds none. */
 export type AuthenticateReply =
-  | { type: "LINK_PROOF"; proof: string; owner: PluginOwner | null }
+  | { type: "LINK_PROOF"; proof: string; owner: AuthorizingUser | null }
   | { type: "LINK_UNPAIRED" };
 
 /** The one reply each request is owed, by request type. An ERROR may stand in for any of them. */
@@ -936,7 +936,7 @@ function parseAnyReply(requestType: ServerRequestType, value: unknown): PluginRe
     case "AUTHENTICATE":
       if (f.type === "LINK_UNPAIRED") return { type: "LINK_UNPAIRED" };
       return f.type === "LINK_PROOF" && typeof f.proof === "string" && LINK_PROOF.test(f.proof)
-        ? { type: "LINK_PROOF", proof: f.proof, owner: parsePluginOwner(f.owner) }
+        ? { type: "LINK_PROOF", proof: f.proof, owner: parseAuthorizingUser(f.owner) }
         : null;
     case "PAIRING_OFFER":
       return f.type === "PAIRING_OFFER_ACK" ? { type: "PAIRING_OFFER_ACK" } : null;

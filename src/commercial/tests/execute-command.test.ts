@@ -536,7 +536,7 @@ it("CLI sends nothing to an unpaired plugin and points at the pair command", asy
   expect(new Set(frames)).toEqual(new Set(["HELLO", "AUTHENTICATE"]));
 });
 
-it("CLI cannot execute without a plugin owner even when the plugin claims a grant", async () => {
+it("CLI cannot execute without an Authorizing User even when the plugin claims a grant", async () => {
   const finished = expectFailure(run(), "which Figma user it is signed in as");
   let executions = 0;
   const { closed } = await plugin(
