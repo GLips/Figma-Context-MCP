@@ -16,7 +16,7 @@ import { runExecute } from "~/commercial/commands/execute.js";
 import { createCliCommandContext } from "~/commands/cli-context.js";
 import { WriteAccessStore } from "~/commercial/entitlement/write-access-store.js";
 import {
-  FREE_WRITE_ALLOWANCE,
+  BUILT_IN_FREE_WRITE_ALLOWANCE,
   writesUsedThisMonth,
 } from "~/commercial/entitlement/write-ledger.js";
 import { PluginBridge } from "~/commercial/plugin-bridge/bridge.js";
@@ -575,7 +575,7 @@ it("CLI refuses an exhausted free allowance before sending any execution", async
     ...state,
     ledger: {
       "cli-test-user": {
-        executions: Array.from({ length: FREE_WRITE_ALLOWANCE }, (_, i) => ({
+        executions: Array.from({ length: BUILT_IN_FREE_WRITE_ALLOWANCE }, (_, i) => ({
           executionId: String(i),
           at: new Date().toISOString(),
           reported: false,
@@ -593,7 +593,7 @@ it("CLI refuses an exhausted free allowance before sending any execution", async
   await closed;
   expect(executions).toBe(0);
   expect(writesUsedThisMonth(store.read().ledger, "cli-test-user", new Date())).toBe(
-    FREE_WRITE_ALLOWANCE,
+    BUILT_IN_FREE_WRITE_ALLOWANCE,
   );
 });
 

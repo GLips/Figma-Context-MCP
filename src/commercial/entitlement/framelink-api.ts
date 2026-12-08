@@ -31,6 +31,8 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const WriteUsageResponseBody = z.object({
   figmaUserId: z.string(),
   usedThisMonth: z.number().int().nonnegative(),
+  // Present when the app gives this Figma user more than the release's built-in allowance.
+  allowance: z.number().int().positive().optional(),
   resetsAt: z.string(),
 });
 export type WriteUsageResponse = z.infer<typeof WriteUsageResponseBody>;

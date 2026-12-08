@@ -76,12 +76,8 @@ export class WriteMeter {
    */
   async authorize(link: MeteredLink, executionId: ExecutionId): Promise<ExecutionAdmission> {
     let decision = this.decide(link.owner);
-    if (
-      decision.kind === "refused" &&
-      decision.reason === "allowance-exhausted" &&
-      decision.signedIn
-    ) {
-      await this.access.recheckRefusedSeat(decision.figmaUserId);
+    if (decision.kind === "refused" && decision.reason === "allowance-exhausted") {
+      await this.access.recheckRefusedWriteAccess(decision.figmaUserId);
       decision = this.decide(link.owner);
     }
     // Synchronous with the decision above, so no other call can decide in between.
