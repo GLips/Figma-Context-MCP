@@ -19,3 +19,10 @@ export type LiveTestOutcome =
   | { name: string; outcome: "fail"; ms: number; failure: string }
   /** A known gap, named by `reason`: it ran, and `failure` is null once it passes and the todo can go. */
   | { name: string; outcome: "todo"; ms: number; reason: string; failure: string | null };
+
+/**
+ * Where a file's starting baseline is kept while it runs, in the document's plugin data. A run that
+ * ends without its finally (the plugin crashed or closed) leaves it behind, and the next
+ * `pnpm test:live` reads it to say what that run left in the file (scripts/probes/live-tests.ts).
+ */
+export const LIVE_TEST_BASELINE_KEY = "flcm-live-test-baseline";

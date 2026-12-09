@@ -18,6 +18,7 @@ import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { bundleLiveTestFile } from "../../plugin/harness/live-test/bundle.js";
 import type { LiveTestOutcome } from "../../plugin/harness/live-test/outcome.js";
+import { LIVE_TEST_BASELINE_KEY } from "../../plugin/harness/live-test/outcome.js";
 import { defineLiveProbe } from "./live-probe.js";
 import { recordLiveTestTimings, type LiveTestTimings } from "./live-test-timings.js";
 
@@ -25,7 +26,12 @@ const LIVE_TEST_ROOT = resolve(import.meta.dirname, "../../plugin/src");
 const TEST_TIMEOUT_MS = 60_000;
 
 const { values, positionals } = parseArgs({
-  options: { name: { type: "string" }, "bundle-only": { type: "boolean" } },
+  options: {
+    name: { type: "string" },
+    "bundle-only": { type: "boolean" },
+    "remove-leftovers": { type: "boolean" },
+    "keep-leftovers": { type: "boolean" },
+  },
   allowPositionals: true,
 });
 
@@ -58,6 +64,30 @@ await defineLiveProbe({
   name: "live-tests",
   banner: `Live tests: ${files.length} file(s) against the Figma file the Framelink plugin is open in.`,
   async run(probe) {
+    const leftoverAction = values["remove-leftovers"]
+      ? "remove"
+      : values["keep-leftovers"]
+        ? "keep"
+        : "check";
+    const leftovers = await probe.execute(leftoversCode(leftoverAction));
+    if (leftovers.errors)
+      probe.fail(`could not check for an earlier run's leftovers:\n${leftovers.errors}`);
+    const left = leftovers.result as {
+      scratchPageName: string;
+      names: string[];
+    } | null;
+    if (left && leftoverAction !== "check")
+      console.log(
+        `${leftoverAction === "remove" ? "Removed" : "Kept"} what "${left.scratchPageName}"'s run left:\n${indent(left.names.join("\n"), 2)}`,
+      );
+    else if (left)
+      probe.fail(
+        `An earlier live test file ended without cleaning up (its scratch page was "${left.scratchPageName}"). ` +
+          `Since it started, the file gained:\n${indent(left.names.join("\n"), 2)}\n` +
+          `Anything you made yourself since then is in that list too. If it's all the run's, ` +
+          `\`pnpm test:live --remove-leftovers\` removes it all. Otherwise delete the run's part by hand, then ` +
+          `\`pnpm test:live --keep-leftovers\` keeps the rest and runs.`,
+      );
     const failed: string[] = [];
     let passed = 0;
     let skipped = 0;
@@ -122,6 +152,38 @@ await defineLiveProbe({
     return `${passed} live test(s) passed in ${files.length} file(s)`;
   },
 });
+
+// What a file that died mid-run added after it recorded its baseline (node-test.ts): pages, local
+// variable collections, styles and annotation categories. Nodes it left sit on its scratch page.
+// Removed only when asked, since the person may have made some of it since. Either answer clears the record.
+function leftoversCode(action: "check" | "remove" | "keep"): string {
+  return `
+const recorded = figma.root.getPluginData(${JSON.stringify(LIVE_TEST_BASELINE_KEY)});
+if (!recorded) return null;
+const baseline = JSON.parse(recorded);
+const styles = [...await figma.getLocalPaintStylesAsync(), ...await figma.getLocalTextStylesAsync(), ...await figma.getLocalEffectStylesAsync(), ...await figma.getLocalGridStylesAsync()];
+const added = [
+  ...figma.root.children.filter((p) => !baseline.pages.includes(p.id)).map((node) => ({ node, kind: "page" })),
+  ...(await figma.variables.getLocalVariableCollectionsAsync()).filter((c) => !baseline.collections.includes(c.id)).map((node) => ({ node, kind: "variable collection" })),
+  ...styles.filter((s) => !baseline.styles.includes(s.id)).map((node) => ({ node, kind: "style" })),
+  ...(await figma.annotations.getAnnotationCategoriesAsync()).filter((c) => !baseline.annotationCategories.includes(c.id)).map((node) => ({ node, kind: "annotation category" })),
+];
+// A cancelled run's sweep may have taken all it left; its record then just goes.
+if (!added.length) {
+  figma.root.setPluginData(${JSON.stringify(LIVE_TEST_BASELINE_KEY)}, "");
+  return null;
+}
+const names = added.map(({ node, kind }) => kind + " " + JSON.stringify(node.name ?? node.label));
+if (${JSON.stringify(action)} === "remove") {
+  const pages = added.filter(({ kind }) => kind === "page").map(({ node }) => node);
+  if (pages.includes(figma.currentPage)) await figma.setCurrentPageAsync(figma.root.children.find((p) => !pages.includes(p)));
+  for (const { node } of added) node.remove();
+  figma.commitUndo();
+}
+if (${JSON.stringify(action)} !== "check") figma.root.setPluginData(${JSON.stringify(LIVE_TEST_BASELINE_KEY)}, "");
+return { scratchPageName: baseline.scratchPageName, names };
+`;
+}
 
 function indent(text: string, spaces: number): string {
   return text.replace(/^/gm, " ".repeat(spaces));

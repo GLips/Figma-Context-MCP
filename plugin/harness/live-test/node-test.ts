@@ -13,7 +13,7 @@
 // run dies partway. Negative space: a test that edits the person's own nodes is not undone, so a
 // live test touches only what it made.
 
-import type { LiveTestOutcome, LiveTestFileOptions } from "./outcome.js";
+import { LIVE_TEST_BASELINE_KEY, type LiveTestOutcome, type LiveTestFileOptions } from "./outcome.js";
 
 type TestBody = (context: { name: string }) => unknown;
 type Hook = () => unknown;
@@ -56,13 +56,26 @@ function describeFailure(error: unknown): string {
   return stack ? `${error.name}: ${error.message}\n${stack}` : `${error.name}: ${error.message}`;
 }
 
+class LiveTestTimeout extends Error {}
+
 function withinTimeout<T>(work: Promise<T>, ms: number, name: string): Promise<T> {
   let timer = 0;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`"${name}" did not settle within ${ms / 1000}s`)), ms);
+    timer = setTimeout(() => reject(new LiveTestTimeout(`"${name}" did not settle within ${ms / 1000}s`)), ms);
   });
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
+
+/** Whether the run was cancelled: its `figma` then refuses every access (bundle.ts). */
+function runWasCancelled(): boolean {
+  try {
+    void figma.root;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 
 /** What a test may add to the file, by id: everything absent here when it started is removed after it. */
 interface FileBaseline {
@@ -91,10 +104,32 @@ async function readBaseline(): Promise<FileBaseline> {
   };
 }
 
+// Every step is tried, whatever an earlier one threw: a step skipped here is never retried, since the
+// next test's baseline would count what it left as the file's own.
 async function restoreBaseline(baseline: FileBaseline, scratch: PageNode): Promise<void> {
+  const failures: unknown[] = [];
+  const attempt = async (step: () => unknown) => {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(error);
+    }
+  };
   // The current page can't be removed, and a test may have left another one current.
-  if (figma.currentPage !== scratch) await figma.setCurrentPageAsync(scratch);
-  for (const page of figma.root.children) if (!baseline.pages.has(page.id)) page.remove();
+  await attempt(async () => {
+    if (figma.currentPage !== scratch) await figma.setCurrentPageAsync(scratch);
+  });
+  for (const page of figma.root.children) if (!baseline.pages.has(page.id)) await attempt(() => page.remove());
+  await attempt(() => emptyScratchPage(scratch));
+  for (const collection of await figma.variables.getLocalVariableCollectionsAsync())
+    if (!baseline.collections.has(collection.id)) await attempt(() => collection.remove());
+  for (const style of await localStyles()) if (!baseline.styles.has(style.id)) await attempt(() => style.remove());
+  for (const category of await figma.annotations.getAnnotationCategoriesAsync())
+    if (!baseline.annotationCategories.has(category.id)) await attempt(() => category.remove());
+  if (failures.length) throw new Error(failures.map((error) => describeFailure(error)).join("\n"));
+}
+
+function emptyScratchPage(scratch: PageNode): void {
   // Removing a frame can take instances of its components along, and a taken node still reads as
   // not removed, so a refused removal re-reads the page. Only then: re-reading after every removal
   // copies the whole child list each time, which a 5,000-node test turns into an out-of-memory crash.
@@ -108,11 +143,11 @@ async function restoreBaseline(baseline: FileBaseline, scratch: PageNode): Promi
       if (children.some((child) => child.id === node.id)) throw error;
     }
   }
-  for (const collection of await figma.variables.getLocalVariableCollectionsAsync())
-    if (!baseline.collections.has(collection.id)) collection.remove();
-  for (const style of await localStyles()) if (!baseline.styles.has(style.id)) style.remove();
-  for (const category of await figma.annotations.getAnnotationCategoriesAsync())
-    if (!baseline.annotationCategories.has(category.id)) category.remove();
+}
+
+function recordFileBaseline(baseline: FileBaseline, scratchPageName: string): void {
+  const record = { scratchPageName, ...Object.fromEntries(Object.entries(baseline).map(([kind, ids]) => [kind, [...ids]])) };
+  figma.root.setPluginData(LIVE_TEST_BASELINE_KEY, JSON.stringify(record));
 }
 
 async function runHooks(list: Hook[]): Promise<void> {
@@ -124,13 +159,25 @@ export async function runLiveTestFile(options: LiveTestFileOptions): Promise<Liv
   const pattern = options.namePattern === null ? null : new RegExp(options.namePattern);
   const focused = registered.some((entry) => entry.only);
   const home = figma.currentPage;
+  // Before the scratch page, so a run that dies leaves a record naming it too.
+  recordFileBaseline(await readBaseline(), options.scratchPageName);
   const scratch = figma.createPage();
   scratch.name = options.scratchPageName;
   const outcomes: LiveTestOutcome[] = [];
   try {
     await figma.setCurrentPageAsync(scratch);
     await runHooks(hooks.before);
+    let stopped: string | null = null;
     for (const entry of registered) {
+      if (stopped !== null) {
+        outcomes.push({ name: entry.name, outcome: "fail", ms: 0, failure: `not run: ${stopped}` });
+        continue;
+      }
+      if (runWasCancelled()) {
+        stopped = "the run was cancelled";
+        outcomes.push({ name: entry.name, outcome: "fail", ms: 0, failure: `not run: ${stopped}` });
+        continue;
+      }
       if (entry.skip || (focused && !entry.only) || (pattern && !pattern.test(entry.name))) {
         outcomes.push({ name: entry.name, outcome: "skip", ms: 0 });
         continue;
@@ -143,6 +190,9 @@ export async function runLiveTestFile(options: LiveTestFileOptions): Promise<Liv
         await withinTimeout(Promise.resolve().then(() => entry.body({ name: entry.name })), options.testTimeoutMs, entry.name);
       } catch (error) {
         failure = describeFailure(error);
+        // A test past its time may still be running, and nothing can stop it; a later test would
+        // share the page with it, so the file ends here.
+        if (error instanceof LiveTestTimeout) stopped = `"${entry.name}" timed out and may still be running`;
       }
       try {
         await runHooks(hooks.afterEach);
@@ -162,6 +212,7 @@ export async function runLiveTestFile(options: LiveTestFileOptions): Promise<Liv
   } finally {
     await figma.setCurrentPageAsync(home);
     scratch.remove();
+    figma.root.setPluginData(LIVE_TEST_BASELINE_KEY, "");
     // A test file's stand-in host (test-support) must not outlive it in the plugin's shared realm.
     delete (globalThis as { __flcmHost?: unknown }).__flcmHost;
     figma.commitUndo();

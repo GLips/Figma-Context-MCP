@@ -35,10 +35,13 @@ const standIns: esbuild.Plugin = {
 // method would replace it for the plugin too. The file's `figma` refuses that (settings such as
 // skipInvisibleInstanceChildren, which flcm itself sets, still pass), and a test that needs a
 // failing Figma call belongs in a pure test of the logic behind it.
+// It wraps the run's own `figma` (agent-figma.ts), never globalThis.figma: the run's refuses every
+// access once the run is cancelled, so a file still running after a Ctrl-C stops at its next Figma
+// call instead of writing onto whatever page is current by then.
 // The target is a stand-in, not the real figma: a proxy must return a non-configurable property's own
 // value, and Figma's members are, which would forbid handing back a bound method.
 const GUARDED_FIGMA = `const figma = (() => {
-  const real = globalThis.figma;
+  const real = runFigma;
   const bound = new Map();
   return new Proxy(Object.create(null), {
     get(_, key) {
@@ -76,6 +79,10 @@ export async function bundleLiveTestFile(file: string, options: LiveTestFileOpti
     logLevel: "silent",
   });
   return [
+    "const runFigma = figma;",
+    // A file that died before its finally leaves its stand-in host in the plugin's shared realm,
+    // where every later file's preamble modules would take it for theirs.
+    "delete globalThis.__flcmHost;",
     "return await (async () => {",
     GUARDED_FIGMA,
     built.outputFiles[0].text,
