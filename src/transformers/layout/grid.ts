@@ -3,6 +3,68 @@ import { hasGridLayout, hasValue, isLayout } from "~/utils/identity.js";
 import type { SimplifiedLayout } from "./common.js";
 
 /**
+ * Hard ceiling for a span when the parent doesn't declare its track count.
+ * Matches the Figma editor's own row-count cap (values above 100 snap back);
+ * far above any real grid, far below anything that strains an allocation.
+ */
+const MAX_GRID_SPAN = 1000;
+
+/** Cell budget for one packing scan. Exceeding it means "not packed". */
+const MAX_GRID_CELLS = 100_000;
+
+/**
+ * Number of tracks in a CSS grid track list. Handles the `repeat(n, …)` form
+ * Figma emits; tracks inside a repeat body are counted by the repeat itself.
+ * Returns 0 when the list is missing or unparseable, so callers fall back to
+ * {@link MAX_GRID_SPAN}.
+ */
+function countGridTracks(sizing: unknown): number {
+  if (typeof sizing !== "string") return 0;
+  let tracks = 0;
+  for (const token of sizing.trim().split(/\s+/)) {
+    if (!token) continue;
+    const repeat = /^repeat\(\s*(\d+)\s*,/.exec(token);
+    tracks += repeat ? Number(repeat[1]) : 1;
+  }
+  return tracks;
+}
+
+/**
+ * Grid extent along each axis, from the parent's declared track lists. Both
+ * lists are optional in the payload, so either axis can be unknown (0).
+ */
+function declaredGridExtent(parent: FigmaDocumentNode | undefined): {
+  columns: number;
+  rows: number;
+} {
+  const layout = parent as HasLayoutTrait | undefined;
+  return {
+    columns: countGridTracks(layout?.gridColumnsSizing),
+    rows: countGridTracks(layout?.gridRowsSizing),
+  };
+}
+
+/**
+ * Normalize a document-provided span to a positive integer no greater than the
+ * grid's own extent on that axis. Non-numeric, non-finite, fractional, and
+ * non-positive values degrade to 1 instead of steering a loop bound.
+ *
+ * A declared multi-track list is authoritative and clips the span to the cells
+ * that exist. A single track ("auto", "1fr") is not: Figma grids grow implicit
+ * tracks, and a span of 3 into one declared row is ordinary, so that case falls
+ * back to {@link MAX_GRID_SPAN}.
+ */
+function normalizeGridSpan(value: unknown, start: number, extent: number): number {
+  const span = Math.floor(Number(value));
+  if (!Number.isFinite(span) || span < 1) return 1;
+  if (extent > 1) {
+    const available = Math.max(1, extent - start);
+    return Math.min(span, available, MAX_GRID_SPAN);
+  }
+  return Math.min(span, MAX_GRID_SPAN);
+}
+
+/**
  * Compute the order in which a grid container's children should appear so that
  * array position matches grid-flow (reading) order.
  *
@@ -59,20 +121,25 @@ export function computeGridChildOrder(parent: FigmaDocumentNode): number[] | nul
 }
 
 /** Check whether a grid's children fill a packed sequence with no empty cells. */
-export function isPackedGrid(children: FigmaDocumentNode[]): boolean {
+export function isPackedGrid(children: FigmaDocumentNode[], parent?: FigmaDocumentNode): boolean {
   const occupied = new Set<string>();
+  const extent = declaredGridExtent(parent);
 
   for (const child of children) {
     if (!isLayout(child) || child.layoutPositioning === "ABSOLUTE") continue;
 
     const colAnchor = child.gridColumnAnchorIndex ?? 0;
     const rowAnchor = child.gridRowAnchorIndex ?? 0;
-    const colSpan = child.gridColumnSpan ?? 1;
-    const rowSpan = child.gridRowSpan ?? 1;
+    const colSpan = normalizeGridSpan(child.gridColumnSpan, colAnchor, extent.columns);
+    const rowSpan = normalizeGridSpan(child.gridRowSpan, rowAnchor, extent.rows);
 
     for (let r = rowAnchor; r < rowAnchor + rowSpan; r++) {
       for (let c = colAnchor; c < colAnchor + colSpan; c++) {
         occupied.add(`${r},${c}`);
+        // A payload that still inflates the cell set (many large spans, no
+        // declared extent) is reported as unpacked so the caller emits
+        // explicit positions instead of paying for a huge scan.
+        if (occupied.size > MAX_GRID_CELLS) return false;
       }
     }
   }
@@ -153,12 +220,15 @@ export function buildGridChildPositioning(
 ): Partial<SimplifiedLayout> {
   const out: Partial<SimplifiedLayout> = {};
 
-  const colSpan = n.gridColumnSpan ?? 1;
-  const rowSpan = n.gridRowSpan ?? 1;
+  const extent = declaredGridExtent(parent);
+  const colAnchor = n.gridColumnAnchorIndex ?? 0;
+  const rowAnchor = n.gridRowAnchorIndex ?? 0;
+  const colSpan = normalizeGridSpan(n.gridColumnSpan, colAnchor, extent.columns);
+  const rowSpan = normalizeGridSpan(n.gridRowSpan, rowAnchor, extent.rows);
 
   if (!packed) {
-    const col = (n.gridColumnAnchorIndex ?? 0) + 1; // CSS grid is 1-based
-    const row = (n.gridRowAnchorIndex ?? 0) + 1;
+    const col = colAnchor + 1; // CSS grid is 1-based
+    const row = rowAnchor + 1;
     out.gridColumn = colSpan > 1 ? `${col} / span ${colSpan}` : `${col}`;
     out.gridRow = rowSpan > 1 ? `${row} / span ${rowSpan}` : `${row}`;
   } else {
