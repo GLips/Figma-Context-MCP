@@ -19,9 +19,12 @@
 //      (macOS, through System Events), and shows it again; elsewhere that read is skipped.
 
 import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { defineLiveProbe, type LiveProbe } from "./live-probe.js";
 
 const PAGE = process.env.PROBE_PAGE ?? "Website";
+// Where the foreground read is written, to diff one acquisition against another (export-read/diff.ts).
+const SAVE_READ = process.env.PROBE_SAVE_READ;
 const CANCEL_AFTER_MS = 3_000;
 const BACKGROUND_LEAD_MS = 5_000;
 
@@ -103,7 +106,7 @@ function ownWriteCode(probe: LiveProbe, target: "taken" | "apart", write: WriteM
     "verb beside": `await Promise.all([flcm.get(read.id), flcm.edit(${node}.id, { width: 321 })]);`,
     "verb before": `await flcm.edit(${node}.id, { width: 321 });\nawait flcm.get(read.id);`,
     "raw beside": `const t0 = Date.now(); let readEnd, renamed;
-await Promise.all([flcm.get(read.id).then(() => (readEnd = Date.now() - t0)), new Promise((resolve) => setTimeout(resolve, 300)).then(() => { ${node}.name = "renamed mid-read"; renamed = Date.now() - t0; })]);
+await Promise.all([flcm.get(read.id).then(() => (readEnd = Date.now() - t0)), new Promise((resolve) => setTimeout(resolve, 300)).then(() => { ${node}.name = ${JSON.stringify(probe.nodeName("renamed mid-read"))}; renamed = Date.now() - t0; })]);
 console.info("rename landed " + renamed + " ms in, the read ended " + readEnd + " ms in");`,
   }[write];
   return `
@@ -136,6 +139,7 @@ void defineLiveProbe({
     // Figma loads the page and warms its caches on the first read; the timed reads don't pay that.
     await readPage(probe, "warm-up");
     const foreground = await readPage(probe, "foreground");
+    if (SAVE_READ) writeFileSync(SAVE_READ, foreground.read);
 
     // Hidden for this one read only: the person at the machine gets Figma back as soon as it ends.
     let background: PageRead | null = null;

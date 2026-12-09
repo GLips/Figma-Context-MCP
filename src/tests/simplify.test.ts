@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Node as FigmaNode } from "@figma/rest-api-spec";
 import { simplify, project } from "@framelink/core";
 import { compressDesign } from "@framelink/core/compress";
-import { restNodeToSnapshot } from "~/adapters/rest/decode/node-to-snapshot.js";
+import { restNodeToSnapshot } from "@framelink/rest-decode";
 
 // Phase 2 Done-when (Invariant 3): simplify with defaults emits EXPANDED
 // output — every style value inline on its node, no style refs, no
@@ -105,5 +105,46 @@ describe("simplify — a REST type newer than the pinned spec", () => {
 
     expect(nodes[0].fill).toEqual("#FF0000");
     expect(nodes[0].effects).toEqual({ boxShadow: "0px 4px 8px #FF0000" });
+  });
+});
+
+// REST spells constraints and stroke bindings its own way; the plugin read prints both, so the
+// decode must too (fig-204, found by diffing Figma's export against the plugin's walk).
+describe("REST decode — the plugin's vocabulary", () => {
+  it("prints every side's constraint, not only the centred and scaled ones", async () => {
+    const pinned = makeNode({
+      id: "3:1",
+      name: "Pinned",
+      type: "RECTANGLE",
+      constraints: { horizontal: "LEFT_RIGHT", vertical: "BOTTOM" },
+    });
+    const { nodes } = await simplify(snapshots([pinned]));
+    expect(nodes[0].constraints).toEqual({ x: "stretch", y: "bottom" });
+  });
+
+  it("locks the ratio of a node Figma states only a target aspect ratio for", () => {
+    const locked = makeNode({
+      id: "3:3",
+      name: "Locked",
+      type: "RECTANGLE",
+      targetAspectRatio: { x: 16, y: 9 },
+    });
+    expect(snapshots([locked])[0].preserveRatio).toBe(true);
+  });
+
+  it("binds every side's stroke weight to one uniform strokeWeight variable", () => {
+    const bound = makeNode({
+      id: "3:2",
+      name: "Bound stroke",
+      type: "RECTANGLE",
+      boundVariables: { strokeWeight: { type: "VARIABLE_ALIAS", id: "VariableID:1:2" } },
+    });
+    const [snapshot] = snapshots([bound]);
+    expect(snapshot.boundVariables).toEqual({
+      strokeTopWeight: { id: "VariableID:1:2" },
+      strokeRightWeight: { id: "VariableID:1:2" },
+      strokeBottomWeight: { id: "VariableID:1:2" },
+      strokeLeftWeight: { id: "VariableID:1:2" },
+    });
   });
 });

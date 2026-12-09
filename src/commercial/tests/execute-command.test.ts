@@ -16,7 +16,7 @@ import { runExecute } from "~/commercial/commands/execute.js";
 import { createCliCommandContext } from "~/commands/cli-context.js";
 import { WriteAccessStore } from "~/commercial/entitlement/write-access-store.js";
 import {
-  FREE_WRITE_ALLOWANCE,
+  BUILT_IN_FREE_WRITE_ALLOWANCE,
   writesUsedThisMonth,
 } from "~/commercial/entitlement/write-ledger.js";
 import { PluginBridge } from "~/commercial/plugin-bridge/bridge.js";
@@ -536,7 +536,7 @@ it("CLI sends nothing to an unpaired plugin and points at the pair command", asy
   expect(new Set(frames)).toEqual(new Set(["HELLO", "AUTHENTICATE"]));
 });
 
-it("CLI cannot execute without a plugin owner even when the plugin claims a grant", async () => {
+it("CLI cannot execute without an Authorizing User even when the plugin claims a grant", async () => {
   const finished = expectFailure(run(), "which Figma user it is signed in as");
   let executions = 0;
   const { closed } = await plugin(
@@ -575,7 +575,7 @@ it("CLI refuses an exhausted free allowance before sending any execution", async
     ...state,
     ledger: {
       "cli-test-user": {
-        executions: Array.from({ length: FREE_WRITE_ALLOWANCE }, (_, i) => ({
+        executions: Array.from({ length: BUILT_IN_FREE_WRITE_ALLOWANCE }, (_, i) => ({
           executionId: String(i),
           at: new Date().toISOString(),
           reported: false,
@@ -593,7 +593,7 @@ it("CLI refuses an exhausted free allowance before sending any execution", async
   await closed;
   expect(executions).toBe(0);
   expect(writesUsedThisMonth(store.read().ledger, "cli-test-user", new Date())).toBe(
-    FREE_WRITE_ALLOWANCE,
+    BUILT_IN_FREE_WRITE_ALLOWANCE,
   );
 });
 

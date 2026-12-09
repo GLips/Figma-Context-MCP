@@ -101,7 +101,7 @@ export const SCENE_FIELDS_BY_TYPE = {
 /** Every property the snapshot may read off a node, besides `id`, `name`, `type` and `parent`. */
 export type SceneFieldName = Exclude<
   keyof SceneNodeLike,
-  "id" | "name" | "type" | "parent" | "getStyledTextSegments" | "getMainComponentAsync"
+  "id" | "name" | "type" | "parent" | "getStyledTextSegments" | "getMainComponentAsync" | "absoluteTransform"
 >;
 
 /**
@@ -138,7 +138,7 @@ const GRID_CHILD = new Set<SceneFieldName>([
   "gridColumnAnchorIndex", "gridRowAnchorIndex", "gridColumnSpan", "gridRowSpan",
   "gridChildHorizontalAlign", "gridChildVerticalAlign",
 ]);
-function appliesUnder(field: SceneFieldName, layout: SceneChildLayout): boolean {
+export function sceneFieldAppliesUnder(field: SceneFieldName, layout: SceneChildLayout): boolean {
   if (FLEX_CHILD.has(field)) return layout === "flex";
   if (GRID_CHILD.has(field)) return layout === "grid";
   return true;
@@ -147,7 +147,7 @@ function appliesUnder(field: SceneFieldName, layout: SceneChildLayout): boolean 
 const ALL_FIELDS = [...new Set(Object.values(SCENE_FIELDS_BY_TYPE).flat())] as SceneFieldName[];
 const LAYOUTS: readonly SceneChildLayout[] = ["flex", "grid", "free"];
 const upFront = (fields: readonly SceneFieldName[], layout: SceneChildLayout) =>
-  fields.filter((field) => !ON_DEMAND.has(field) && appliesUnder(field, layout));
+  fields.filter((field) => !ON_DEMAND.has(field) && sceneFieldAppliesUnder(field, layout));
 // Keyed `${type}:${layout}`, every combination built once up front.
 const UP_FRONT = new Map<string, readonly SceneFieldName[]>(
   Object.entries(SCENE_FIELDS_BY_TYPE).flatMap(([type, fields]) =>
@@ -186,7 +186,7 @@ export function readSceneFieldsOf(
 ): SceneFields {
   const fields: Record<string, unknown> = {};
   for (const field of wanted) {
-    if (!sceneTypeDeclares(type, field) || !appliesUnder(field, layout)) continue;
+    if (!sceneTypeDeclares(type, field) || !sceneFieldAppliesUnder(field, layout)) continue;
     const value = node[field];
     if (value !== undefined) fields[field] = value;
   }

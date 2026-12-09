@@ -27,7 +27,7 @@ import {
 import { FramelinkApiClient } from "~/commercial/entitlement/framelink-api.js";
 import { WriteAccessStore } from "~/commercial/entitlement/write-access-store.js";
 
-// How often a connected server checks whether its plugin owners' seats or counts have gone stale. The
+// How often a connected server checks whether its Authorizing Users' seats or counts have gone stale. The
 // staleness rules themselves live in WriteAccess.syncWriteAccess; this is only the polling tick.
 const WRITE_ACCESS_SYNC_TICK_MS = 10 * 60 * 1000;
 
@@ -131,7 +131,7 @@ export function startPluginBridge({
     bridge.request(link, { type: "WRITE_ACCESS", notice }).catch(() => {});
   };
   // A write-access notice is about one owner's seat and allowance on this server, so it reaches every
-  // panel signed in as that owner here — and no other Figma user's, though theirs share this machine.
+  // panel signed in as that user here — and no other Figma user's, though theirs share this machine.
   const notifyOwnerPanels = (figmaUserId: string, notice: WriteAccessNotice) => {
     for (const link of bridge.authenticatedLinks())
       if (link.owner?.figmaUserId === figmaUserId) notifyLinkPanel(link, notice);
@@ -149,7 +149,7 @@ export function startPluginBridge({
         recordPluginSighting();
         syncOwnerWriteAccess(link);
       },
-      // A grant is the moment the human starts a run of writes: bring the owner's seat up to date.
+      // A grant is the moment the human starts a run of writes: bring their seat up to date.
       onGrantChanged: (link, granted) => {
         if (granted) syncOwnerWriteAccess(link, { force: true });
       },

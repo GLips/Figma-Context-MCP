@@ -107,7 +107,7 @@ Every run states its intent: one line of up to 80 characters saying what it is f
 
 Open Framelink in the intended Figma file. The plugin must already be paired with this machine: run `npx figma-developer-mcp pair` once, and answer `y` if the code it prints is the code the plugin panel shows. Pairing is remembered for every server and `execute` run sharing this machine's Framelink state directory (`FRAMELINK_STATE_DIR`).
 
-Each run executes in exactly one Figma file. The plugin marks each file it opens in with a document id, stored in the file itself, and lists the open files by name, pages and id. `--document <id>` names the file to run in; `reference --files` prints the list. `--file-key <key>` (MCP: `fileKey`) names the file by the key in its URL instead; it matches only plugins whose build reports a file key, so prefer `--document`. Without `--document`, the run uses the one open file this project is already allowed to edit, and is otherwise refused with the list to choose from. The first run from a project in a file waits for you to click Allow in that file's plugin panel. The plugin remembers that grant for this project and file, for every server and `execute` run in the project, until you revoke it in the panel. A duplicated file carries its original's id: when both are open, the plugin asks you to pick one, or to give the copy its own identity, after which the copy needs its own Allow. No Figma token is needed to run; one (`--figma-api-key`, `--figma-oauth-token`, or the server's env vars) lets a script read the file's comment pins, where the plugin reports the file's key. The command uses the same grant, plugin owner, seat/free-allowance checks, and runtime as MCP execution, and its JSON names the file it ran in.
+Each run executes in exactly one Figma file. The plugin marks each file it opens in with a document id, stored in the file itself, and lists the open files by name, pages and id. `--document <id>` names the file to run in; `reference --files` prints the list. `--file-key <key>` (MCP: `fileKey`) names the file by the key in its URL instead; it matches only plugins whose build reports a file key, so prefer `--document`. Without `--document`, the run uses the one open file this project is already allowed to edit, and is otherwise refused with the list to choose from. The first run from a project in a file waits for you to click Allow in that file's plugin panel. The plugin remembers that grant for this project and file, for every server and `execute` run in the project, until you revoke it in the panel. A duplicated file carries its original's id: when both are open, the plugin asks you to pick one, or to give the copy its own identity, after which the copy needs its own Allow. No Figma token is needed to run; one (`--figma-api-key`, `--figma-oauth-token`, or the server's env vars) lets a script read the file's comment pins, where the plugin reports the file's key. The command uses the same grant, Authorizing User, seat/free-allowance checks, and runtime as MCP execution, and its JSON names the file it ran in.
 
 Each run gets a fresh `session` object, and its JSON names that session's handle (four words, like `maple-orbit-velvet-quarry`). Pass it to a later run as `--session <handle>` to keep what the script stored in `session`, including `session.last`. That run goes to the file the session is in, and is refused if `--document` names another. Sessions live only in the open plugin's memory: once the plugin closes, a handle from before is refused and nothing runs. In MCP, `figma_execute_code` works the same way through its `session` parameter, so agents sharing one Figma file keep separate sessions. A handle keeps cooperating agents apart; it is not a password, and two agents passing the same handle share one session.
 
@@ -124,19 +124,19 @@ The server and the CLI send usage telemetry to PostHog: one event per tool call 
 - **Telemetry never holds you up.** Events are sent in the background. On exit, delivery gets at most 1.5 seconds, then whatever is unsent is dropped.
 
 - **Reads are anonymous.** Read events carry a per-process random ID, never your identity, file keys, node IDs, or design content.
-- **Writes name the Figma user.** Events from write-path tools (`figma_execute_code`, `get_screenshot`) carry the Figma user ID of the plugin owner, the Figma user signed in to the plugin that ran the code. Writes are metered per user, so we need it to tell usage apart. Neither authored code nor returned content is ever sent.
+- **Writes name the Figma user.** Events from write-path tools (`figma_execute_code`, `get_screenshot`) carry the Figma user ID of the Authorizing User, the Figma user signed in to the plugin that ran the code. Writes are metered per user, so we need it to tell usage apart. Neither authored code nor returned content is ever sent.
 - **Agents may say what they're doing.** While telemetry is on, each tool takes an optional `userGoal`: one line from the agent on what the user is trying to get done. It is sent with the call's event, scrubbed of credentials and Figma file and node IDs, so we can see what Framelink is used for. The `intent` the write tools show in the plugin panel is not sent. With telemetry off, the param isn't offered.
 - **Failures are sent as codes.** Expected failures, such as a 403, a rate limit, a rejected argument, or a denied grant, go out as a category, status and field name, never as the error text.
 - **Unexpected errors go to error tracking.** The error message and stack frames are scrubbed of credentials, your home directory, and Figma file and node IDs. Response bodies are replaced with a fingerprint of who answered.
 
-## Licensing proposal
+## Licensing
 
-Reads and the shared read transform stay MIT. The write path ("code mode") is
+Reads and the shared read transform are MIT. The write path ("code mode") is
 source-available under a commercial license, in the same npm package.
 
-The [draft license](LICENSING.md) permits commercial free-allowance use without
-signup and unlimited writes for paid seats. It is not yet effective and has not
-been reviewed by a lawyer.
+Writing to Figma documents is free up to a monthly allowance per person, with no
+signup, including for commercial work. Beyond it, each person needs a paid Framelink
+seat. [LICENSING.md](LICENSING.md) summarizes the terms and links the license.
 
 ## Star History
 

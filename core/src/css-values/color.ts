@@ -34,16 +34,22 @@ export function parseCssColor(text: unknown): CssColor {
   return readCssColor(text, values[0]);
 }
 
+// A read prints a colour per paint, tens of thousands on a big page: a table spares each channel
+// its string building.
+const HEX_BYTES = Array.from({ length: 256 }, (_, byte) =>
+  byte.toString(16).padStart(2, "0").toUpperCase(),
+);
+
 /**
  * The colour printing has one spelling everywhere: `#RRGGBB` when opaque, `rgba(R, G, B, A)`
  * otherwise. Channels are 8-bit, alpha 3 decimals; a name is never printed.
  */
 export function printCssColor(color: CssColor): string {
-  const [r, g, b] = [color.r, color.g, color.b].map((c) => Math.round(c * 255));
+  const r = Math.round(color.r * 255);
+  const g = Math.round(color.g * 255);
+  const b = Math.round(color.b * 255);
   const alpha = formatCssNumber(color.a, 3);
-  if (alpha === "1") {
-    return "#" + [r, g, b].map((c) => c.toString(16).padStart(2, "0").toUpperCase()).join("");
-  }
+  if (alpha === "1") return "#" + HEX_BYTES[r] + HEX_BYTES[g] + HEX_BYTES[b];
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 

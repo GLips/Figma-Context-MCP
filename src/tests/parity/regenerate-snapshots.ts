@@ -12,7 +12,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { GOLDEN_FIXTURES } from "../goldens/fixtures.js";
-import { parseRestResponse } from "~/adapters/rest/decode/response.js";
+import { parseRestResponse } from "~/adapters/rest/response.js";
 import { SNAPSHOTS_DIR, snapshotPath } from "./snapshots-io.js";
 
 mkdirSync(SNAPSHOTS_DIR, { recursive: true });

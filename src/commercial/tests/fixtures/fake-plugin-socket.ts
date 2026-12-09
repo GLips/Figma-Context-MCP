@@ -9,7 +9,7 @@ import {
   mintDocumentId,
   type DocumentReport,
   type OpenInstance,
-  type PluginOwner,
+  type AuthorizingUser,
 } from "@framelink/plugin/protocol";
 import type { PluginBridge, PluginLink } from "~/commercial/plugin-bridge/bridge.js";
 import {
@@ -17,7 +17,7 @@ import {
   linkProof,
   type LinkCredential,
 } from "~/commercial/plugin-bridge/link-credential.js";
-import { TEST_DOCUMENT_REPORT, TEST_PLUGIN_OWNER } from "./write-access.js";
+import { TEST_DOCUMENT_REPORT, TEST_AUTHORIZING_USER } from "./write-access.js";
 
 /**
  * An in-memory plugin socket, handed to `PluginBridge.accept` the way the listener hands it a real
@@ -37,7 +37,7 @@ export class FakePluginSocket extends EventEmitter {
   constructor(
     private readonly answersHello: boolean,
     public credential: LinkCredential | null,
-    private readonly owner: PluginOwner | null = TEST_PLUGIN_OWNER,
+    private readonly owner: AuthorizingUser | null = TEST_AUTHORIZING_USER,
     private readonly document: DocumentReport = TEST_DOCUMENT_REPORT,
     private readonly otherInstances: readonly OpenInstance[] = [],
     private readonly answersIntroduce = true,
@@ -153,7 +153,7 @@ export async function connectFakePlugin(
   {
     answersHello = true,
     paired = true,
-    owner = TEST_PLUGIN_OWNER,
+    owner = TEST_AUTHORIZING_USER,
     credentials = new LinkCredentialStore(),
     document = TEST_DOCUMENT_REPORT,
     otherInstances = [],
@@ -163,7 +163,7 @@ export async function connectFakePlugin(
   }: {
     answersHello?: boolean;
     paired?: boolean;
-    owner?: PluginOwner | null;
+    owner?: AuthorizingUser | null;
     credentials?: LinkCredentialStore;
     /** What the plugin reports about the file it is open in. */
     document?: DocumentReport;

@@ -22,6 +22,9 @@ import {
   type UnreadableSink,
 } from "./node-to-snapshot.js";
 import { failureKindOf } from "./flcm-error.js";
+import { exportedSubtreeAcquirer, planSceneExport, type SceneExportSource } from "./exported-read.js";
+
+export type { SceneExportLimits, SceneExportSource } from "./exported-read.js";
 import type { ThreadPacer } from "../thread-pacer.js";
 import { timeSceneReadPhase, type SceneReadTimings } from "./read-phases.js";
 
@@ -56,6 +59,8 @@ export interface SceneReadOptions {
   visited?: Set<string>;
   /** Awaited once the document is read, before simplify, which works on plain data. */
   afterDocumentRead?: () => Promise<void>;
+  /** Lets a full read take big subtrees from Figma's export instead of node by node (exported-read.ts). */
+  exportSource?: SceneExportSource;
 }
 
 /**
@@ -64,15 +69,22 @@ export interface SceneReadOptions {
  */
 export async function readSceneDesign(
   roots: readonly SceneReadRoot[],
-  { resolveToken, annotationCategories, unreadable, comments, depth, countDescendants, timings, pace, visited, afterDocumentRead }: SceneReadOptions,
+  { resolveToken, annotationCategories, unreadable, comments, depth, countDescendants, timings, pace, visited, afterDocumentRead, exportSource }: SceneReadOptions,
 ): Promise<SimplifyResult> {
   const limit: SceneReadLimit = { levels: depth === undefined ? Infinity : depth + 1, countDescendants };
   const mainComponents: MainComponentSink = new Map();
+  // A depth-limited read stays a walk: it reads few layers, and its cut counts what lies below.
+  const plan = exportSource && depth === undefined
+    ? await timeSceneReadPhase("count", timings, () => planSceneExport(roots.map(({ node }) => exportSource.layers(node)), pace, exportSource.limits))
+    : undefined;
+  const acquire = plan && exportSource && exportedSubtreeAcquirer({
+    plan, source: exportSource, resolveToken, annotationCategories, mainComponents, pace, visited, timings,
+  });
   const snapshots: NodeSnapshot[] = [];
   const placements = new Map<string, PlacementContext>();
   await timeSceneReadPhase("snapshot", timings, async () => {
     for (const { node, parent } of roots) {
-      const snapshot = await sceneNodeToSnapshot(node, resolveToken, { mainComponents, annotationCategories, unreadable, parent, limit, pace, visited });
+      const snapshot = await sceneNodeToSnapshot(node, resolveToken, { mainComponents, annotationCategories, unreadable, parent, limit, pace, visited, acquire });
       snapshots.push(snapshot);
       if (parent) placements.set(snapshot.id, scenePlacement(parent));
     }

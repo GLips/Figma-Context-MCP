@@ -1,6 +1,12 @@
-import type { GetFileResponse, GetFileNodesResponse } from "@figma/rest-api-spec";
+import type { GetFileResponse, GetFileNodesResponse, Node as RestNode } from "@figma/rest-api-spec";
+import type { RestExport } from "@framelink/rest-decode";
 import type { SceneNodeLike } from "@framelink/plugin/node-to-snapshot";
-import { readSceneDesign, type SceneReadRoot } from "@framelink/plugin/scene-read";
+import {
+  readSceneDesign,
+  type SceneExportLimits,
+  type SceneExportSource,
+  type SceneReadRoot,
+} from "@framelink/plugin/scene-read";
 import type { NodeSnapshot } from "@framelink/core/snapshot";
 import type { SimplifiedDesign, SimplifyResult } from "@framelink/core";
 import { simplify, project } from "@framelink/core";
@@ -39,7 +45,7 @@ export interface ParityProducer {
 }
 
 /** The wire form both producers egress: compressed projection of a full simplify result. */
-function compressed(full: SimplifyResult): SimplifiedDesign {
+export function compressed(full: SimplifyResult): SimplifiedDesign {
   const { nodes, styles, templates, components } = compressDesign(project(full));
   // `name` is scoped out of the parity view — no source name in a snapshot.
   return { name: "", nodes, components, styles, templates };
@@ -85,6 +91,62 @@ const sceneProducer: ParityProducer = {
     return compressed(full);
   },
 };
+
+/**
+ * Figma's export for a case, which its REST response stands in for (Figma's `JSON_REST_V1` is the REST
+ * shape); patches read the scene fixture as the live read reads Figma. Small limits mix walked
+ * containers and exported subtrees in one tree, as on a big page.
+ */
+export function fixtureExportSource(
+  { rest, scene }: ParityCase,
+  limits: SceneExportLimits,
+): SceneExportSource {
+  const envelopes: Omit<RestExport, "document">[] = [];
+  const restNodes = new Map<string, [RestNode, Omit<RestExport, "document">]>();
+  const index = (node: RestNode, envelope: Omit<RestExport, "document">) => {
+    restNodes.set(node.id, [node, envelope]);
+    if ("children" in node) node.children.forEach((child) => index(child, envelope));
+  };
+  if ("document" in rest) {
+    const envelope = {
+      styles: rest.styles,
+      components: rest.components,
+      componentSets: rest.componentSets,
+    };
+    envelopes.push(envelope);
+    index(rest.document, envelope);
+  } else {
+    for (const entry of Object.values(rest.nodes)) {
+      if (!entry) continue;
+      const envelope = {
+        styles: entry.styles,
+        components: entry.components,
+        componentSets: entry.componentSets,
+      };
+      index(entry.document, envelope);
+    }
+  }
+  const descendants = (node: SceneNodeLike): SceneNodeLike[] =>
+    (node.children ?? []).flatMap((child) => [child, ...descendants(child)]);
+  return {
+    limits,
+    layers: (root) => ({
+      root,
+      children: (layer) => (layer as SceneNodeLike).children,
+      id: (layer) => (layer as SceneNodeLike).id,
+    }),
+    exportSubtree: async (node) => {
+      const found = restNodes.get(node.id);
+      if (!found) throw new Error(`The REST fixture has no node ${node.id}.`);
+      return { document: found[0], ...found[1] };
+    },
+    descendantsOfTypes: (node, types) =>
+      descendants(node).filter((layer) => types.includes(layer.type)),
+    // The fixtures state no transforms, so none mirrors.
+    mirroredLayerIds: () => new Set(),
+    nodeById: async (id) => findScene(scene.roots, id) ?? null,
+  };
+}
 
 /** What the plugin reads for a case: the targeted node under its live parent, or every root. */
 export function sceneRootsOf({ scene, nodeId }: ParityCase): SceneReadRoot[] {

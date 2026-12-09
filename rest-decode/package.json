@@ -1,0 +1,19 @@
+{
+  "name": "@framelink/rest-decode",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@framelink/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@figma/rest-api-spec": "^0.42.0",
+    "typescript": "^5.7.3"
+  }
+}

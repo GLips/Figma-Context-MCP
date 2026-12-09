@@ -8,7 +8,7 @@
 //
 // Everything is keyed by the execution id the caller minted, which is also the run's id on the wire.
 // Callers see only an ExecutionCharge. Seats get a charge that does nothing — they carry no counters.
-import type { PluginOwner, WriteAccessNotice } from "@framelink/plugin/protocol";
+import type { AuthorizingUser, WriteAccessNotice } from "@framelink/plugin/protocol";
 import type { ExecutionId } from "~/commercial/execution-id.js";
 import type { WriteAccess } from "./write-access.js";
 import {
@@ -19,7 +19,7 @@ import {
 
 /** The plugin link a run goes out on, as the meter sees it: charged to its owner. */
 export interface MeteredLink {
-  readonly owner: PluginOwner | null;
+  readonly owner: AuthorizingUser | null;
 }
 
 /**
@@ -58,7 +58,7 @@ export class WriteMeter {
     {
       notifyOwnerPanels = () => {},
     }: {
-      /** Show a notice in the panels of the plugin owner it concerns, and no one else's. */
+      /** Show a notice in the panels of the Authorizing User it concerns, and no one else's. */
       notifyOwnerPanels?: (figmaUserId: string, notice: WriteAccessNotice) => void;
     } = {},
   ) {
@@ -71,17 +71,13 @@ export class WriteMeter {
 
   /**
    * May an execution through `link` start? It is attributed to the link's owner. An allowance
-   * authorization reserves a Write until its charge ends. Allowance refusals also go to that owner's
+   * authorization reserves a Write until its charge ends. Allowance refusals also go to that user's
    * panels.
    */
   async authorize(link: MeteredLink, executionId: ExecutionId): Promise<ExecutionAdmission> {
     let decision = this.decide(link.owner);
-    if (
-      decision.kind === "refused" &&
-      decision.reason === "allowance-exhausted" &&
-      decision.signedIn
-    ) {
-      await this.access.recheckRefusedSeat(decision.figmaUserId);
+    if (decision.kind === "refused" && decision.reason === "allowance-exhausted") {
+      await this.access.recheckRefusedWriteAccess(decision.figmaUserId);
       decision = this.decide(link.owner);
     }
     // Synchronous with the decision above, so no other call can decide in between.
@@ -103,7 +99,7 @@ export class WriteMeter {
     };
   }
 
-  private decide(owner: PluginOwner | null): WriteAuthorization {
+  private decide(owner: AuthorizingUser | null): WriteAuthorization {
     const figmaUserId = owner?.figmaUserId;
     let reserved = 0;
     for (const reservedBy of this.inFlight.values()) if (reservedBy === figmaUserId) reserved++;

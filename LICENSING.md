@@ -1,6 +1,13 @@
 # Licensing
 
-**Draft proposal. Not reviewed by a lawyer. Not yet effective.**
+**In short:** Read, use, modify and share the commercially licensed code freely,
+including for client work. Writing to Figma documents is free up to a monthly
+allowance per person; beyond it, each person who grants an agent access to a
+document needs a paid Framelink seat. Forks and copies follow the same rules. Keep
+the metering intact. Offering hosted or managed write access requires BranchLabs'
+written permission. Framelink claims no ownership of what you produce and requires
+no fee or credit for it. This summary isn't the license; the
+[license](licensing/LICENSE-Framelink-Commercial.md) governs.
 
 Framelink ships one npm package. [LICENSE](LICENSE) supplies the default MIT
 license. The operative scope of the proposed [commercial source license](licensing/LICENSE-Framelink-Commercial.md)
@@ -8,24 +15,19 @@ is the per-file `LicenseRef-Framelink-Commercial` SPDX header. Third-party notic
 retain their effect.
 
 The write path lives in two commercial roots, `src/commercial/` and `plugin/`, plus
-the write-path scripts listed in `COMMERCIAL_PATHS` in `scripts/check-license-headers.mjs`.
-Every source file there carries the commercial header. One exception: the generated
-reference `plugin/docs/authoring/flcm.md` is marked `<!-- SPDX-License-Identifier: MIT -->`
-so public docs stay public. Read functionality and the shared read transform (`core/`)
-stay MIT.
+a few write-path scripts under `scripts/`. Every source file there carries the
+commercial header. One exception: the generated reference
+`plugin/docs/authoring/flcm.md` is marked `<!-- SPDX-License-Identifier: MIT -->`
+so public docs stay public. Read functionality and the shared read transform
+(`core/`) stay MIT.
 
-The license itself fixes each release's free allowance and what counts as a write.
-Price and billing are set at checkout, not in the repo.
+Each published release sets the minimum monthly allowance in code, and Framelink
+may give a person more. The license says what counts as a write. Price and billing
+are set at checkout, not in the repo.
 
-## Metadata and headers
+## Finding covered files
 
-Root package metadata:
-
-```json
-"license": "SEE LICENSE IN LICENSING.md"
-```
-
-Exact header for a wholly commercial file after adoption:
+A covered source file opens with this header:
 
 ```ts
 /*!
@@ -34,41 +36,13 @@ Exact header for a wholly commercial file after adoption:
  */
 ```
 
-For MIT files that need an explicit marker (generated output, files next to
-commercial code):
-
-```ts
-/*! SPDX-License-Identifier: MIT */
-```
-
-Both use `/*!` so minifiers keep them.
-
-Preserve copyright notices. Use the commercial header only where rights have
-been verified; split mixed source before applying it. The identifier is a custom
-SPDX reference, not an SPDX-listed license. Find covered source directly:
+The identifier is a custom SPDX reference, not an SPDX-listed license. To list
+covered source:
 
 ```sh
 rg -l '^\s*\*?\s*SPDX-License-Identifier: LicenseRef-Framelink-Commercial\s*$' src core plugin scripts
 ```
 
-`pnpm check:license-headers` (part of `pnpm validate`) fails if a source file in a
-commercial root lacks the header, or a file outside them carries it.
-
-## Distribution
-
-Builds preserve legal comments, add the banner below, and copy licensing documents
-alongside root and plugin bundles. The npm tarball includes the documents at its
-root and in `dist`. Generated copies retain their source portions' obligations;
-a mixed bundle's banner does not relicense its MIT components.
-
-```js
-/*! Framelink licensing: see LICENSING.md alongside this artifact. Preserve component notices when redistributing. */
-```
-
-Bundles can't show per-file scope, so builds also write
-`licensing/COMMERCIAL-FILES.txt` into `dist/` and `plugin/dist/`: the sorted source
-paths carrying the commercial header.
-
-Redistribute companion texts and component notices with standalone artifacts.
-`pnpm check:package` verifies the actual tarball's documents, contents, metadata,
-JavaScript banners, and that the manifest matches the header scan.
+Bundles can't show per-file scope, so `dist/` and `plugin/dist/` each carry
+`licensing/COMMERCIAL-FILES.txt`: the sorted source paths carrying the commercial
+header. A bundle's licensing banner does not relicense the MIT components inside it.

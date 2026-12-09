@@ -6,7 +6,12 @@ import type {
   SnapshotTextVariableField,
   SnapshotTextVariables,
 } from "@framelink/core/snapshot";
-import { decodePaints, restVariableRef, type RestVariableAlias } from "./paint.js";
+import {
+  decodePaints,
+  restVariableRef,
+  type RestDropReporter,
+  type RestVariableAlias,
+} from "./paint.js";
 import { stableStringify } from "@framelink/core";
 
 /**
@@ -95,7 +100,10 @@ function nodeLevelTextVariables(
   return Object.keys(out).length ? out : undefined;
 }
 
-export function decodeText(node: FigmaDocumentNode): SnapshotText | undefined {
+export function decodeText(
+  node: FigmaDocumentNode,
+  onDrop: RestDropReporter,
+): SnapshotText | undefined {
   if (node.type !== "TEXT") return undefined;
 
   const text = node as unknown as {
@@ -126,13 +134,13 @@ export function decodeText(node: FigmaDocumentNode): SnapshotText | undefined {
   const baseStyle: TypeStyle = nodeBindings
     ? { ...wireBase, boundVariables: { ...nodeBindings, ...wireBase.boundVariables } }
     : wireBase;
-  const style = decodeTextStyle(baseStyle);
+  const style = decodeTextStyle(baseStyle, onDrop);
 
   // Split into code points so a surrogate pair stays with its run.
   const codePoints = Array.from(characters);
   const lines = splitLines(codePoints, overrides).map((line) =>
-    computeRunsForLine(line.codePoints, line.overrides, overrideTable, baseStyle).map(
-      toSnapshotRun,
+    computeRunsForLine(line.codePoints, line.overrides, overrideTable, baseStyle).map((run) =>
+      toSnapshotRun(run, onDrop),
     ),
   );
 
@@ -140,8 +148,8 @@ export function decodeText(node: FigmaDocumentNode): SnapshotText | undefined {
 }
 
 /** Convert a raw run into the emitted snapshot run — decoding delta fills. */
-function toSnapshotRun(run: Run): SnapshotTextRun {
-  return { text: run.text, delta: decodeTextStyle(run.delta) };
+function toSnapshotRun(run: Run, onDrop: RestDropReporter): SnapshotTextRun {
+  return { text: run.text, delta: decodeTextStyle(run.delta, onDrop) };
 }
 
 /**
@@ -154,7 +162,7 @@ function toSnapshotRun(run: Run): SnapshotTextRun {
  * Keys the wire didn't send are omitted (not set to undefined) because the
  * core's run classifier iterates a delta's present keys.
  */
-function decodeTextStyle(style: Partial<TypeStyle>): SnapshotTextStyle {
+function decodeTextStyle(style: Partial<TypeStyle>, onDrop: RestDropReporter): SnapshotTextStyle {
   const out: SnapshotTextStyle = {};
   if (style.fontFamily !== undefined) out.fontFamily = style.fontFamily;
   if (style.fontStyle !== undefined) out.fontStyle = style.fontStyle;
@@ -180,7 +188,7 @@ function decodeTextStyle(style: Partial<TypeStyle>): SnapshotTextStyle {
   if (style.paragraphIndent !== undefined) out.paragraphIndent = style.paragraphIndent;
   if (style.listSpacing !== undefined) out.listSpacing = style.listSpacing;
   const fills = (style as { fills?: Paint[] }).fills;
-  if (fills) out.fills = decodePaints(fills);
+  if (fills) out.fills = decodePaints(fills, onDrop);
   const boundVariables = decodeTextVariables(style.boundVariables);
   if (boundVariables) out.boundVariables = boundVariables;
   return out;

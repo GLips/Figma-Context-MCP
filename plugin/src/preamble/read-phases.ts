@@ -14,13 +14,23 @@
 
 import type { ThreadPaceStats } from "../thread-pacer.js";
 
-/** A plugin read's phases, in order. `register` is the read verbs' own step after the core. */
-export type SceneReadPhase = "snapshot" | "definitions" | "comments" | "simplify" | "register";
+/**
+ * A plugin read's phases, in order. `count` runs only on a read big enough to export from
+ * (exported-read.ts), and `register` is the read verbs' own step after the core.
+ */
+export type SceneReadPhase = "count" | "snapshot" | "definitions" | "comments" | "simplify" | "register";
 
-export type SceneReadTimings = Record<`${SceneReadPhase}Ms`, number>;
+/**
+ * Each phase's time, and the parts of `snapshot` that read exported subtrees: the exports
+ * themselves, decoding and reshaping them, and patching them from live layers.
+ */
+export type SceneReadTimings = Record<`${SceneReadPhase}Ms` | "exportMs" | "decodeMs" | "patchMs", number>;
 
 export function emptySceneReadTimings(): SceneReadTimings {
-  return { snapshotMs: 0, definitionsMs: 0, commentsMs: 0, simplifyMs: 0, registerMs: 0 };
+  return {
+    countMs: 0, snapshotMs: 0, exportMs: 0, decodeMs: 0, patchMs: 0,
+    definitionsMs: 0, commentsMs: 0, simplifyMs: 0, registerMs: 0,
+  };
 }
 
 /** Run one phase, adding its time to the record: a phase may run in more than one stretch. */

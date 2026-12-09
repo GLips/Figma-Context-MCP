@@ -29,7 +29,7 @@ import type { WriteAccess } from "~/commercial/entitlement/write-access.js";
 import { WriteMeter } from "~/commercial/entitlement/write-meter.js";
 import type { PluginReply, ReplyFor, WriteAccessNotice } from "@framelink/plugin/protocol";
 import {
-  FREE_WRITE_ALLOWANCE,
+  BUILT_IN_FREE_WRITE_ALLOWANCE,
   writesUsedThisMonth,
 } from "~/commercial/entitlement/write-ledger.js";
 import { executePluginCode } from "~/commercial/plugin-bridge/execution.js";
@@ -41,7 +41,7 @@ import {
   TEST_DOCUMENT,
   TEST_INTENT,
   TEST_PLUGIN_LINK,
-  TEST_PLUGIN_OWNER,
+  TEST_AUTHORIZING_USER,
 } from "./fixtures/write-access.js";
 
 /** The app's write endpoints, faithful to the contract, with knobs for what the test needs it to say. */
@@ -50,8 +50,10 @@ async function startFakeFramelinkApp() {
     down: false,
     seat: true,
     revoked: false,
-    // Writes the Plugin Owner made on other devices, which only the server knows about.
+    // Writes the Authorizing User made on other devices, which only the server knows about.
     otherDeviceWrites: 0,
+    // The allowance the app gives this Authorizing User, when it names one.
+    allowance: undefined as number | undefined,
     reportedExecutionIds: [] as string[],
     tokenPolls: 0,
     // What the next completed device sign-in hands out; only tok-1 passes the entitlement check.
@@ -77,6 +79,7 @@ async function startFakeFramelinkApp() {
         return json(200, {
           figmaUserId: body.figmaUserId,
           usedThisMonth: recorded.size + app.otherDeviceWrites,
+          allowance: app.allowance,
           resetsAt: new Date(
             Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
           ).toISOString(),
@@ -86,7 +89,7 @@ async function startFakeFramelinkApp() {
         if (app.revoked || req.headers.authorization !== "Bearer tok-1")
           return json(401, { error: "invalid_token" });
         return json(200, {
-          figmaUserId: TEST_PLUGIN_OWNER.figmaUserId,
+          figmaUserId: TEST_AUTHORIZING_USER.figmaUserId,
           seat: app.seat,
           validatedAt: new Date().toISOString(),
         });
@@ -130,14 +133,14 @@ async function setup() {
   const access = createTestWriteAccess({
     apiUrl: fake.baseUrl,
     notifyOwnerPanels: (figmaUserId, notice) => {
-      expect(figmaUserId).toBe(TEST_PLUGIN_OWNER.figmaUserId);
+      expect(figmaUserId).toBe(TEST_AUTHORIZING_USER.figmaUserId);
       notices.push(notice);
     },
   });
   return { ...fake, ...access, notices };
 }
 
-const USER_ID = TEST_PLUGIN_OWNER.figmaUserId;
+const USER_ID = TEST_AUTHORIZING_USER.figmaUserId;
 
 /** What the gate would say to a new execution now. Hands back the reservation it takes. */
 async function gateAnswer(writeMeter: WriteMeter) {
@@ -216,7 +219,7 @@ describe("write authorization", () => {
   it("counts only executions that change the document, and refuses to start one past the allowance", async () => {
     const { writeAccess, notices, writeMeter } = await setup();
     const { bridge, execute } = await connectTools(writeMeter);
-    spendAllowance(writeAccess, FREE_WRITE_ALLOWANCE - 1);
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE - 1);
 
     // Read-only: runs, and spends nothing — so the next mutating one still fits.
     expect((await execute(false)).isError).toBeFalsy();
@@ -244,8 +247,8 @@ describe("write authorization", () => {
       usedThisMonth: 1,
     });
 
-    app.otherDeviceWrites = FREE_WRITE_ALLOWANCE - 2;
-    await writeAccess.reportWriteUsage(TEST_PLUGIN_OWNER.figmaUserId);
+    app.otherDeviceWrites = BUILT_IN_FREE_WRITE_ALLOWANCE - 2;
+    await writeAccess.reportWriteUsage(TEST_AUTHORIZING_USER.figmaUserId);
     expect(app.reportedExecutionIds).toEqual([executionId]);
     // During an outage the server's count can't grow, so the Writes it hasn't seen add to it.
     app.down = true;
@@ -256,9 +259,40 @@ describe("write authorization", () => {
     });
   });
 
+  it("takes a larger allowance from the app, and never one below the built-in", async () => {
+    const { app, writeAccess, writeMeter } = await setup();
+    // At the limit with nothing reported yet: the refusal itself asks the app, and the raise it
+    // brings back lets this same call start.
+    app.allowance = BUILT_IN_FREE_WRITE_ALLOWANCE + 100;
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE);
+    expect(await gateAnswer(writeMeter)).toMatchObject({ kind: "authorized", via: "allowance" });
+
+    // The raise outlasts an outage.
+    app.down = true;
+    spendAllowance(writeAccess, 99);
+    expect(await gateAnswer(writeMeter)).toMatchObject({ kind: "authorized", via: "allowance" });
+
+    // An answer below the built-in number withdraws the raise and lowers nothing further.
+    app.down = false;
+    app.allowance = 10;
+    await writeAccess.reportWriteUsage(USER_ID);
+    expect(await gateAnswer(writeMeter)).toMatchObject({
+      kind: "refused",
+      allowance: BUILT_IN_FREE_WRITE_ALLOWANCE,
+    });
+  });
+
+  it("an app answer below the built-in allowance stops no Write within it", async () => {
+    const { app, writeAccess, writeMeter } = await setup();
+    app.allowance = 10;
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE - 1);
+    await writeAccess.reportWriteUsage(USER_ID);
+    expect(await gateAnswer(writeMeter)).toMatchObject({ kind: "authorized", via: "allowance" });
+  });
+
   it("keeps a validated seat writing through an outage and through a rejected re-sign-in", async () => {
     const { app, writeAccess, notices, store, writeMeter, signIn } = await setup();
-    await signIn.start(TEST_PLUGIN_OWNER);
+    await signIn.start(TEST_AUTHORIZING_USER);
     expect(notices).toEqual([
       {
         kind: "sign-in-pending",
@@ -267,26 +301,26 @@ describe("write authorization", () => {
       },
       { kind: "signed-in", seat: true },
     ]);
-    spendAllowance(writeAccess, FREE_WRITE_ALLOWANCE);
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE);
 
     // Signing in again with a token Framelink turns down leaves the validated seat as it was.
     app.issuedToken = "tok-rejected";
-    await signIn.start(TEST_PLUGIN_OWNER);
+    await signIn.start(TEST_AUTHORIZING_USER);
     expect(notices.at(-1)).toMatchObject({ kind: "sign-in-failed" });
     expect(store.read().seats[USER_ID]).toMatchObject({ token: "tok-1", seat: true });
 
     app.down = true;
-    await writeAccess.syncWriteAccess(TEST_PLUGIN_OWNER, { force: true });
+    await writeAccess.syncWriteAccess(TEST_AUTHORIZING_USER, { force: true });
     expect(await gateAnswer(writeMeter)).toEqual({
       kind: "authorized",
       via: "seat",
-      figmaUserId: TEST_PLUGIN_OWNER.figmaUserId,
+      figmaUserId: TEST_AUTHORIZING_USER.figmaUserId,
     });
   });
 
   it("counts executions still in flight, and Writes the state file couldn't save", async () => {
     const { app, writeAccess, store, writeMeter } = await setup();
-    spendAllowance(writeAccess, FREE_WRITE_ALLOWANCE - 2);
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE - 2);
     // Three parallel calls for the last two Writes: the third must not start.
     const writesId = mintExecutionId();
     const [readOnly, writes, oneTooMany] = await Promise.all(
@@ -310,7 +344,7 @@ describe("write authorization", () => {
     writes.charge.replied(true);
     expect(await gateAnswer(writeMeter)).toMatchObject({
       kind: "authorized",
-      usedThisMonth: FREE_WRITE_ALLOWANCE - 1,
+      usedThisMonth: BUILT_IN_FREE_WRITE_ALLOWANCE - 1,
     });
     chmodSync(stateDir, 0o700);
     await writeAccess.reportWriteUsage(USER_ID);
@@ -320,7 +354,7 @@ describe("write authorization", () => {
 
   it("charges an execution once, however many times its caller ends it", async () => {
     const { app, writeAccess, writeMeter } = await setup();
-    spendAllowance(writeAccess, FREE_WRITE_ALLOWANCE - 2);
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE - 2);
     const executionId = mintExecutionId();
     const admission = await writeMeter.authorize(TEST_PLUGIN_LINK, executionId);
     if (admission.kind !== "authorized") throw new Error("a Write still fits the allowance");
@@ -380,7 +414,7 @@ describe("write authorization", () => {
 
   it("fails the call on an unreadable state file without erasing it, and decides without a writable one", async () => {
     const { store, writeMeter, signIn } = await setup();
-    await signIn.start(TEST_PLUGIN_OWNER);
+    await signIn.start(TEST_AUTHORIZING_USER);
     chmodSync(store.file, 0o000);
     cleanups.push(async () => chmodSync(store.file, 0o600));
     await expect(gateAnswer(writeMeter)).rejects.toThrow(/EACCES/);
@@ -400,19 +434,19 @@ describe("write authorization", () => {
 
   it("ends the seat on seat:false, and drops the token on a 401", async () => {
     const { app, writeAccess, store, writeMeter, signIn } = await setup();
-    await signIn.start(TEST_PLUGIN_OWNER);
-    spendAllowance(writeAccess, FREE_WRITE_ALLOWANCE);
+    await signIn.start(TEST_AUTHORIZING_USER);
+    spendAllowance(writeAccess, BUILT_IN_FREE_WRITE_ALLOWANCE);
 
     app.seat = false;
-    await writeAccess.validateSeat(TEST_PLUGIN_OWNER.figmaUserId);
+    await writeAccess.validateSeat(TEST_AUTHORIZING_USER.figmaUserId);
     expect(await gateAnswer(writeMeter)).toMatchObject({
       kind: "refused",
       signedIn: true,
     });
 
     app.revoked = true;
-    await writeAccess.validateSeat(TEST_PLUGIN_OWNER.figmaUserId);
-    expect(store.read().seats[TEST_PLUGIN_OWNER.figmaUserId]).toBeUndefined();
+    await writeAccess.validateSeat(TEST_AUTHORIZING_USER.figmaUserId);
+    expect(store.read().seats[TEST_AUTHORIZING_USER.figmaUserId]).toBeUndefined();
     expect(await gateAnswer(writeMeter)).toMatchObject({
       kind: "refused",
       signedIn: false,

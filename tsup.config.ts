@@ -13,11 +13,11 @@ const packageVersion = process.env.npm_package_version;
 export default defineConfig({
   clean: true,
   entry: ["src/index.ts", "src/bin.ts", "src/read.ts"],
-  // @framelink/core and @framelink/plugin are private, unpublished workspace members: the shared
+  // @framelink/core, @framelink/rest-decode and @framelink/plugin are private, unpublished workspace members: the shared
   // read transform and the flcm write-surface SSOT must both be BUNDLED into dist, never left as
   // runtime imports the npm package can't resolve. The plugin's zod import stays external and
   // resolves to the root zod (v4).
-  noExternal: ["@framelink/core", "@framelink/plugin"],
+  noExternal: ["@framelink/core", "@framelink/rest-decode", "@framelink/plugin"],
   format: ["esm"],
   minify: !isDev,
   banner: { js: licenseBanner },
@@ -36,7 +36,9 @@ export default defineConfig({
   // plugin/src/preamble, so every DSL edit would wake the watcher and be thrown away. A path LIST
   // skips that filter, which is what makes `pnpm dev` actually pick up a new verb. Left undefined
   // outside dev, since any truthy value turns `pnpm build` into a watch build.
-  watch: isDev ? ["src/**/*", "plugin/src/**/*", "core/src/**/*"] : undefined,
+  watch: isDev
+    ? ["src/**/*", "plugin/src/**/*", "core/src/**/*", "rest-decode/src/**/*"]
+    : undefined,
   define: {
     "process.env.NPM_PACKAGE_VERSION": JSON.stringify(packageVersion),
   },

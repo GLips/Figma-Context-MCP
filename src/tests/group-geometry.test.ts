@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sceneNodeToSnapshot } from "@framelink/plugin/node-to-snapshot";
-import { parseRestResponse } from "~/adapters/rest/decode/response.js";
+import { parseRestResponse } from "~/adapters/rest/response.js";
 import { simplify } from "@framelink/core";
 import type { SimplifiedNode } from "@framelink/core";
 import { GOLDEN_FIXTURES } from "./goldens/fixtures.js";

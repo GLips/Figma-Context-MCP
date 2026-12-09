@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // The plugin bundles this into Figma's QuickJS sandbox, the narrowest runtime it ships into.
+    "lib": ["ES2019"],
+    "types": []
+  },
+  "include": ["src"]
+}

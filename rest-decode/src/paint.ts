@@ -5,13 +5,20 @@ import type {
   SnapshotPaint,
   SnapshotTokenRef,
 } from "@framelink/core/snapshot";
-import { Logger } from "~/utils/logger.js";
 
 /**
  * REST paint/effect decode — the wire-shape half of the adapter, split out so
  * both the node adapter (`node-to-snapshot`) and the text adapter
  * (`text`) can share it without an import cycle.
  */
+
+/**
+ * Told about each value the decode drops because it can't read it (a paint, effect or grid template
+ * newer than this decoder). REST input never fails a read, so a drop is reported, not thrown.
+ */
+export type RestDropReporter = (message: string) => void;
+
+export const ignoreRestDrops: RestDropReporter = () => {};
 
 export interface RestVariableAlias {
   id: string;
@@ -25,10 +32,10 @@ export function restVariableRef(
 }
 
 /** Decode a paint list, dropping any the boundary can't decode (see decodePaint). */
-export function decodePaints(paints: Paint[]): SnapshotPaint[] {
+export function decodePaints(paints: Paint[], onDrop: RestDropReporter): SnapshotPaint[] {
   const decoded: SnapshotPaint[] = [];
   for (const paint of paints) {
-    const p = decodePaint(paint);
+    const p = decodePaint(paint, onDrop);
     if (p) decoded.push(p);
   }
   return decoded;
@@ -45,7 +52,7 @@ export function decodePaints(paints: Paint[]): SnapshotPaint[] {
  * boundary, so we log-and-drop (as the pre-carve `parsePaint` did) rather than
  * let an undecodable paint reach the core and crash a downstream `isVisible`.
  */
-export function decodePaint(paint: Paint): SnapshotPaint | undefined {
+export function decodePaint(paint: Paint, onDrop: RestDropReporter): SnapshotPaint | undefined {
   switch (paint.type) {
     case "IMAGE":
       return {
@@ -95,7 +102,7 @@ export function decodePaint(paint: Paint): SnapshotPaint | undefined {
         visible: paint.visible,
       };
     default:
-      Logger.log(`Dropping a paint of unknown type: ${(paint as { type: string }).type}`);
+      onDrop(`Dropping a paint of unknown type: ${(paint as { type: string }).type}`);
       return undefined;
   }
 }
@@ -114,10 +121,10 @@ function decodeBlur(effect: BlurEffect): SnapshotBlurShape {
 }
 
 /** Decode an effect list, dropping any the boundary can't decode (see decodeEffect). */
-export function decodeEffects(effects: Effect[]): SnapshotEffect[] {
+export function decodeEffects(effects: Effect[], onDrop: RestDropReporter): SnapshotEffect[] {
   const decoded: SnapshotEffect[] = [];
   for (const effect of effects) {
-    const e = decodeEffect(effect);
+    const e = decodeEffect(effect, onDrop);
     if (e) decoded.push(e);
   }
   return decoded;
@@ -126,9 +133,9 @@ export function decodeEffects(effects: Effect[]): SnapshotEffect[] {
 /**
  * Decode a REST `Effect` into a `SnapshotEffect`, field by field per type. An inner shadow's
  * `type` is optional in the spec, so an untyped effect that carries an offset is one. A type the
- * pinned spec doesn't know (GLASS, which REST doesn't type) is logged and dropped, as for paints.
+ * pinned spec doesn't know (GLASS, which REST doesn't type) is reported and dropped, as for paints.
  */
-export function decodeEffect(effect: Effect): SnapshotEffect | undefined {
+export function decodeEffect(effect: Effect, onDrop: RestDropReporter): SnapshotEffect | undefined {
   if (
     effect.type === undefined ||
     effect.type === "INNER_SHADOW" ||
@@ -168,7 +175,7 @@ export function decodeEffect(effect: Effect): SnapshotEffect | undefined {
         ...(effect.noiseType === "MULTITONE" ? { opacity: effect.opacity } : {}),
       };
     default:
-      Logger.log(`Dropping an effect of unknown type: ${(effect as { type: string }).type}`);
+      onDrop(`Dropping an effect of unknown type: ${(effect as { type: string }).type}`);
       return undefined;
   }
 }

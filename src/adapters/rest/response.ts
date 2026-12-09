@@ -8,8 +8,13 @@ import type {
 import type { PlacementContext } from "@framelink/core";
 import type { NodeSnapshot } from "@framelink/core/snapshot";
 import { tagError } from "~/utils/error-meta.js";
-import { componentTablesOf, type RestComponentTables } from "./component-tables.js";
-import { restNodeToSnapshot } from "./node-to-snapshot.js";
+import { Logger } from "~/utils/logger.js";
+import {
+  componentTablesOf,
+  restNodeToSnapshot,
+  type RestComponentTables,
+  type RestDecodeOptions,
+} from "@framelink/rest-decode";
 
 /**
  * A REST response decoded once: everything later stages need, so none of them parses it again.
@@ -42,7 +47,7 @@ export function parseRestResponse(
     const tables = componentTablesOf(entry);
     return {
       name: response.name,
-      snapshots: [restNodeToSnapshot(entry.document, entry.styles ?? {}, tables)],
+      snapshots: [restNodeToSnapshot(entry.document, loggedDecode(entry.styles ?? {}, tables))],
       tables,
     };
   }
@@ -52,14 +57,16 @@ export function parseRestResponse(
   if (!nodeId) {
     return {
       name: response.name,
-      snapshots: response.document.children.map((page) => restNodeToSnapshot(page, styles, tables)),
+      snapshots: response.document.children.map((page) =>
+        restNodeToSnapshot(page, loggedDecode(styles, tables)),
+      ),
       tables,
     };
   }
   return {
     name: response.name,
     tables,
-    ...decodeInContext(response.document, nodeId, styles, tables),
+    ...decodeInContext(response.document, nodeId, loggedDecode(styles, tables)),
   };
 }
 
@@ -72,30 +79,37 @@ export function parseRestResponse(
 function decodeInContext(
   document: FigmaDocumentNode,
   nodeId: string,
-  styles: Record<string, Style>,
-  tables: RestComponentTables,
+  decode: RestDecodeOptions,
 ): Pick<ParsedRestResponse, "snapshots" | "placement"> {
   // [document, page, frame on the canvas, …, target]
   const path = restTargetPath(document, nodeId);
   const target = path[path.length - 1];
-  if (path.length < 3) return { snapshots: [restNodeToSnapshot(target, styles, tables)] };
+  if (path.length < 3) return { snapshots: [restNodeToSnapshot(target, decode)] };
   // On the page itself, the page is all the context there is: it marks a frame as an artboard.
   // Its child list is dropped so the target isn't decoded twice.
   if (path.length === 3) {
     const page: CanvasNode = { ...(path[1] as CanvasNode), children: [] };
     return {
-      snapshots: [restNodeToSnapshot(target, styles, tables)],
-      placement: { parent: restNodeToSnapshot(page, styles, tables) },
+      snapshots: [restNodeToSnapshot(target, decode)],
+      placement: { parent: restNodeToSnapshot(page, decode) },
     };
   }
 
-  let parent = restNodeToSnapshot(path[2], styles, tables);
+  let parent = restNodeToSnapshot(path[2], decode);
   for (const ancestor of path.slice(3, -1)) {
     parent = parent.children!.find((child) => child.id === ancestor.id)!;
   }
   const { children = [], ...parentFields } = parent;
   const snapshot = children.find((child) => child.id === nodeId)!;
   return { snapshots: [snapshot], placement: { parent: parentFields } };
+}
+
+/** A decode of one envelope's nodes, its drops logged. */
+export function loggedDecode(
+  styles: Record<string, Style>,
+  tables: RestComponentTables,
+): RestDecodeOptions {
+  return { styles, tables, onDrop: (message) => Logger.log(message) };
 }
 
 /** The chain from the document root to `nodeId`, or a not-found error. */

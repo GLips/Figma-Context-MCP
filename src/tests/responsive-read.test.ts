@@ -1,7 +1,7 @@
 import { it, expect } from "vitest";
 import { simplify } from "@framelink/core";
 import { sceneNodeToSnapshot } from "@framelink/plugin/node-to-snapshot";
-import { restNodeToSnapshot } from "~/adapters/rest/decode/node-to-snapshot.js";
+import { restNodeToSnapshot } from "@framelink/rest-decode";
 import type { Node } from "@figma/rest-api-spec";
 
 it("REST and plugin reads agree on wrapped gaps and nested exposure", async () => {

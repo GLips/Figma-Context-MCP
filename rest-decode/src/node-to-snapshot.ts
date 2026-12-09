@@ -13,12 +13,23 @@ import {
   parseCssGridTemplate,
   snapshotExportSettings,
 } from "@framelink/core";
-import { Logger } from "~/utils/logger.js";
 import { ROOT_SPACE, solveOwnBox, type RestParentSpace } from "./own-box.js";
 import { rotateIntoParentFrame } from "@framelink/core";
-import { decodePaints, decodeEffects, restVariableRef, type RestVariableAlias } from "./paint.js";
+import {
+  decodePaints,
+  decodeEffects,
+  ignoreRestDrops,
+  restVariableRef,
+  type RestDropReporter,
+  type RestVariableAlias,
+} from "./paint.js";
 import { decodeText } from "./text.js";
-import { definitionEntry, mainComponentOf, type RestComponentTables } from "./component-tables.js";
+import {
+  componentTablesOf,
+  definitionEntry,
+  mainComponentOf,
+  type RestComponentTables,
+} from "./component-tables.js";
 
 /**
  * The ~1:1 structural fields carried from a REST node onto the snapshot. The
@@ -58,12 +69,15 @@ type RawStructuralFields = Partial<
  * REST's track template, expanded to one track each. A template outside the subset Figma's grid
  * holds is logged and dropped, as an unknown paint type is: REST input never fails a read.
  */
-function decodeGridTracks(sizing: string | undefined): SnapshotGridTrack[] | undefined {
+function decodeGridTracks(
+  sizing: string | undefined,
+  onDrop: RestDropReporter,
+): SnapshotGridTrack[] | undefined {
   if (sizing === undefined) return undefined;
   try {
     return parseCssGridTemplate(sizing);
   } catch (error) {
-    Logger.log(`Dropping a grid template the codec can't read: ${String(error)}`);
+    onDrop(`Dropping a grid template the codec can't read: ${String(error)}`);
     return undefined;
   }
 }
@@ -103,11 +117,35 @@ type RawComponentPropertyMap = Record<string, RawComponentProperty>;
  */
 export function restNodeToSnapshot(
   node: FigmaDocumentNode,
-  extraStyles: Record<string, Style> = {},
-  tables: RestComponentTables = {},
+  options: RestDecodeOptions = {},
 ): NodeSnapshot {
-  return restSubtreeToSnapshot(node, extraStyles, ROOT_SPACE, tables);
+  const decode: RestDecode = {
+    styles: options.styles ?? {},
+    tables: options.tables ?? {},
+    onDrop: options.onDrop ?? ignoreRestDrops,
+  };
+  const seed = options.containerPageRotation;
+  const space: RestParentSpace = seed
+    ? { containerPageRotation: seed, emittedParentFrame: { pageRotation: seed } }
+    : ROOT_SPACE;
+  return restSubtreeToSnapshot(node, space, decode);
 }
+
+/** What one decode reads besides the node: the envelope's tables, and where drops are reported. */
+export interface RestDecodeOptions {
+  /** The envelope's style table (styleId → style), which names each node's style slots. */
+  styles?: Record<string, Style>;
+  tables?: RestComponentTables;
+  onDrop?: RestDropReporter;
+  /**
+   * The page rotation, in counterclockwise degrees, of the container the node's own rotation is
+   * stated in. Needed when that container lies outside the payload, as above a subtree Figma
+   * exported on its own; without it a rotated ancestor throws off every descendant's solved box.
+   */
+  containerPageRotation?: number;
+}
+
+type RestDecode = Required<Omit<RestDecodeOptions, "containerPageRotation">>;
 
 /**
  * The recursive body. `parentSpace` is walk state, not an argument any caller
@@ -117,10 +155,10 @@ export function restNodeToSnapshot(
  */
 function restSubtreeToSnapshot(
   node: FigmaDocumentNode,
-  extraStyles: Record<string, Style>,
   parentSpace: RestParentSpace,
-  tables: RestComponentTables,
+  decode: RestDecode,
 ): NodeSnapshot {
+  const { tables, onDrop } = decode;
   const raw = node as unknown as RawStructuralFields & {
     fills?: Paint[];
     strokes?: Paint[];
@@ -133,6 +171,7 @@ function restSubtreeToSnapshot(
     /** Collection id → mode id, for the collections this node sets a mode for itself. */
     explicitVariableModes?: Record<string, string>;
     exportSettings?: NonNullable<NodeSnapshot["exportSettings"]>;
+    targetAspectRatio?: { x: number; y: number };
     /** REST carries a TEXT's auto-resize on its base style; the plugin has it on the node. */
     style?: { textAutoResize?: NodeSnapshot["textAutoResize"] };
   };
@@ -164,7 +203,7 @@ function restSubtreeToSnapshot(
     visible: raw.visible,
     locked: raw.locked,
     blendMode: raw.blendMode,
-    constraints: raw.constraints,
+    constraints: raw.constraints && decodeConstraints(raw.constraints),
     componentPropertyReferences: raw.componentPropertyReferences,
 
     // Layout traits
@@ -187,7 +226,9 @@ function restSubtreeToSnapshot(
     layoutAlign: raw.layoutAlign,
     layoutGrow: raw.layoutGrow,
     layoutPositioning: raw.layoutPositioning,
-    preserveRatio: raw.preserveRatio,
+    // Figma states a locked ratio as `targetAspectRatio` and keeps `preserveRatio` only for older
+    // nodes; the plugin reads the ratio's presence, and so does this.
+    preserveRatio: raw.targetAspectRatio || raw.preserveRatio ? true : undefined,
     textAutoResize: node.type === "TEXT" ? raw.style?.textAutoResize : undefined,
     // Keep page/container angles local to the solve; the snapshot composes with its parent.
     rotation: pageRotation - parentSpace.emittedParentFrame.pageRotation || undefined,
@@ -212,8 +253,8 @@ function restSubtreeToSnapshot(
     layoutWrap: raw.layoutWrap,
     itemSpacing: raw.itemSpacing,
     counterAxisSpacing: raw.counterAxisSpacing,
-    gridColumnTracks: decodeGridTracks(raw.gridColumnsSizing),
-    gridRowTracks: decodeGridTracks(raw.gridRowsSizing),
+    gridColumnTracks: decodeGridTracks(raw.gridColumnsSizing, onDrop),
+    gridRowTracks: decodeGridTracks(raw.gridRowsSizing, onDrop),
     gridRowGap: raw.gridRowGap,
     gridColumnGap: raw.gridColumnGap,
 
@@ -242,22 +283,44 @@ function restSubtreeToSnapshot(
       : undefined,
 
     // Wire-divergent encodings, decoded rather than carried
-    fills: raw.fills && decodePaints(raw.fills),
-    strokes: raw.strokes && decodePaints(raw.strokes),
-    effects: raw.effects && decodeEffects(raw.effects),
+    fills: raw.fills && decodePaints(raw.fills, onDrop),
+    strokes: raw.strokes && decodePaints(raw.strokes, onDrop),
+    effects: raw.effects && decodeEffects(raw.effects, onDrop),
 
     // Text nodes: resolve the wire override tables into runs (undefined otherwise).
-    text: decodeText(node),
+    text: decodeText(node, onDrop),
 
     // Tokens: join the node's `styles` map with the top-level table into per-slot
     // refs, and normalize variable bindings onto snapshot field names.
-    styles: decodeStyles(node, extraStyles),
+    styles: decodeStyles(node, decode.styles),
     boundVariables: raw.boundVariables && decodeNodeVariables(raw.boundVariables),
     // Ids only: REST names neither a collection nor a mode outside Enterprise's variables endpoint.
     variableModes: decodeVariableModes(raw.explicitVariableModes),
     exportSettings: snapshotExportSettings(raw.exportSettings),
 
-    children: raw.children?.map((c) => restSubtreeToSnapshot(c, extraStyles, childSpace, tables)),
+    children: raw.children?.map((c) => restSubtreeToSnapshot(c, childSpace, decode)),
+  };
+}
+
+/** REST names each constraint by its side; the snapshot speaks the plugin's MIN/MAX/STRETCH. */
+const CONSTRAINT_WORDS: Record<string, string> = {
+  LEFT: "MIN",
+  TOP: "MIN",
+  RIGHT: "MAX",
+  BOTTOM: "MAX",
+  LEFT_RIGHT: "STRETCH",
+  TOP_BOTTOM: "STRETCH",
+  CENTER: "CENTER",
+  SCALE: "SCALE",
+};
+
+function decodeConstraints({
+  horizontal,
+  vertical,
+}: NonNullable<NodeSnapshot["constraints"]>): NodeSnapshot["constraints"] {
+  return {
+    horizontal: CONSTRAINT_WORDS[horizontal] ?? horizontal,
+    vertical: CONSTRAINT_WORDS[vertical] ?? vertical,
   };
 }
 
@@ -287,9 +350,14 @@ function decodeVariableModes(
  *   - icon VECTORs at exactly pi/2 and pi, sitting axis-aligned in their AABBs.
  * Read as degrees, all of those are sub-degree nudges that no AABB in the file agrees
  * with.
+ *
+ * REST also turns the other way: clockwise-positive, where the plugin and the snapshot are
+ * counterclockwise-positive. An AABB can't tell the sign, so this was grounded against the
+ * plugin (Framelink file, 2026-12-07): a frame the plugin reads at 2.4°, with the matching
+ * `relativeTransform`, exports `rotation: -0.041888`.
  */
 function degreesFromWireRotation(radians: number | undefined): number | undefined {
-  return radians === undefined ? undefined : (radians * 180) / Math.PI;
+  return radians === undefined ? undefined : (-radians * 180) / Math.PI;
 }
 
 function isScalarPropertyValue(value: unknown): value is boolean | string {
@@ -374,6 +442,8 @@ function decodeStyles(
  */
 type RawNodeVariables = Partial<Record<SnapshotNodeVariableField, RestVariableAlias>> & {
   size?: { x?: RestVariableAlias; y?: RestVariableAlias };
+  /** One variable for every side's stroke weight; a side's own binding overrides it. */
+  strokeWeight?: RestVariableAlias;
   // The published spec types these sides top/right/bottom/left; the live wire (2026-10-10) sends
   // BORDER_*_WEIGHT. Both are read so neither spelling drops the binding.
   individualStrokeWeights?: Partial<
@@ -419,7 +489,17 @@ const DIRECT_VARIABLE_FIELDS = [
   "opacity",
 ] as const satisfies ReadonlyArray<SnapshotNodeVariableField>;
 
+/** Every key of REST's `boundVariables` this decode reads. A node often binds only its paints, read elsewhere. */
+const NODE_VARIABLE_KEYS = new Set<string>([
+  ...DIRECT_VARIABLE_FIELDS,
+  "size",
+  "rectangleCornerRadii",
+  "individualStrokeWeights",
+  "strokeWeight",
+]);
+
 function decodeNodeVariables(wire: RawNodeVariables): SnapshotNodeVariables | undefined {
+  if (!Object.keys(wire).some((key) => NODE_VARIABLE_KEYS.has(key))) return undefined;
   type Pair = [SnapshotNodeVariableField, RestVariableAlias | undefined];
   const sides = wire.individualStrokeWeights;
   const pairs: Pair[] = [
@@ -430,10 +510,10 @@ function decodeNodeVariables(wire: RawNodeVariables): SnapshotNodeVariables | un
     ["topRightRadius", wire.rectangleCornerRadii?.RECTANGLE_TOP_RIGHT_CORNER_RADIUS],
     ["bottomRightRadius", wire.rectangleCornerRadii?.RECTANGLE_BOTTOM_RIGHT_CORNER_RADIUS],
     ["bottomLeftRadius", wire.rectangleCornerRadii?.RECTANGLE_BOTTOM_LEFT_CORNER_RADIUS],
-    ["strokeTopWeight", sides?.BORDER_TOP_WEIGHT ?? sides?.top],
-    ["strokeRightWeight", sides?.BORDER_RIGHT_WEIGHT ?? sides?.right],
-    ["strokeBottomWeight", sides?.BORDER_BOTTOM_WEIGHT ?? sides?.bottom],
-    ["strokeLeftWeight", sides?.BORDER_LEFT_WEIGHT ?? sides?.left],
+    ["strokeTopWeight", sides?.BORDER_TOP_WEIGHT ?? sides?.top ?? wire.strokeWeight],
+    ["strokeRightWeight", sides?.BORDER_RIGHT_WEIGHT ?? sides?.right ?? wire.strokeWeight],
+    ["strokeBottomWeight", sides?.BORDER_BOTTOM_WEIGHT ?? sides?.bottom ?? wire.strokeWeight],
+    ["strokeLeftWeight", sides?.BORDER_LEFT_WEIGHT ?? sides?.left ?? wire.strokeWeight],
   ];
   const out: SnapshotNodeVariables = {};
   for (const [field, alias] of pairs) {
@@ -441,4 +521,22 @@ function decodeNodeVariables(wire: RawNodeVariables): SnapshotNodeVariables | un
     if (ref) out[field] = ref;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Figma's own `JSON_REST_V1` export of one node: a REST `/nodes` entry's shape. */
+export interface RestExport extends RestComponentTables {
+  document: FigmaDocumentNode;
+  styles?: Record<string, Style>;
+}
+
+/** An exported subtree, decoded with its own tables. */
+export function restExportToSnapshot(
+  exported: RestExport,
+  options: Pick<RestDecodeOptions, "onDrop" | "containerPageRotation"> = {},
+): NodeSnapshot {
+  return restNodeToSnapshot(exported.document, {
+    ...options,
+    styles: exported.styles,
+    tables: componentTablesOf(exported),
+  });
 }

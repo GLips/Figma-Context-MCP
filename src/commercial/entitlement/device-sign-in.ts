@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The Framelink device sign-in (RFC 8628) for a Plugin Owner: request a code, show it in that owner's
+// The Framelink device sign-in (RFC 8628) for an Authorizing User: request a code, show it in that user's
 // plugin panels, poll until the human finishes in the browser, then hand the token to WriteAccess,
-// which decides whether to keep it. One flow per Plugin Owner; a second click re-shows its code.
+// which decides whether to keep it. One flow per Authorizing User; a second click re-shows its code.
 import { setTimeout as pause } from "node:timers/promises";
-import type { PluginOwner, WriteAccessNotice } from "@framelink/plugin/protocol";
+import type { AuthorizingUser, WriteAccessNotice } from "@framelink/plugin/protocol";
 import { Logger } from "~/utils/logger.js";
 import { FramelinkApiError, type FramelinkApiClient } from "./framelink-api.js";
 import type { WriteAccess } from "./write-access.js";
@@ -32,7 +32,7 @@ export class DeviceSignIn {
   constructor(
     private readonly api: FramelinkApiClient,
     private readonly access: WriteAccess,
-    /** Show a notice in the panels of the plugin owner signing in, and no one else's. */
+    /** Show a notice in the panels of the Authorizing User signing in, and no one else's. */
     private readonly notifyOwnerPanels: (figmaUserId: string, notice: WriteAccessNotice) => void,
     { now = () => new Date() }: { now?: () => Date } = {},
   ) {
@@ -45,10 +45,10 @@ export class DeviceSignIn {
   }
 
   /**
-   * Start (or re-show) the sign-in for this Plugin Owner. Their panels get the code and
+   * Start (or re-show) the sign-in for this Authorizing User. Their panels get the code and
    * verification URL, then the outcome. Resolves when the flow ends, for callers that wait.
    */
-  start(owner: PluginOwner): Promise<void> {
+  start(owner: AuthorizingUser): Promise<void> {
     const { figmaUserId } = owner;
     const live = this.flows.get(figmaUserId);
     if (live) {

@@ -1,6 +1,11 @@
+The MIT license below applies to this distribution except for files identified by
+`SPDX-License-Identifier: LicenseRef-Framelink-Commercial`, which are under
+licensing/LICENSE-Framelink-Commercial.md (see LICENSING.md), and third-party
+material supplied under its own terms.
+
 MIT License
 
-Copyright (c) 2025 Graham Lipsman
+Copyright (c) 2025 BranchLabs LLC
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

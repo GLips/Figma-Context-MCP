@@ -192,7 +192,7 @@ describe("figma identifier redaction in telemetry", () => {
   });
 
   it("scrubs the node ID from the REST adapter's missing-node error", async () => {
-    const { parseRestResponse } = await import("~/adapters/rest/decode/response.js");
+    const { parseRestResponse } = await import("~/adapters/rest/response.js");
 
     const error = await captureThrown(async () =>
       parseRestResponse({ name: "test", nodes: { [NODE_ID]: null } } as never),

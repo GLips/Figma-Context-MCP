@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { WebSocket } from "ws";
-import type { PluginOwner } from "@framelink/plugin/protocol";
+import type { AuthorizingUser } from "@framelink/plugin/protocol";
 import { Logger } from "~/utils/logger.js";
 
 /**
@@ -19,7 +19,7 @@ export type LinkStage =
   | { kind: "authenticating" }
   | { kind: "unpaired" }
   | { kind: "credential-unusable"; problem: string }
-  | { kind: "authenticated"; owner: PluginOwner | null };
+  | { kind: "authenticated"; owner: AuthorizingUser | null };
 
 /** A stage still settling: a call that needs a plugin waits these out rather than guess. */
 export function isSettlingLinkStage(stage: LinkStage): boolean {
@@ -57,7 +57,7 @@ export class RelayConnection {
   }
 
   /** Who this link is signed in as. Null until it authenticates, or when Figma names no user. */
-  get owner(): PluginOwner | null {
+  get owner(): AuthorizingUser | null {
     return this.current.kind === "authenticated" ? this.current.owner : null;
   }
 

@@ -14,6 +14,7 @@
       "@framelink/core/snapshot": ["./core/src/snapshot.ts"],
       "@framelink/core/compress": ["./core/src/compress.ts"],
       "@framelink/core/internal": ["./core/src/internal.ts"],
+      "@framelink/rest-decode": ["./rest-decode/src/index.ts"],
       "@framelink/plugin/schema": ["./plugin/src/preamble/schema.ts"],
       "@framelink/plugin/node-to-snapshot": ["./plugin/src/preamble/node-to-snapshot.ts"],
       "@framelink/plugin/scene-read": ["./plugin/src/preamble/scene-read.ts"],

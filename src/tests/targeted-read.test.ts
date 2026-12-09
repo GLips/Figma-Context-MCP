@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { simplify, type SimplifiedNode } from "@framelink/core";
 import type { GetFileNodesResponse, GetFileResponse } from "@figma/rest-api-spec";
-import { parseRestResponse } from "~/adapters/rest/decode/response.js";
+import { parseRestResponse } from "~/adapters/rest/response.js";
 import { readRestDesign, type RestDesignSource } from "~/adapters/rest/read-rest-design.js";
 import { figmaFileKey, figmaNodeId } from "~/utils/figma-url.js";
 

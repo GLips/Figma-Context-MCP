@@ -12,7 +12,7 @@ import type { FigmaService } from "~/services/figma.js";
 import type { FigmaFileKey, FigmaNodeId } from "~/utils/figma-url.js";
 import { runTaggedPhase, type ErrorPhase, type PhaseHooks } from "~/utils/error-meta.js";
 import { fetchComponentDefinitions } from "./component-definitions.js";
-import { parseRestResponse } from "./decode/response.js";
+import { parseRestResponse } from "./response.js";
 import { withGridSiblings } from "./grid-siblings.js";
 
 /**
