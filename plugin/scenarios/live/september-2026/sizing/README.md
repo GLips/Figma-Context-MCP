@@ -12,4 +12,4 @@ After each successful result, run a separate read-only body using its exact page
 
 These probes have not run. Live execution remains blocked by the earlier missing/stale response evidence and subsequent 15-second inactivity timeout. The implementation does not repair that connection issue.
 
-Automated checks live in `plugin/src/preamble/sizing.test.ts` and `src/tests/size-bounds.test.ts`. The mock exercises clamping deterministically; it does not substitute for live Figma verification.
+Automated checks live in `plugin/src/preamble/sizing.test.ts` (pure), `plugin/src/preamble/sizing.live.ts` (against live Figma, `pnpm test:live sizing`) and `src/tests/size-bounds.test.ts`.

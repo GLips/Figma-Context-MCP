@@ -168,7 +168,7 @@ test("a long read's reply pauses as it is built, and carries what an unpaused on
   assert.ok(ranMidReply > 1, `a timer ran ${ranMidReply} time(s) while the reply was built`);
 });
 
-test("a write the run awaited before reading, its event late, is not named as a change", { todo: "fig-206 finding: on a page this large Figma delivers an awaited edit's own event ~220 ms into the next read, past read-changes.ts's ~100 ms allowance, so the read names the finished write as changed under it" }, async () => {
+test("a write the run awaited before reading, its event late, is not named as a change", { todo: "fig-212: on a page this large Figma delivers an awaited edit's own event ~220 ms into the next read, past read-changes.ts's ~100 ms allowance, so the read names the finished write as changed under it" }, async () => {
   installIdleFlcmHost();
   const id = await buildSettledLargeFrame();
   const card = (await figma.getNodeByIdAsync(id)).children[3];

@@ -159,7 +159,7 @@ test("a read states filled slots by name, and writing it back unchanged round-tr
   assert.deepEqual((await flcm.get(instance)).node, read);
 });
 
-test("a nested instance's slot reads and fills at its path, and its component's own fill is no difference", { todo: "fig-206 finding: a plain instance's nested slot reads as an override, since Figma gives the copied slot content new path ids the definition's don't match" }, async () => {
+test("a nested instance's slot reads and fills at its path, and its component's own fill is no difference", { todo: "fig-211: a plain instance's nested slot reads as an override, since Figma gives the copied slot content new path ids the definition's don't match" }, async () => {
   const { component, path, slotOf } = await fixture();
   const outer = await flcm.component({
     type: "FRAME", width: 300, height: 300,

@@ -79,7 +79,7 @@ test("a pasted Figma paint array lands in Figma's own order, hidden paints and b
   held[2].gradientTransform.flat().forEach((n: number, i: number) => assert.ok(Math.abs(n - fills[2].gradientTransform!.flat()[i]) < 1e-9));
 });
 
-test("a bound solid keeps its own opacity and blend mode", { todo: "fig-206 finding: Figma resets opacity and blendMode when a variable-bound paint lands, so flcm refuses every bound solid with either" }, async () => {
+test("a bound solid keeps its own opacity and blend mode", { todo: "fig-210: Figma resets opacity and blendMode when a variable-bound paint lands, so flcm refuses every bound solid with either" }, async () => {
   await createLiveVariables({ collection: "Brand", variables: [{ name: "color/brand", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } }] });
   const out = await render({ type: "RECTANGLE", fill: { type: "SOLID", color: { variable: "color/brand" }, opacity: 0.5, blendMode: "multiply" } as never });
   const [held] = (await live(out)).fills;
