@@ -13,6 +13,10 @@ import { mainComponentRef, decodeComponentProps, type MainComponentLike } from "
 
 const LISTED_OVERRIDES = 5;
 
+// Plugin data is a plugin's bookkeeping (flcm's own stamps among it), not a value anyone sees, so
+// Figma listing it as an override would only mislead the agent about what it froze.
+const UNSEEN_OVERRIDE_FIELDS = new Set(["pluginData", "sharedPluginData"]);
+
 /**
  * The note's text. `main` is what getMainComponentAsync answered; null for a library component the
  * file can't reach, which the note says rather than inventing a name.
@@ -35,7 +39,9 @@ function describeComponentLeft(instance: any, main: MainComponentLike | null): s
 }
 
 function describeBakedOverrides(instance: any): string {
-  const overrides: readonly { id: string; overriddenFields: readonly string[] }[] = instance.overrides;
+  const overrides = (instance.overrides as readonly { id: string; overriddenFields: readonly string[] }[])
+    .map(({ id, overriddenFields }) => ({ id, overriddenFields: overriddenFields.filter((field) => !UNSEEN_OVERRIDE_FIELDS.has(field)) }))
+    .filter(({ overriddenFields }) => overriddenFields.length > 0);
   if (!overrides.length) return "It had no overrides: its layers are copies of the component's.";
   const layers = new Map<string, any>([[instance.id, instance], ...instance.findAll().map((n: any) => [n.id, n] as const)]);
   const nameCounts = new Map<string, number>();
