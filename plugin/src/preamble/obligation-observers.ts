@@ -339,6 +339,14 @@ function inFlowOf(node: any): boolean {
   return !!parent && layoutModeOf(parent).kind !== "free" && node.layoutPositioning !== "ABSOLUTE";
 }
 
+// A text hugs through its auto-resize: outside auto layout Figma reads its layoutSizing as FIXED
+// whatever the auto-resize [verified live, fig-206]. A flow fill still reads FILL.
+function axisSizingOf(node: any, axis: Axis, native: string | undefined): string | undefined {
+  if (node.type !== "TEXT" || native === "FILL") return native;
+  const hugs = node.textAutoResize === "WIDTH_AND_HEIGHT" || (axis === "vertical" && node.textAutoResize === "HEIGHT");
+  return hugs ? "HUG" : native;
+}
+
 function concededSize(axis: Axis, size: number, concessions: readonly RealizationConcession[]): boolean {
   const dimension = AXES[axis].dimension;
   return concessions.some((c) => c.axis === dimension && near(c.realized, size));
@@ -764,7 +772,7 @@ export const OBLIGATION_OBSERVERS: { readonly [K in ObligationKind]: ObligationO
       const { dimension, sizing } = AXES[request.axis];
       const parent = parentOf(node);
       return {
-        size: node[dimension], sizing: node[sizing], variableId: boundIdOf(node, dimension),
+        size: node[dimension], sizing: axisSizingOf(node, request.axis, node[sizing]), variableId: boundIdOf(node, dimension),
         parentSize: parent ? parent[dimension] : null, flow: inFlowOf(node),
       };
     },
