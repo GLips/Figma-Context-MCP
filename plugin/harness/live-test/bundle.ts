@@ -35,22 +35,25 @@ const standIns: esbuild.Plugin = {
 // method would replace it for the plugin too. The file's `figma` refuses that (settings such as
 // skipInvisibleInstanceChildren, which flcm itself sets, still pass), and a test that needs a
 // failing Figma call belongs in a pure test of the logic behind it.
-// It wraps the run's own `figma` (agent-figma.ts), never globalThis.figma: the run's refuses every
-// access once the run is cancelled, so a file still running after a Ctrl-C stops at its next Figma
-// call instead of writing onto whatever page is current by then.
+// Each access first reads the same key off the run's own `figma` (agent-figma.ts), which throws once
+// the run is cancelled, so a file still running after a Ctrl-C stops at its next Figma call instead
+// of writing onto whatever page is current by then. Calls go to the real figma, as flcm's own modules
+// do in production, so a test pays none of the per-call status reporting the run's `figma` adds.
 // The target is a stand-in, not the real figma: a proxy must return a non-configurable property's own
 // value, and Figma's members are, which would forbid handing back a bound method.
 const GUARDED_FIGMA = `const figma = (() => {
-  const real = runFigma;
+  const real = globalThis.figma;
   const bound = new Map();
   return new Proxy(Object.create(null), {
     get(_, key) {
+      Reflect.get(runFigma, key);
       const value = Reflect.get(real, key, real);
       if (typeof value !== "function") return value;
       if (!bound.has(key)) bound.set(key, value.bind(real));
       return bound.get(key);
     },
     set(_, key, value) {
+      Reflect.get(runFigma, key);
       if (typeof Reflect.get(real, key, real) === "function")
         throw new Error("a live test may not replace figma." + String(key) + ": the plugin shares it.");
       return Reflect.set(real, key, value, real);
