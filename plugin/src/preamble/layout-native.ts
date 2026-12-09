@@ -224,5 +224,12 @@ export function applySiblingOrder(parent: any, edits: readonly { child: any; ind
   for (let i = 0; i < slots.length; i++) slots[i] ??= rest.shift();
   parent.gridItemsPositioning = "MANUAL";
   // Move backward into earlier slots only. No pre/post-removal index convention can change that index.
-  for (let i = 0; i < slots.length; i++) if (parent.children[i] !== slots[i]) parent.insertChild(i, slots[i]);
+  // The order is mirrored locally: each read of parent.children copies the whole list from Figma.
+  const order = [...parent.children];
+  for (let i = 0; i < slots.length; i++) {
+    if (order[i] === slots[i]) continue;
+    order.splice(order.indexOf(slots[i]), 1);
+    order.splice(i, 0, slots[i]);
+    parent.insertChild(i, slots[i]);
+  }
 }
