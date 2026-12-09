@@ -508,7 +508,7 @@ function applyOwnSizing(node: any, layout: AuthorizedLayout, tokens: ResolvedTok
   const dims = dimensionsForResize(node, plan, tokens);
   if (plan.role === "container") layoutBehavior(node).ownSize(node, { horizontal: plan.horizontal.native, vertical: plan.vertical.native });
   // BEFORE the resize, or an auto-resizing text snaps straight back to its content.
-  if (plan.textAutoResize) node.textAutoResize = plan.textAutoResize;
+  if (plan.textAutoResize) writeTextAutoResize(node, plan.textAutoResize);
   const { width, height } = dims;
   if (width !== undefined || height !== undefined) {
     // A LINE's height is exactly 0 by Figma contract; the 0.01 floor keeps area nodes off resize(0).
@@ -715,7 +715,7 @@ function settlePercentSizing(parent: any, child: any, layout: AuthorizedLayout):
   if (width === undefined && height === undefined) return;
   const words = layout.child.layout;
   assertPercentResolvable({ ...words, position: child.layoutPositioning === "ABSOLUTE" ? "absolute" : words.position }, parentHugFacts(parent), undefined);
-  if (textAutoResize) child.textAutoResize = textAutoResize;
+  if (textAutoResize) writeTextAutoResize(child, textAutoResize);
   resizeToPlannedSize(child, layout, {
     width: Math.max(width !== undefined ? pctOf(width, parent.width) : child.width, 0.01),
     height: Math.max(height !== undefined ? pctOf(height, parent.height) : child.height, 0.01),
@@ -1043,13 +1043,17 @@ function liveParentRelativeWords(node: any): WriteLayout {
 // stretched size outlives clearing the mark afterwards [verified live, fig-125]. Cleared where it
 // sits, the node keeps the px it has. NOT lifted, as the parent policy doesn't lift it on a
 // direction flip: the hug-beats-stretch primaryAxisSizingMode pin, indistinguishable from an
-// authored fixed size once written.
+// authored fixed size once written. A node re-placed under the parent it already has keeps its
+// marks: they mean the same there, and toggling one on a component's child re-lays out every
+// instance, leaving size overrides on them [verified live, fig-206].
 export function attachLiveNode(parent: any, layout: AuthorizedLiveLayout, place: (node: any) => void): void {
   if (place === staysInPlace) return;
   const node: any = layout.node;
   growImplicitGridRows(parent, layout.child.layout);
-  node.layoutGrow = 0;
-  if (node.layoutAlign === "STRETCH") node.layoutAlign = "INHERIT";
+  if (node.parent !== parent) {
+    node.layoutGrow = 0;
+    if (node.layoutAlign === "STRETCH") node.layoutAlign = "INHERIT";
+  }
   place(node);
 }
 
@@ -1430,6 +1434,16 @@ function applyTextStyleValues(t: any, style: TextStyle): void {
   t.paragraphSpacing = style.paragraphSpacing;
   t.paragraphIndent = style.paragraphIndent;
   if (style.listSpacing !== undefined) t.listSpacing = style.listSpacing;
+}
+
+// Figma drops a text's line clamp on ANY textAutoResize write, the same value included [verified
+// live, fig-206]. So an unchanged mode is not written, and a changed one that still bounds the width
+// carries the live clamp over; a call that also clears or sets the clamp writes it after sizing.
+function writeTextAutoResize(t: any, mode: TextNode["textAutoResize"]): void {
+  if (t.textAutoResize === mode) return;
+  const clamp = t.textTruncation === "ENDING" ? t.maxLines : null;
+  t.textAutoResize = mode;
+  if (clamp != null && mode !== "WIDTH_AND_HEIGHT") applyTextClamp(t, clamp);
 }
 
 // TEXT clamp writes, applied AFTER sizing (truncation needs the wrap to exist). Setting: "ENDING"
