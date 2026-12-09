@@ -95,7 +95,9 @@ async function restoreBaseline(baseline: FileBaseline, scratch: PageNode): Promi
   // The current page can't be removed, and a test may have left another one current.
   if (figma.currentPage !== scratch) await figma.setCurrentPageAsync(scratch);
   for (const page of figma.root.children) if (!baseline.pages.has(page.id)) page.remove();
-  for (const node of [...scratch.children]) node.remove();
+  // Removing a frame can take instances of its components along, so the children are re-read
+  // after each removal rather than snapshotted; a taken node still reads as not removed.
+  while (scratch.children.length) scratch.children[scratch.children.length - 1].remove();
   for (const collection of await figma.variables.getLocalVariableCollectionsAsync())
     if (!baseline.collections.has(collection.id)) collection.remove();
   for (const style of await localStyles()) if (!baseline.styles.has(style.id)) style.remove();
