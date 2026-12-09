@@ -110,22 +110,24 @@ test("a standalone slotted component whose slot holds another slotted instance c
 });
 
 test("nested component owners retain independent controls and instance-swap references", async () => {
-  const outer = figma.createComponent(); figma.currentPage.appendChild(outer);
-  // live-unverified: Figma lets a plugin put a component inside another component.
-  const inner = figma.createComponent(); outer.appendChild(inner);
+  // Figma refuses a component inside a component, so the owners nest under a plain frame.
+  const wrapper = figma.createFrame(); figma.currentPage.appendChild(wrapper);
+  const inner = figma.createComponent(); wrapper.appendChild(inner);
   const label = await createLiveText("Inner"); inner.appendChild(label);
   const innerId = inner.addComponentProperty("Label", "TEXT", "Inner"); label.componentPropertyReferences = { characters: innerId };
+  const outer = figma.createComponent(); wrapper.appendChild(outer);
   const a = figma.createComponent(); const b = figma.createComponent(); figma.currentPage.appendChild(a); figma.currentPage.appendChild(b);
   const nested = a.createInstance(); outer.appendChild(nested);
   const swapId = outer.addComponentProperty("Choice", "INSTANCE_SWAP", a.id); nested.componentPropertyReferences = { mainComponent: swapId };
-  const copied = await clone(outer.id); const root: any = await figma.getNodeByIdAsync(copied.id);
-  const copiedInner = root.children[0]; const copiedLabelId = copiedInner.children[0].componentPropertyReferences.characters;
+  const copied = await clone(wrapper.id); const root: any = await figma.getNodeByIdAsync(copied.id);
+  const [copiedInner, copiedOuter] = root.children;
+  const copiedLabelId = copiedInner.children[0].componentPropertyReferences.characters;
   const innerInstance = copiedInner.createInstance(); innerInstance.setProperties({ [copiedLabelId]: "Independent" });
   assert.equal(innerInstance.children[0].characters, "Independent");
   assert.equal(label.characters, "Inner");
-  const instance = root.createInstance(); const copiedSwapId = root.children[1].componentPropertyReferences.mainComponent;
+  const instance = copiedOuter.createInstance(); const copiedSwapId = copiedOuter.children[0].componentPropertyReferences.mainComponent;
   instance.setProperties({ [copiedSwapId]: b.id });
-  assert.equal((await instance.children[1].getMainComponentAsync()).id, b.id);
+  assert.equal((await instance.children[0].getMainComponentAsync()).id, b.id);
   assert.equal((await nested.getMainComponentAsync()).id, a.id);
 });
 

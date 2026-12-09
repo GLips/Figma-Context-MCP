@@ -20,7 +20,8 @@ test("read objects project wherever returned or logged; authored lookalikes and 
   const authored = await flcm.render({ type: "VECTOR", d: "M0 0 L8 0 L0 8 Z", fill: "#123456" });
   const read = await flcm.get(authored);
   assert.equal(read.node.type, "VECTOR");
-  assert.equal(read.node.d, "M0 0 L8 0 L0 8 Z");
+  // The read prints the path as Figma stores it, which spells out a closed path's return to its start.
+  assert.equal(read.node.d, (await figma.getNodeByIdAsync(authored.id) as any).vectorPaths[0].data);
   const out = await wire({ nested: [read], child: read.node, own: authored, path: read.node.d });
   assert.equal(out.nested[0].node.type, "IMAGE-SVG");
   assert.equal(out.child.type, "IMAGE-SVG");
@@ -39,6 +40,7 @@ test("read objects project wherever returned or logged; authored lookalikes and 
 test("an edited read prints as it is now: an edited fill, a removed child and an added plain child", async () => {
   const { wire } = setup();
   const card = await flcm.render({ type: "FRAME", fill: "#ff0000", children: [{ type: "TEXT", text: "A" }, { type: "TEXT", text: "B" }] });
+  warnings.add({ id: card.id, message: "on the card" });
   const read = await flcm.get(card);
   const untouched = await wire(read);
   assert.equal(untouched.node.fill, "#FF0000");
@@ -125,18 +127,17 @@ test("blend modes, constraints and clipping read back in authorable fields", asy
   assert.deepEqual(live.constraints, { horizontal: "MAX", vertical: "MAX" });
 });
 
-test("a paint style reads as a style reference in the authoring field, id only when unresolved", async () => {
+// Figma clears a node's style id when its local style is removed, and a plugin can't make a library
+// style, so a style the read can't resolve can't be set up live.
+test("a paint style reads as a style reference in the authoring field", async () => {
   const { wire } = setup();
   const original = await flcm.render({ type: "RECTANGLE", fill: "#123456" });
   const live = await figma.getNodeByIdAsync(original.id);
   const style = await createLiveStyle({ type: "PAINT", name: "Brand", paints: [{ type: "SOLID", color: { r: 0x12 / 255, g: 0x34 / 255, b: 0x56 / 255 } }] });
   await live.setFillStyleIdAsync(style.id);
-  // A deleted style is one the read can't resolve.
-  style.remove();
   const { node } = await flcm.get(original);
-  // live-unverified: a node keeps a deleted local style's id, and getStyleByIdAsync then answers null
-  assert.deepEqual(node.fill, { style: style.id, value: "#123456" });
-  assert.deepEqual((await wire(node)).fill, { style: style.id, value: "#123456" });
+  assert.deepEqual(node.fill, { style: "Brand", value: "#123456" });
+  assert.deepEqual((await wire(node)).fill, { style: "Brand", value: "#123456" });
 });
 
 test("inherited instance echoes survive verb copies and JSON round-trips without source metadata", async () => {

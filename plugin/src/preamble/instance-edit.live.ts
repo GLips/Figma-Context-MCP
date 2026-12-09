@@ -255,7 +255,8 @@ test("editMany takes instance deltas, atomically, alongside ordinary ones", asyn
     g: 1,
     b: 0,
   });
-  assert.equal(inst.opacity, 0.4);
+  // Figma stores opacity as a float32.
+  assert.ok(Math.abs(inst.opacity - 0.4) < 0.001);
 
   // A bad component word rejects the whole batch, naming its entry — and the sibling never lands.
   const box = await figma.getNodeByIdAsync(other.id);
@@ -488,10 +489,10 @@ test("detach notes on the new frame the component it left and the overrides it b
   await edit(inst.id, { overrides: { Title: { text: "Override" }, Image: { fill: "#ff0000" }, "Right/Dot": { visible: false } } });
   warnings.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const handle = await detach(inst.id);
-  // live-unverified: Figma lists exactly these fields, in layer order, for these three edits
+  // Figma lists the text's styled segments beside its characters; flcm's own plugin data is left out.
   const note =
     'flcm.detach: this frame no longer follows component set "Card" (Size=Large, State=Default); later changes to the component won\'t reach it. ' +
-    'Overrides now baked in as plain values: "Title" (characters), "Image" (fills), "Right / Dot" (visible).';
+    'Overrides now baked in as plain values: "Title" (characters, styledTextSegments), "Image" (fills), "Right / Dot" (visible).';
   assert.deepEqual(handle.warnings, [{ id: handle.id, message: note }]);
   assert.deepEqual(warnings.summary(), ["[warn] " + handle.id + " " + note]);
 });

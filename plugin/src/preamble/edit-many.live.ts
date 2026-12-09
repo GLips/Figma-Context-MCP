@@ -260,8 +260,8 @@ test("every MEASUREMENT waits for every write: a percent position resolves again
 test("a node deleted during the resource round trip refuses the whole batch — no write to a detached node", async () => {
   const { a, b } = await renderCard();
   // The image fetch is the batch's suspension point; standing in for the user, the channel deletes
-  // one entry's target before handing the bytes back. Figma keeps accepting writes to a removed
-  // node, so nothing downstream would notice — it would just paint an object off the canvas.
+  // one entry's target before handing the bytes back. Figma would refuse that entry's write only
+  // once the span reached it, after the other entry's write had landed.
   const restore = installImageChannelHost(() => a.remove());
   try {
     await assert.rejects(
@@ -273,7 +273,7 @@ test("a node deleted during the resource round trip refuses the whole batch — 
         assert.ok(err instanceof FlcmError);
         assert.equal(err.kind, "concurrent-edit");
         // The entry line names its entry once, not the batch's call again.
-        assert.match(err.message, /\n {2}\[0\] RECTANGLE "[^"]*" \(id "[^"]+"\): the file was edited in Figma while this call ran \(it was deleted\)/);
+        assert.match(err.message, /\n {2}\[0\] RECTANGLE \(id "[^"]+"\): the file was edited in Figma while this call ran \(it was deleted\)/);
         return true;
       },
     );

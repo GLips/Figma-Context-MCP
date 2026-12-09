@@ -268,8 +268,13 @@ test("live-id trees and instance overrides order dependent words like editMany",
   // Figma can keep stale handles to an instance's children after a slot placement, so read them again.
   const [sourceAfter, destinationAfter] = outer.children[0].children;
   assert.equal(sourceAfter.children.length, 0);
-  assert.equal(moved.id, destinationAfter.children[0].id);
+  assert.equal(destinationAfter.children.length, 1);
+  // Figma reads slot content in a nested instance under a plain id or a path id depending on the
+  // route to it, so the returned id is checked by what it reaches, not by its spelling.
+  const reached = await figma.getNodeByIdAsync(moved.id!) as any;
   assert.notEqual(moved.id, originalId);
+  assert.equal(reached.parent.id, destinationAfter.id);
+  assert.equal(reached.opacity, 0.5);
   assert.equal(destinationAfter.children[0].opacity, 0.5);
 });
 

@@ -16,6 +16,7 @@ import { image } from "./value-sugar.js";
 import { render, edit } from "./runtime.js";
 import { get } from "./read.js";
 import { installImageChannelHost } from "./test-support/image-channel.js";
+import { chosenFont } from "./test-support/chosen-font.js";
 
 async function renderKeyedRowFrame() {
   const out = await render({
@@ -723,21 +724,21 @@ test("`content` with a plain string replaces the whole text, preloading the live
 
 test("a fontSize/lineHeight nudge lands WITHOUT re-writing the base font — presence-gated, unlike create", async () => {
   const node = await renderKeyedText("hello", { textStyle: { fontWeight: "bold" } });
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Bold" });
   await edit("label", { textStyle: { fontSize: 24 } });
   assert.equal(node.fontSize, 24);
   // The hazard applyTextProps's presence gate exists for: an unenriched default-triple write here
   // would reset Bold to Regular.
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Bold" });
 });
 
 test("a weight-only delta enriches the rest of the triple from the LIVE font — the italic survives", async () => {
   // live-unverified: Figma has Inter Bold Italic.
   const node = await renderKeyedText("hello", { textStyle: { fontStyle: "italic" } });
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Italic" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Italic" });
   await edit("label", { textStyle: { fontWeight: "bold" } });
   // Without enrichment the resolve would key (default family, bold, upright) and land plain "Bold".
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold Italic" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Bold Italic" });
 });
 
 test("enrichment decodes a COMBINED live label: a family-anchor on Bold Italic keeps both axes", async () => {
@@ -745,11 +746,11 @@ test("enrichment decodes a COMBINED live label: a family-anchor on Bold Italic k
   const node = await renderKeyedText("hello", {
     textStyle: { fontWeight: 700, fontStyle: "italic" },
   });
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold Italic" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Bold Italic" });
   await edit("label", { textStyle: { fontFamily: "Inter" } });
   // "Bold Italic" carries weight AND slant in one label — a naive weight lookup on the whole
   // string reads 400 and silently de-bolds (the liveFontWords regression).
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold Italic" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Bold Italic" });
 });
 
 test("a malformed fontWeight rejects the whole delta instead of silently resetting to regular", async () => {
@@ -758,7 +759,7 @@ test("a malformed fontWeight rejects the whole delta instead of silently resetti
     edit("label", { textStyle: { fontWeight: true } } as never),
     /textStyle\.fontWeight: expected a number 1–1000, or a weight name/,
   );
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold" }); // the weight never saw the boolean
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Bold" }); // the weight never saw the boolean
 });
 
 test("a partial font delta on a MIXED text rejects; anchoring fontFamily makes it a whole-node reset", async () => {
@@ -767,15 +768,15 @@ test("a partial font delta on a MIXED text rejects; anchoring fontFamily makes i
   await assert.rejects(edit("label", { textStyle: { fontWeight: 600 } }), /mixes fonts/);
   assert.equal(node.fontName, figma.mixed); // rejected before any write — still mixed
   await edit("label", { textStyle: { fontFamily: "Inter", fontWeight: 600 } });
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Semi Bold" }); // uniform again
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Semi Bold" }); // uniform again
 });
 
 test("`content` markdown compiles runs over the live base family, per-range fonts landing on the right slice", async () => {
   const node = await renderKeyedText("hello");
   await edit("label", { text: "plain **bold**" });
   assert.equal(node.characters, "plain bold");
-  assert.deepEqual(node.getRangeFontName(0, 6), { family: "Inter", style: "Regular" });
-  assert.deepEqual(node.getRangeFontName(6, 10), { family: "Inter", style: "Bold" });
+  assert.deepEqual(chosenFont(node.getRangeFontName(0, 6)), { family: "Inter", style: "Regular" });
+  assert.deepEqual(chosenFont(node.getRangeFontName(6, 10)), { family: "Inter", style: "Bold" });
   assert.equal(node.fontName, figma.mixed); // the edit's own runs made it mixed — live-faithful
 });
 
@@ -788,7 +789,7 @@ test("a plain-string `content` on a MIXED text succeeds, preloading EVERY range 
   // Verified live 2026-08-08: a whole-content replacement collapses the text to its LEADING
   // run's style (no positional carry-over of old range styling). Char 0 is unstyled here, so
   // the collapse lands on Regular; the leading-BOLD case is pinned by the next test.
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Regular" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Regular" });
 });
 
 test("a content replacement collapses a MIXED text to its LEADING run's style — not the base", async () => {
@@ -799,7 +800,7 @@ test("a content replacement collapses a MIXED text to its LEADING run's style �
   const node = await renderKeyedText("**bold** plain tail");
   assert.equal(node.fontName, figma.mixed);
   await edit("label", { text: "0123456789 replacement" });
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Bold" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Bold" });
 });
 
 test("a styled run in `content` on a MIXED text has no base family — rejects instead of landing in the default", async () => {
@@ -865,7 +866,7 @@ test("`boldWeight` alone re-emphasizes nothing, so it rejects naming `text`; bes
   assert.equal(node.characters, "hello"); // refused whole — nothing landed
   await edit("label", { text: "hello **world**", boldWeight: 600 });
   assert.equal(node.characters, "hello world");
-  assert.deepEqual(node.getRangeFontName(6, 11), { family: "Inter", style: "Semi Bold" });
+  assert.deepEqual(chosenFont(node.getRangeFontName(6, 11)), { family: "Inter", style: "Semi Bold" });
 });
 
 test('a run\'s color: "none" compiles to a real transparent range write, not a reject or a skip', async () => {
@@ -932,7 +933,7 @@ test("a live fact that changed during the round trip: the delta lands on the FRE
   } finally {
     restore();
   }
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Regular" }); // the user's own retype stands
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Regular" }); // the user's own retype stands
   assert.equal(node.fontSize, 20);
   // A retype to a font this run never loaded is different: the gate proves the prepare-time load
   // covers the fresh compile before the seal, so it refuses with zero writes.

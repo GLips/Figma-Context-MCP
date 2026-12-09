@@ -46,10 +46,11 @@ test("textTransform and fontVariant are two CSS words for ONE Figma slot", async
     }),
     /textStyle: textTransform and fontVariant are two CSS properties for Figma's one text-case setting/,
   );
+  // Figma refuses small caps on a font without them, Inter among them; Roboto has them.
   const smallCaps = await render({
     type: "TEXT",
     text: "x",
-    textStyle: { fontVariant: "all-small-caps" },
+    textStyle: { fontFamily: "Roboto", fontVariant: "all-small-caps" },
   });
   assert.equal((await figma.getNodeByIdAsync(smallCaps.id)).textCase, "SMALL_CAPS_FORCED");
   // "none" is the shared clearing word — it restores ORIGINAL casing, small-caps included.

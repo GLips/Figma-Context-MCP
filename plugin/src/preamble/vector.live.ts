@@ -30,8 +30,8 @@ test("VECTOR builds a VECTOR carrying the path data, themed by fill", async () =
   const out = await render({ type: "VECTOR", d: "M8 5 L19 12 L8 19 Z", fill: "#6366F1" });
   const node = await figma.getNodeByIdAsync(out.id);
   assert.equal(node.type, "VECTOR");
-  // live-unverified: Figma keeps the path's coordinates as written rather than moving them to the origin.
-  assert.deepEqual(pathsOf(node.vectorPaths), pathsOf([{ windingRule: "NONZERO", data: "M8 5 L19 12 L8 19 Z" }]));
+  // Figma moves the path to the node's origin, and stores a closed path's line back to its start.
+  assert.deepEqual(pathsOf(node.vectorPaths), pathsOf([{ windingRule: "NONZERO", data: "M0 0 L11 7 L0 14 L0 0 Z" }]));
   assert.equal(node.fills[0].type, "SOLID");
 });
 
@@ -71,13 +71,13 @@ test("edit and editMany redraw a live path with d or vectorPaths, keeping its bo
   await edit(out.id, { width: 30, height: 30 });
   await edit(out.id, { d: "M15 18 L9 12 L15 6" });
   const node = await figma.getNodeByIdAsync(out.id);
-  // live-unverified: Figma keeps the redrawn path's coordinates as written.
-  assert.deepEqual(pathsOf(node.vectorPaths), pathsOf([{ windingRule: "NONZERO", data: "M15 18 L9 12 L15 6" }]));
+  // The 6x12 chevron is stretched onto the 30x30 box, at its origin.
+  assert.deepEqual(pathsOf(node.vectorPaths), pathsOf([{ windingRule: "NONZERO", data: "M30 30 L0 15 L30 0" }]));
   assert.deepEqual([node.width, node.height], [30, 30]);
 
   const paths = [{ data: "M0 0 L8 0 L0 8 Z", windingRule: "EVENODD" as const }];
   await editMany([{ id: out.id, vectorPaths: paths, fill: "#6366F1" }]);
-  assert.deepEqual(pathsOf(node.vectorPaths), pathsOf(paths));
+  assert.deepEqual(pathsOf(node.vectorPaths), pathsOf([{ windingRule: "EVENODD", data: "M0 0 L30 0 L0 30 L0 0 Z" }]));
   assert.deepEqual([node.width, node.height], [30, 30]);
   assert.equal(node.fills[0].type, "SOLID");
 });

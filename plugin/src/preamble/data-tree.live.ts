@@ -221,7 +221,8 @@ test("returned path data can move and edit its live vector without changing iden
   const live: any = await figma.getNodeByIdAsync(vector.id);
   assert.equal(result.id, vector.id);
   assert.equal(live.parent.id, parent.id);
-  assert.equal(live.vectorPaths[0].data, "M0 0 L20 0");
+  // The new path is drawn onto the vector's 24-wide box, in Figma's spacing.
+  assert.equal(live.vectorPaths[0].data, "M 0 0 L 24 0");
   assert.equal(live.width, 24);
 });
 

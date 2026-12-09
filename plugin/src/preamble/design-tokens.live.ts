@@ -3,13 +3,13 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // flcm.designTokens — what's worth pinning is that a listed token's reference pastes straight into a
-// write, and that values come out in the read's spellings. Each test lists the whole file, so the file
-// it runs in must hold no local tokens of its own.
+// write, and that values come out in the read's spellings. The file holds the person's own tokens, so a
+// test reads only the tokens it made, under names the file doesn't use.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost } from "./test-support/paste-back.js";
-import { createLiveStyle, createLiveVariables } from "./test-support/live-tokens.js";
+import { createLiveStyle, createLiveVariables, ownDesignTokens } from "./test-support/live-tokens.js";
 
 function setup() {
   installIdleFlcmHost();
@@ -39,7 +39,7 @@ test("local tokens list in the read's spellings, and a listed reference binds wh
     listSpacing: 0, textCase: "ORIGINAL", textDecoration: "NONE",
   });
 
-  const tokens = await flcm.designTokens();
+  const tokens = ownDesignTokens(await flcm.designTokens(), { collections: ["Brand"], styles: ["Surface", "Shadow/Card", "Heading/L"] });
 
   // Each name is the only one of its kind here, so a reference is the name alone.
   const brandRef = { variable: "color/brand" };
@@ -47,14 +47,14 @@ test("local tokens list in the read's spellings, and a listed reference binds wh
     { reference: brandRef, collection: "Brand", type: "COLOR", values: { Light: "#2D4024", Dark: "rgba(255, 255, 255, 0.5)" } },
     // An alias reads as the reference it points at, so the token structure shows through.
     { reference: { variable: "color/action" }, collection: "Brand", type: "COLOR", values: { Light: brandRef, Dark: brandRef } },
-    { reference: { variable: "space/md" }, collection: "Brand", type: "FLOAT", values: { Light: 12, Dark: 8 }, scopes: ["GAP", "WIDTH_HEIGHT"] },
+    // Figma keeps scopes in its own order, whatever order they were set in.
+    { reference: { variable: "space/md" }, collection: "Brand", type: "FLOAT", values: { Light: 12, Dark: 8 }, scopes: ["WIDTH_HEIGHT", "GAP"] },
   ]);
   assert.deepEqual(tokens.styles, [
     { reference: { style: "Surface" }, type: "PAINT", value: "#2D4024" },
     { reference: { style: "Shadow/Card" }, type: "EFFECT", value: { boxShadow: "0px 4px 8px rgba(0, 0, 0, 0.25)" } },
     { reference: { style: "Heading/L" }, type: "TEXT", value: { fontFamily: "Inter", fontWeight: 700, fontSize: 32, fontVariantName: "Bold", lineHeight: "40px" } },
   ]);
-  assert.deepEqual(tokens.used, { collections: [], styles: [] });
   assert.deepEqual(tokens.collections, [{ name: "Brand", modes: ["Light", "Dark"] }]);
 
   const [brandToken] = tokens.variables;

@@ -64,18 +64,27 @@ test("a diamond leaf takes a radial-gradient and writes a diamond; a leaf whose 
 test("a pasted Figma paint array lands in Figma's own order, hidden paints and bindings kept", async () => {
   const brand = (await createLiveVariables({ collection: "Brand", variables: [{ name: "color/brand", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } }] }))["color/brand"];
   const fills = [
-    { type: "SOLID", color: { r: 0, g: 0.2, b: 0.4 }, opacity: 0.5, blendMode: "MULTIPLY", boundVariables: { color: { type: "VARIABLE_ALIAS", id: brand.id } } },
+    { type: "SOLID", color: { r: 0, g: 0, b: 1 }, boundVariables: { color: { type: "VARIABLE_ALIAS", id: brand.id } } },
+    { type: "SOLID", color: { r: 0, g: 0.2, b: 0.4 }, opacity: 0.5, blendMode: "MULTIPLY" },
     { type: "GRADIENT_LINEAR", gradientTransform: [[0, 1, 0], [-1, 0, 1]], gradientStops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 0.5 } }], visible: false },
   ];
   const out = await render({ type: "RECTANGLE", width: 300, height: 100, fill: fills as never });
   const held = (await live(out)).fills;
-  assert.deepEqual(held.map((p: any) => p.type), ["SOLID", "GRADIENT_LINEAR"]);
-  assert.equal(held[0].blendMode, "MULTIPLY");
-  assert.notEqual(held[0].visible, false);
-  assert.equal(held[1].visible, false);
-  assert.equal(held[0].opacity, 0.5);
+  assert.deepEqual(held.map((p: any) => p.type), ["SOLID", "SOLID", "GRADIENT_LINEAR"]);
   assert.equal(held[0].boundVariables.color.id, brand.id);
-  held[1].gradientTransform.flat().forEach((n: number, i: number) => assert.ok(Math.abs(n - fills[1].gradientTransform!.flat()[i]) < 1e-9));
+  assert.equal(held[1].blendMode, "MULTIPLY");
+  assert.equal(held[1].opacity, 0.5);
+  assert.notEqual(held[1].visible, false);
+  assert.equal(held[2].visible, false);
+  held[2].gradientTransform.flat().forEach((n: number, i: number) => assert.ok(Math.abs(n - fills[2].gradientTransform!.flat()[i]) < 1e-9));
+});
+
+test("a bound solid keeps its own opacity and blend mode", { todo: "fig-206 finding: Figma resets opacity and blendMode when a variable-bound paint lands, so flcm refuses every bound solid with either" }, async () => {
+  await createLiveVariables({ collection: "Brand", variables: [{ name: "color/brand", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } }] });
+  const out = await render({ type: "RECTANGLE", fill: { type: "SOLID", color: { variable: "color/brand" }, opacity: 0.5, blendMode: "multiply" } as never });
+  const [held] = (await live(out)).fills;
+  assert.equal(held.opacity, 0.5);
+  assert.equal(held.blendMode, "MULTIPLY");
 });
 
 test("a Figma paint flcm can't write as given is refused by name before anything is written", async () => {

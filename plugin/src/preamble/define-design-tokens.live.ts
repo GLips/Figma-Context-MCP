@@ -4,13 +4,13 @@
  */
 // flcm.defineDesignTokens — what's worth pinning is that a listing pastes in whole (into the same file,
 // changing nothing, or into another, recreating it), that updates touch only what they name, and that
-// a refused call leaves the file's tokens as they were. Each test lists the whole file, so the file
-// it runs in must hold no local tokens of its own.
+// a refused call leaves the file's tokens as they were. The file holds the person's own tokens, so each
+// test reads, pastes and counts only the tokens it made, under names the file doesn't use.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost } from "./test-support/paste-back.js";
-import { createLiveStyle, createLiveVariables } from "./test-support/live-tokens.js";
+import { createLiveStyle, createLiveVariables, ownDesignTokens } from "./test-support/live-tokens.js";
 
 function setup() {
   installIdleFlcmHost();
@@ -30,6 +30,9 @@ async function removeTokensSince(before: Set<string>): Promise<void> {
 
 // The listing with ids dropped from references, which name a token by its file-local id only where
 // its name is ambiguous.
+const OWN = { collections: ["Theme"], styles: ["Surface", "Surface/Strong", "Shadow/Card", "Heading/L"] };
+const ownListing = async () => ownDesignTokens(await flcm.designTokens(), OWN);
+
 const DEFINITION = {
   collections: [{ name: "Theme", modes: ["Light", "Dark"] }],
   variables: [
@@ -53,7 +56,7 @@ test("a definition creates what it names, its reply is the listing, and the list
 
   const defined = await flcm.defineDesignTokens(DEFINITION as never);
 
-  const listing = await flcm.designTokens();
+  const listing = await ownListing();
   assert.deepEqual(defined.collections, listing.collections);
   assert.deepEqual(defined.variables, listing.variables);
   assert.deepEqual(defined.styles, listing.styles);
@@ -71,18 +74,18 @@ test("a definition creates what it names, its reply is the listing, and the list
   ]);
   // A defined token binds like any other.
   const frame = await flcm.render({ type: "FRAME", fill: listing.styles[0].reference });
-  assert.equal(((await figma.getNodeByIdAsync(frame.id)) as any).fillStyleId, (await figma.getLocalPaintStylesAsync())[0].id);
+  assert.equal(((await figma.getNodeByIdAsync(frame.id)) as any).fillStyleId, (await figma.getLocalPaintStylesAsync()).find((s) => s.name === "Surface")!.id);
 
   // The whole listing, pasted back, changes nothing and creates nothing.
   const ids = (await figma.variables.getLocalVariablesAsync()).map((v: any) => v.id);
   await flcm.defineDesignTokens(listing as never);
-  assert.deepEqual(await flcm.designTokens(), listing);
+  assert.deepEqual(await ownListing(), listing);
   assert.deepEqual((await figma.variables.getLocalVariablesAsync()).map((v: any) => v.id), ids);
 
   // Into an empty file, the same listing recreates the tokens.
   await removeTokensSince(before);
   await flcm.defineDesignTokens(listing as never);
-  assert.deepEqual(await flcm.designTokens(), listing);
+  assert.deepEqual(await ownListing(), listing);
 });
 
 test("an update changes only the fields it names, renames and removes, and its reply names what it removed", async () => {
@@ -106,25 +109,27 @@ test("an update changes only the fields it names, renames and removes, and its r
   assert.deepEqual(defined.variables, [{ reference: { variable: "color/surface" }, collection: "Theme", type: "COLOR", values: { Light: "#FFFFFF", Night: "#111111" } }]);
   // An absent removal target is already gone: not an error, not reported.
   assert.deepEqual(defined.removed, [{ variable: { name: "color/old", collection: "Theme" } }, { style: "Legacy" }]);
-  assert.deepEqual(await figma.getLocalPaintStylesAsync(), []);
+  assert.equal((await figma.getLocalPaintStylesAsync()).find((s) => s.name === "Legacy"), undefined);
 
   // Run twice, the renames are already made: the old names find the renamed collection and variable.
   const renaming = {
-    collections: [{ name: "Theme", rename: "Colors" }],
+    collections: [{ name: "Theme", rename: "Palette" }],
     variables: [{ reference: { variable: "color/bg" }, collection: "Theme", rename: "color/surface" }],
   };
   await flcm.defineDesignTokens(renaming);
   const again = await flcm.defineDesignTokens(renaming);
-  assert.deepEqual(again.variables.map((v) => [v.reference, v.collection]), [[{ variable: "color/surface" }, "Colors"]]);
+  assert.deepEqual(again.variables.map((v) => [v.reference, v.collection]), [[{ variable: "color/surface" }, "Palette"]]);
   // A variable the call writes can't also be removed, by whichever name either side uses.
   await assert.rejects(
-    flcm.defineDesignTokens({ variables: [{ reference: { variable: "color/surface" }, collection: "Colors", values: "#222222" }], remove: [{ variable: "color/surface" }] }),
+    flcm.defineDesignTokens({ variables: [{ reference: { variable: "color/surface" }, collection: "Palette", values: "#222222" }], remove: [{ variable: "color/surface" }] }),
     /removes the variable "color\/surface", which this call also defines or writes into/,
   );
 });
 
 test("a refused definition writes nothing, even the parts before the refusal", async () => {
   setup();
+  const collectionIds = async () => (await figma.variables.getLocalVariableCollectionsAsync()).map((c) => c.id);
+  const before = await collectionIds();
 
   await assert.rejects(
     flcm.defineDesignTokens({
@@ -143,7 +148,7 @@ test("a refused definition writes nothing, even the parts before the refusal", a
     }),
     /alias chain from "a" \(Mode 1\) comes back to "a"/,
   );
-  assert.deepEqual(await figma.variables.getLocalVariableCollectionsAsync(), []);
+  assert.deepEqual(await collectionIds(), before);
   // A cycle may run through a variable the call leaves alone.
   const { y } = await createLiveVariables({ collection: "Live", variables: [{ name: "y", type: "FLOAT", values: { Default: 1 } }, { name: "x", type: "FLOAT", values: { Default: { alias: "y" } } }] });
   await assert.rejects(

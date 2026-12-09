@@ -73,3 +73,24 @@ export async function createLiveStyle(spec: LiveStyleSpec): Promise<BaseStyle> {
   if (name) style.name = name;
   return style;
 }
+
+/**
+ * The part of a `flcm.designTokens()` listing a test made: the named collections with their variables,
+ * and the named styles. The file a live run is in holds the person's own tokens, which a test must
+ * neither assert on nor paste back.
+ */
+export function ownDesignTokens<T extends { collections: { name: string }[]; variables: { collection: string }[]; styles: { reference: unknown }[] }>(
+  listing: T,
+  own: { collections?: string[]; styles?: string[] },
+): Pick<T, "collections" | "variables" | "styles"> {
+  const collections = new Set(own.collections ?? []);
+  const styles = new Set(own.styles ?? []);
+  return {
+    collections: listing.collections.filter((c) => collections.has(c.name)),
+    variables: listing.variables.filter((v) => collections.has(v.collection)),
+    styles: listing.styles.filter((s) => {
+      const ref = (s.reference as { style: string | { name: string } }).style;
+      return styles.has(typeof ref === "string" ? ref : ref.name);
+    }),
+  } as Pick<T, "collections" | "variables" | "styles">;
+}

@@ -139,7 +139,8 @@ test("new text fills independently bounded columns; explicit sizing and edits ar
 });
 
 test("nested exposure is applied after promotion and placement, and rejected outside a definition", async () => {
-  const inner = await component({ type: "FRAME", children: [{ type: "TEXT", text: "Label" }] });
+  // Figma exposes only an instance whose component has properties of its own to show.
+  const inner = await component({ type: "FRAME", children: [{ type: "TEXT", text: "Label", componentPropertyReferences: { text: "Label" } }] }, { propertyDefinitions: { Label: { type: "text" } } });
   const count = figma.currentPage.children.length;
   await assert.rejects(
     render({ type: "INSTANCE", componentId: inner.id, exposed: true }),

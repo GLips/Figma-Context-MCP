@@ -97,8 +97,13 @@ test("dead ends and unreachable screens are named together, with links on the sc
   await child(start, "Continue").setReactionsAsync([click(loading.id)]);
   await loading.setReactionsAsync([{ trigger: { type: "AFTER_TIMEOUT", timeout: 1.8 }, actions: [{ type: "NODE", destinationId: result.id, navigation: "NAVIGATE", transition: null }] }]);
   await orphan.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
-  // A link back to the screen it sits on leads nowhere.
-  await child(loop, "Logo").setReactionsAsync([click(loop.id)]);
+  // A link back to the screen it sits on leads nowhere. Figma refuses to author one there, but keeps
+  // the link of a layer moved onto the screen it names.
+  const staging = screen("Staging");
+  const logo = child(staging, "Logo");
+  await logo.setReactionsAsync([click(loop.id)]);
+  loop.appendChild(logo);
+  staging.remove();
   figma.currentPage.flowStartingPoints = [{ nodeId: start.id, name: "Main" }];
 
   const flow = await flcm.flow(figma.currentPage.id);
@@ -120,7 +125,7 @@ test("transitions read as one shorthand with duration in ms and easing always na
     actions: [{ type: "NODE", destinationId: b.id, navigation: "OVERLAY", transition: directional("MOVE_IN", "TOP", 0.25, { type: "EASE_IN_AND_OUT" }) }],
   }]);
   await child(a, "Smart").setReactionsAsync([{
-    trigger: { type: "MOUSE_ENTER", delay: 0.1, deprecatedVersion: false },
+    trigger: { type: "MOUSE_ENTER", delay: 0.1 },
     actions: [{ type: "NODE", destinationId: b.id, navigation: "SWAP", transition: { type: "SMART_ANIMATE", duration: 0.5, easing: { type: "GENTLE" } } }],
   }]);
 
@@ -134,44 +139,52 @@ test("transitions read as one shorthand with duration in ms and easing always na
   ]);
 });
 
+// Figma drops a plain link when its destination is deleted, but a conditional's branch keeps its
+// action with the destination cleared to null: that is the broken link a live file holds.
+async function conditionalTo(source: any, branches: { destinationId: string; condition?: object }[]) {
+  await source.setReactionsAsync([{
+    trigger: { type: "ON_CLICK" },
+    actions: [{ type: "CONDITIONAL", conditionalBlocks: branches.map(({ destinationId, condition }) => ({
+      ...(condition ? { condition } : {}),
+      actions: [{ type: "NODE", destinationId, navigation: "NAVIGATE", transition: null }],
+    })) }],
+  }]);
+}
+
 test("a link to a deleted node stays listed, is named broken, and is no way out", async () => {
   const a = screen("A");
+  const gone = screen("Gone");
   const back = child(a, "Back");
-  // live-unverified: Figma keeps a reaction whose destination isn't in the file.
-  await back.setReactionsAsync([click("9:99")]);
+  await conditionalTo(back, [{ destinationId: gone.id }]);
+  gone.remove();
 
   const flow = await flcm.flow();
 
-  assert.deepEqual(flow.screens, [{ id: a.id, name: "A", links: [{ from: { id: back.id, name: "Back" }, on: "click", go: "9:99" }] }]);
-  assert.deepEqual(flow.broken, [{ screen: a.id, from: { id: back.id, name: "Back" }, missing: ["9:99"] }]);
+  assert.deepEqual(flow.screens.map(({ links: _links, ...screen }) => screen), [{ id: a.id, name: "A" }]);
+  assert.equal(flow.screens[0].links!.length, 1);
+  assert.deepEqual(flow.screens[0].links![0].from, { id: back.id, name: "Back" });
+  assert.deepEqual(flow.broken, [{ screen: a.id, from: { id: back.id, name: "Back" }, missing: [null] }]);
   assert.deepEqual(flow.deadEnds, [a.id]);
   // No start on the page: reachability isn't judged, and the result says why.
   assert.equal(flow.unreachable, undefined);
   assert.match(flow.note!, /No flow starts here/);
 });
 
-test("a broken branch never hides its working sibling, and a link with no trigger is listed but leads nowhere", async () => {
+// Figma refuses a reaction with no trigger, so a link that nothing fires can't be built live.
+test("a broken branch never hides its working sibling", async () => {
   const start = screen("Start");
   const next = screen("Next");
-  const after = screen("After");
+  const gone = screen("Gone");
   const condition = { type: "BOOLEAN", resolvedType: "BOOLEAN", value: true };
-  await child(start, "Go").setReactionsAsync([{
-    trigger: { type: "ON_CLICK" },
-    actions: [{ type: "CONDITIONAL", conditionalBlocks: [
-      { condition, actions: [{ type: "NODE", destinationId: next.id, navigation: "NAVIGATE", transition: null }] },
-      { actions: [{ type: "NODE", destinationId: "9:99", navigation: "NAVIGATE", transition: null }] },
-    ] }],
-  }]);
-  // live-unverified: Figma takes a reaction with no trigger.
-  await next.setReactionsAsync([{ trigger: null, actions: [{ type: "NODE", destinationId: after.id, navigation: "NAVIGATE", transition: null }] }]);
+  await conditionalTo(child(start, "Go"), [{ condition, destinationId: next.id }, { destinationId: gone.id }]);
+  gone.remove();
   figma.currentPage.flowStartingPoints = [{ nodeId: start.id, name: "Main" }];
 
   const flow = await flcm.flow();
 
-  assert.deepEqual(flow.broken, [{ screen: start.id, from: { id: flow.screens[0].links![0].from!.id, name: "Go" }, missing: ["9:99"] }]);
-  assert.deepEqual(flow.screens[1].links, [{ on: null, go: after.id }]);
-  assert.deepEqual(flow.deadEnds, [next.id, after.id]);
-  assert.deepEqual(flow.unreachable, [after.id]);
+  assert.deepEqual(flow.broken, [{ screen: start.id, from: { id: flow.screens[0].links![0].from!.id, name: "Go" }, missing: [null] }]);
+  assert.deepEqual(flow.deadEnds, [next.id]);
+  assert.deepEqual(flow.unreachable, []);
 });
 
 test("a variant change names its set only when it changes another component's than its own", async () => {
@@ -232,11 +245,13 @@ test("each instance follows its own states: an open menu already on the screen h
   const home = screen("Home");
   const settings = screen("Settings");
   await settings.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
+  // The shown menu's item is overridden away from Settings, so only opening the closed one reaches it.
+  const elsewhere = screen("Elsewhere");
   const { closed, open } = await menuSet(settings.id);
   home.appendChild(closed.createInstance());
   const shownOpen = open.createInstance();
   home.appendChild(shownOpen);
-  await shownOpen.children[1].setReactionsAsync([click(home.id)]);
+  await shownOpen.children[1].setReactionsAsync([click(elsewhere.id)]);
   figma.currentPage.flowStartingPoints = [{ nodeId: home.id, name: "App" }];
 
   const flow = await flcm.flow();
@@ -273,10 +288,12 @@ test("a link to a section holding the scope leads back into the scope's frames, 
   figma.currentPage.appendChild(parent);
   const inner = figma.createSection();
   inner.name = "Inner";
-  parent.appendChild(inner);
+  figma.currentPage.appendChild(inner);
   const a = screen("A", inner);
   const b = screen("B", inner);
+  // Figma refuses a link to a section holding its source, but keeps one whose section comes to hold it.
   await child(a, "Up").setReactionsAsync([click(parent.id)]);
+  parent.appendChild(inner);
   await b.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "BACK" }] }]);
   figma.currentPage.flowStartingPoints = [{ nodeId: a.id, name: "App" }];
 

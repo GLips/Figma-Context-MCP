@@ -107,9 +107,13 @@ test("the flow places an in-flow child; an absolute one pivots about its centre"
       { type: "RECTANGLE", key: "floating", width: 80, height: 40, position: "absolute", left: 200, top: 100, rotation: 30 },
     ],
   });
+  // Auto layout places a turned child's bounding box at the flow's start; its x/y is the turned corner.
   const flowing = await liveNode("flowing");
-  assert.equal(flowing.x, 0);
-  assert.equal(flowing.y, 0);
+  const row = await liveNode("row");
+  assertNear(
+    { x: flowing.absoluteBoundingBox.x - row.absoluteBoundingBox.x, y: flowing.absoluteBoundingBox.y - row.absoluteBoundingBox.y },
+    { x: 0, y: 0 },
+  );
   assertNear(centreOf(await liveNode("floating")), { x: 240, y: 120 });
 });
 

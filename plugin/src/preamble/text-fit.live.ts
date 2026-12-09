@@ -34,7 +34,7 @@ test("a fixed-height text whose text runs past its bottom spills, until a later 
   const summary = warnings.summary();
   assert.equal(summary.length, 1);
   assert.match(summary[0], new RegExp(
-    "^\\[warn\\] " + label.id + ' "Text" spills out of its box: its text needs [\\d.]+px at this width, but the box is 20px high, ' +
+    "^\\[warn\\] " + label.id + " " + JSON.stringify(THREE_LINES) + ' spills out of its box: its text needs [\\d.]+px at this width, but the box is 20px high, ' +
       'so the excess paints outside it\\. Set its height to "hug", make it taller, or shorten the text\\.$',
   ));
   await edit(label, { height: "hug" });

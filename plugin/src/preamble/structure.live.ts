@@ -54,12 +54,13 @@ test("append builds a node into the destination and sizes it THERE — fill fill
     width: "fill",
     height: 20,
   });
-  assert.deepEqual(names(row), ["RECTANGLE", "RECTANGLE", "filler"]);
+  assert.deepEqual(names(row), ["Rectangle", "Rectangle", "filler"]);
   // The ordering hazard: sized before attaching, "fill" would have collapsed to the rect's own
-  // intrinsic 100. The row is 300 wide with 5px padding either side.
+  // intrinsic 100. The row is 300 wide with 5px padding either side, and the fill takes what its
+  // two 40px siblings and the two 10px gaps leave.
   const filler = row.children[2];
   assert.equal(filler.layoutGrow, 1);
-  assert.equal(filler.width, 290);
+  assert.equal(filler.width, 190);
   // render's own return shape, plus the attach point with fresh geometry.
   assert.equal(out.id, filler.id);
   assert.equal(specNode(out, "filler").id, filler.id);
@@ -76,7 +77,7 @@ test("prepend, insertBefore and insertAfter each land where their name says", as
   await prepend("row", { type: "RECTANGLE", name: "first" });
   await insertBefore("a", { type: "RECTANGLE", name: "before-a" });
   await insertAfter("b", { type: "RECTANGLE", name: "after-b" });
-  assert.deepEqual(names(row), ["first", "before-a", "RECTANGLE", "RECTANGLE", "after-b"]);
+  assert.deepEqual(names(row), ["first", "before-a", "Rectangle", "Rectangle", "after-b"]);
 });
 
 test("placing a LIVE target moves it — including a reorder inside one parent", async () => {
@@ -256,7 +257,7 @@ test("the destination is read at the seal: an anchor moved during the image fetc
   } finally {
     delete g.__flcmHost;
   }
-  assert.deepEqual(names(right), ["RECTANGLE", "beside"]);
+  assert.deepEqual(names(right), ["Rectangle", "beside"]);
   assert.deepEqual(names(left), []);
 });
 
@@ -319,7 +320,7 @@ test("prepare rejects a non-container destination, a cycle, and a hand-built nod
     /children\[0\].*fills/,
   );
   await assert.rejects(append("row", [] as never), /must be a node spec object/);
-  assert.deepEqual(names(row), ["RECTANGLE", "Frame"]);
+  assert.deepEqual(names(row), ["Rectangle", "Frame"]);
 });
 
 test("remove deletes the subtree and reports the id plus the reflowed parent", async () => {

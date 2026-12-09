@@ -7,10 +7,12 @@ import assert from "node:assert/strict";
 
 import { render } from "./structure.js";
 import { get } from "./read.js";
+import { chosenFont } from "./test-support/chosen-font.js";
 
 // A text's runs of one field as Figma reports them: [start, end, value] for each.
 const rangesOf = (node: any, field: string): [number, number, any][] =>
   node.getStyledTextSegments([field]).map((segment: any) => [segment.start, segment.end, segment[field]]);
+const fontRangesOf = (node: any) => rangesOf(node, "fontName").map(([start, end, font]) => [start, end, chosenFont(font)]);
 const hexOf = (paints: any) => {
   const { r, g, b } = paints[0].color;
   return "#" + [r, g, b].map((c: number) => Math.round(c * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
@@ -62,7 +64,7 @@ test("runs apply per-range weight and fills over the right slices; unstyled runs
   const node = await figma.getNodeByIdAsync(out.id);
 
   // Only the weighted run takes another font — the family's Semi Bold; the rest keep the base.
-  assert.deepEqual(rangesOf(node, "fontName"), [
+  assert.deepEqual(fontRangesOf(node), [
     [0, 10, { family: "Inter", style: "Semi Bold" }],
     [10, 25, { family: "Inter", style: "Regular" }],
   ]);
@@ -106,7 +108,7 @@ test("a whole-node italic base resolves the italic font and needs no per-range f
     textStyle: { fontStyle: "italic" },
   });
   const node = await figma.getNodeByIdAsync(out.id);
-  assert.deepEqual(node.fontName, { family: "Inter", style: "Italic" });
+  assert.deepEqual(chosenFont(node.fontName), { family: "Inter", style: "Italic" });
   assert.equal(rangesOf(node, "fontName").length, 1); // plain string, no runs
 });
 
@@ -119,7 +121,7 @@ test("an italic run over an italic base with a weight override keeps the slant",
   });
   const node = await figma.getNodeByIdAsync(out.id);
   // live-unverified: the test file has Inter Bold Italic installed.
-  assert.deepEqual(rangesOf(node, "fontName")[0], [0, 5, { family: "Inter", style: "Bold Italic" }]);
+  assert.deepEqual(fontRangesOf(node)[0], [0, 5, { family: "Inter", style: "Bold Italic" }]);
 });
 
 test("a tuple StyleDelta can carry fontStyle/textDecoration/hyperlink directly", async () => {

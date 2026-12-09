@@ -71,7 +71,7 @@ test("get on a component names it in the components sidecar, not on the node", a
   comp.name = "Card";
   comp.addComponentProperty("Title", "TEXT", "Product");
   comp.addComponentProperty("Icon", "INSTANCE_SWAP", icon.id);
-  // live-unverified: Figma adds a SLOT property to a component with no frame bound to it
+  // Figma adds a SLOT property to a component with no frame bound to it.
   comp.addComponentProperty("Content", "SLOT", "");
 
   const { node: read, components } = await get(comp.id);
@@ -79,6 +79,8 @@ test("get on a component names it in the components sidecar, not on the node", a
   assert.deepEqual(components?.[comp.id], {
     type: "COMPONENT",
     name: "Card",
+    // Every local component has a key, the one a library import would use.
+    key: comp.key,
     propertyDefinitions: {
       Title: { type: "text" },
       Icon: { type: "instance_swap" },

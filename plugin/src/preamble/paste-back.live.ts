@@ -9,6 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createLiveStyle, createLiveVariables } from "./test-support/live-tokens.js";
+import { chosenFont } from "./test-support/chosen-font.js";
 import { stableStringify } from "@framelink/core";
 import * as flcm from "./runtime.js";
 import { installIdleFlcmHost, overTheWire, restatableWords, PAINT_ROUND_TRIP_FIXTURES, EFFECT_ROUND_TRIP_FIXTURES, LENGTH_ROUND_TRIP_FIXTURES } from "./test-support/paste-back.js";
@@ -112,7 +113,7 @@ test("a word equal to the read still lands when the same call changes its contex
   // A restated family anchors a new weight across mixed runs.
   const text = await flcm.render({ type: "TEXT", text: "a **b**" });
   await flcm.render({ id: text.id, textStyle: { fontFamily: "Inter", fontWeight: 700 } });
-  assert.deepEqual((await live(text)).fontName, { family: "Inter", style: "Bold" });
+  assert.deepEqual(chosenFont((await live(text)).fontName), { family: "Inter", style: "Bold" });
 });
 
 test("edit and editMany given words copied from a read change nothing", async () => {
@@ -139,7 +140,7 @@ test("a run-styled text's base style restates only beside its own runs", async (
   await flcm.edit(text, { text: runs, textStyle });
   assert.equal((await live(text)).fontName, figma.mixed);
   await flcm.edit(text, { textStyle: { fontFamily: textStyle.fontFamily, fontWeight: textStyle.fontWeight } });
-  assert.deepEqual((await live(text)).fontName, { family: "Inter", style: "Regular" });
+  assert.deepEqual(chosenFont((await live(text)).fontName), { family: "Inter", style: "Regular" });
 });
 
 // No word is skipped on a pre-call comparison: each lands at its write point, and the finalizer

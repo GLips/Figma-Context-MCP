@@ -360,7 +360,8 @@ test("a built or promoted component's sizing diagnostics follow the component, n
   ] });
   diagnostics.discardFrom(EMPTY_WARNING_CHECKPOINT);
   const promoted = await component({ id: live.id, width: 100 } as never, { name: "Tile" });
-  assert.deepEqual(warnings(), ['[warn] ' + promoted.children![0].id + ' "Fill" overflows ' + promoted.id + ' "Tile" by 50px on x; the parent does not clip, so the excess paints outside it.']);
+  // A promotion echoes only the words it was given, and the child keeps the id render returned.
+  assert.deepEqual(warnings(), ['[warn] ' + live.children![0].id + ' "Fill" overflows ' + promoted.id + ' "Tile" by 50px on x; the parent does not clip, so the excess paints outside it.']);
 });
 
 // A built node is sized before its words are recorded; the clamp still excuses them.

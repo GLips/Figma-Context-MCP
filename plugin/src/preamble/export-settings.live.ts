@@ -16,12 +16,13 @@ test("export presets land in Figma's shape, read back without defaults, and past
   const presets = [{ format: "png" }, { format: "png", scale: 2, suffix: "@2x" }, { format: "jpg", width: 320 }, { format: "svg" }];
   const card = await flcm.render({ type: "FRAME", exportSettings: presets, children: [{ type: "TEXT", text: "Hi", exportSettings: [{ format: "pdf" }] }] });
   const node = await figma.getNodeByIdAsync(card.id);
-  // live-unverified: whether Figma reads back only the fields written, or fills in its defaults.
+  // Figma stores every export setting with its defaults filled in; the read below leaves them out.
+  const raster = { contentsOnly: true, colorProfile: "DOCUMENT" };
   assert.deepEqual(node.exportSettings, [
-    { format: "PNG", suffix: "" },
-    { format: "PNG", suffix: "@2x", constraint: { type: "SCALE", value: 2 } },
-    { format: "JPG", suffix: "", constraint: { type: "WIDTH", value: 320 } },
-    { format: "SVG", suffix: "" },
+    { format: "PNG", suffix: "", ...raster, constraint: { type: "SCALE", value: 1 } },
+    { format: "PNG", suffix: "@2x", ...raster, constraint: { type: "SCALE", value: 2 } },
+    { format: "JPG", suffix: "", ...raster, constraint: { type: "WIDTH", value: 320 } },
+    { format: "SVG", suffix: "", ...raster, svgOutlineText: true, svgIdAttribute: false, svgSimplifyStroke: true },
   ]);
 
   const read = (await flcm.get(card)).node as any;

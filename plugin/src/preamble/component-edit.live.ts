@@ -200,7 +200,8 @@ test("propertyDefinitions RENAMES a property — the bound sublayer follows, and
   assert.equal(inst.findOne((n: { name: string }) => n.name === "Label").characters, "Hi");
   await assert.rejects(
     edit(inst.id, { componentProperties: { Label: "x" } }),
-    /unknown property "Label" — this component takes only "Icon", "Trailing", "Caption"\./,
+    // A renamed property keeps its place in Figma's definition order.
+    /unknown property "Label" — this component takes only "Icon", "Caption", "Trailing"\./,
   );
 });
 

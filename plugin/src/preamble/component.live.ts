@@ -123,7 +123,8 @@ test("every property type lands with a derived default, and its binding drives a
   assert.deepEqual(typeAndDefault(definitions[full("Icon")]), { type: "BOOLEAN", defaultValue: true });
   assert.deepEqual(typeAndDefault(definitions[full("Label")]), { type: "TEXT", defaultValue: "Label" });
   assert.deepEqual(typeAndDefault(definitions[full("Badge")]), { type: "INSTANCE_SWAP", defaultValue: badge.id });
-  assert.deepEqual(typeAndDefault(definitions[full("Trailing")]), { type: "SLOT", defaultValue: "" });
+  // A slot's content is its frame's own children, so Figma files no default for it.
+  assert.deepEqual(typeAndDefault(definitions[full("Trailing")]), { type: "SLOT", defaultValue: undefined });
   // The bindings themselves were written in Figma's WIRE spellings, against the suffixed names.
   assert.deepEqual(comp.children[0].componentPropertyReferences, { visible: full("Icon") });
   assert.deepEqual(comp.children[1].componentPropertyReferences, { characters: full("Label") });

@@ -225,7 +225,8 @@ test("a rotation on a locked layer refuses before any write; restating its rotat
   assert.equal(await pageSnapshot(), before);
   await flcm.edit(rowRect.id, { rotation: 0, opacity: 0.5 });
   assert.equal(rowRect.opacity, 0.5);
-  assert.equal(rowRect.rotation, 0);
+  // Figma reads an unrotated layer's rotation as -0 here, which strict equality tells from 0.
+  assert.ok(rowRect.rotation === 0);
 });
 
 test("the instance root takes size, bounds and aspect", async () => {
@@ -301,7 +302,8 @@ test("own and inherited slot content take resize and direction; an instance plac
   const own = await live(specNode(filled, "own"));
   await flcm.edit(own.id, { width: 90, rotation: 15, layout: { mode: "column" } });
   assert.equal(own.width, 90);
-  assert.equal(own.rotation, -15);
+  // Figma reads rotation back from a float32 transform.
+  assert.ok(Math.abs(own.rotation + 15) < 0.001);
   assert.equal(own.layoutMode, "VERTICAL");
   const inherited = layerOf(fx.inst, "Inherited");
   await flcm.edit(inherited.id, { width: 150, layout: { mode: "column" } });

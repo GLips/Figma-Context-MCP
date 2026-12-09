@@ -18,6 +18,9 @@ import type { FlcmError } from "./flcm-error.js";
 let categoriesBefore = new Set<string>();
 const addedCategories = async () =>
   (await figma.annotations.getAnnotationCategoriesAsync()).filter((category) => !categoriesBefore.has(category.id));
+// The file may already hold a category under a common name like "Agent"; one unique to this run
+// can't collide with it.
+const ownLabel = `Agent ${Math.random().toString(36).slice(2, 8)}`;
 beforeEach(async () => {
   categoriesBefore = new Set((await figma.annotations.getAnnotationCategoriesAsync()).map((category) => category.id));
 });
@@ -29,7 +32,8 @@ test("a deeply nested task is found and completed, preserving the same-text surv
     children: [
       {
         type: "FRAME",
-        children: [{ type: "FRAME", children: [{ type: "RECTANGLE", key: "task" }] }],
+        // Figma pins a "fills" note only to a node that has fills.
+        children: [{ type: "FRAME", children: [{ type: "RECTANGLE", key: "task", fill: "#6366F1" }] }],
       },
       { type: "RECTANGLE", key: "unrendered", visible: false },
     ],
@@ -70,11 +74,11 @@ test("a deeply nested task is found and completed, preserving the same-text surv
 
 test("categories reuse exact trimmed names and retain their color across compilers, edits, and selection", async () => {
   const existing = await figma.annotations.addAnnotationCategoryAsync({
-    label: "Agent",
+    label: ownLabel,
     color: "green",
   });
-  await figma.annotations.addAnnotationCategoryAsync({ label: "agent", color: "red" });
-  const note = { annotations: [{ text: "Tapping opens filters", category: " Agent " }] };
+  await figma.annotations.addAnnotationCategoryAsync({ label: ownLabel.toLowerCase(), color: "red" });
+  const note = { annotations: [{ text: "Tapping opens filters", category: ` ${ownLabel} ` }] };
   const out = await render({
     type: "FRAME",
     ...note,
@@ -93,12 +97,12 @@ test("categories reuse exact trimmed names and retain their color across compile
   assert.equal(existing.color, "green");
   assert.equal(root.annotations[0].categoryId, existing.id);
   figma.currentPage.selection = [root];
-  assert.equal((await selection())[0].annotations![0].category, "Agent");
+  assert.equal((await selection())[0].annotations![0].category, ownLabel);
   for (const child of root.children) assert.equal(child.annotations[0].categoryId, existing.id);
 });
 
 test("a category is created once across a tree and later verbs; a property-only note round-trips", async () => {
-  const note = { annotations: [{ text: "Intent", category: "Agent" }] };
+  const note = { annotations: [{ text: "Intent", category: ownLabel }] };
   const out = await render({
     type: "FRAME",
     ...note,
@@ -129,10 +133,10 @@ test("invalid edits and ambiguous categories create nothing", async () => {
   await assert.rejects(edit(out, { annotations: [{ text: "bad", category: " " }] }), /non-blank/);
   await assert.rejects(edit(out, { annotations: [{ properties: ["fake"] }] }), /properties must be an array of these property names.*got \["fake"\]/);
   assert.equal((await addedCategories()).length, 0);
-  const a = await figma.annotations.addAnnotationCategoryAsync({ label: "Agent", color: "red" });
-  const b = await figma.annotations.addAnnotationCategoryAsync({ label: "Agent", color: "blue" });
+  const a = await figma.annotations.addAnnotationCategoryAsync({ label: ownLabel, color: "red" });
+  const b = await figma.annotations.addAnnotationCategoryAsync({ label: ownLabel, color: "blue" });
   await assert.rejects(
-    edit(out, { annotations: [...note.annotations, { text: "Ambiguous", category: "Agent" }] }),
+    edit(out, { annotations: [...note.annotations, { text: "Ambiguous", category: ownLabel }] }),
     (err: Error) => err.message.includes(a.id) && err.message.includes(b.id),
   );
   assert.deepEqual((await addedCategories()).map((c) => c.id), [a.id, b.id]);
@@ -141,7 +145,7 @@ test("invalid edits and ambiguous categories create nothing", async () => {
 test("data copies and clone retain annotations throughout the subtree", async () => {
   const out = await render({
     type: "FRAME",
-    annotations: [{ text: "Resize this", category: "Agent" }],
+    annotations: [{ text: "Resize this", category: ownLabel }],
     children: [{ type: "TEXT", text: "Filters", annotations: [{ text: "Opens filters" }] }],
   });
   const { node: template } = await get(out);
@@ -159,7 +163,7 @@ test("an instance inherits none of its component's notes; cloning the instance k
   const built = await render({
     type: "FRAME",
     key: "card",
-    annotations: [{ text: "Resize this", category: "Agent" }],
+    annotations: [{ text: "Resize this", category: ownLabel }],
     children: [
       {
         type: "TEXT",
@@ -190,8 +194,10 @@ test("the documented node matrix admits polygon, star and SLOT but refuses group
     { type: "FRAME", children: [{ type: "FRAME", key: "slot", componentPropertyReferences: { slot: "Body" } }] },
     { propertyDefinitions: { Body: { type: "slot" } } },
   );
-  const slot = await figma.getNodeByIdAsync(specNode(holder, "slot").id);
-  // live-unverified: a component's slot frame reads as type SLOT.
+  // The component's own slot frame stays a FRAME; an instance shows it as a SLOT.
+  const instance = (await figma.getNodeByIdAsync(holder.id)).createInstance();
+  figma.currentPage.appendChild(instance);
+  const slot = instance.children[0];
   assert.equal(slot.type, "SLOT");
   const admitted = [
     figma.createPolygon(),

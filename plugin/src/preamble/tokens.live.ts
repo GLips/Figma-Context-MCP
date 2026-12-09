@@ -64,12 +64,12 @@ test("an unknown token name is offered the paths it names a segment of", async (
     collection: "Brand",
     variables: [
       { name: "color/blue/500", type: "COLOR", values: { Default: { r: 0, g: 0, b: 1, a: 1 } } },
-      { name: "Surface/Default", type: "COLOR", values: { Default: { r: 1, g: 1, b: 1, a: 1 } } },
+      { name: "Zephyr/Default", type: "COLOR", values: { Default: { r: 1, g: 1, b: 1, a: 1 } } },
       { name: "spacing/md", type: "FLOAT", values: { Default: 12 } },
     ],
   });
   await assert.rejects(flcm.render({ type: "FRAME", fill: { variable: "blue" } }), /no COLOR variable is named "blue".*Nearest: "color\/blue\/500"/);
-  await assert.rejects(flcm.render({ type: "FRAME", fill: { variable: "surface" } }), /Nearest: "Surface\/Default"/);
+  await assert.rejects(flcm.render({ type: "FRAME", fill: { variable: "zephyr" } }), /Nearest: "Zephyr\/Default"/);
   await assert.rejects(flcm.render({ type: "FRAME", layout: { mode: "row", gap: { variable: "md" } } }), /no FLOAT variable is named "md".*Nearest: "spacing\/md"/);
   await assert.rejects(
     flcm.render({ type: "FRAME", fill: { variable: "color/blue/500", opacity: 0.5 } as never }),
