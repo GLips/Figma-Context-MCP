@@ -17,16 +17,30 @@ import type { SimplifiedLayout } from "./layout/common.js";
 export type { SimplifiedLayout } from "./layout/common.js";
 export { computeGridChildOrder } from "./layout/grid.js";
 
+// The packing scan depends only on the parent and its children, but the walker
+// asks for a child's layout once per child. Cache the answer per parent so a
+// wide grid pays for one scan instead of one scan per child (quadratic).
+const packedGridCache = new WeakMap<FigmaDocumentNode, boolean>();
+
+function isParentGridPacked(parent: FigmaDocumentNode | undefined): boolean | undefined {
+  if (!isFrame(parent) || parent.layoutMode !== "GRID" || !("children" in parent)) {
+    return undefined;
+  }
+  let packed = packedGridCache.get(parent);
+  if (packed === undefined) {
+    packed = isPackedGrid(parent.children as FigmaDocumentNode[], parent);
+    packedGridCache.set(parent, packed);
+  }
+  return packed;
+}
+
 // Convert Figma's layout config into a more typical flex-like schema
 export function buildSimplifiedLayout(
   n: FigmaDocumentNode,
   parent?: FigmaDocumentNode,
 ): SimplifiedLayout {
   const frameValues = buildSimplifiedFrameValues(n);
-  const parentGridPacked =
-    isFrame(parent) && parent.layoutMode === "GRID" && "children" in parent
-      ? isPackedGrid(parent.children as FigmaDocumentNode[])
-      : undefined;
+  const parentGridPacked = isParentGridPacked(parent);
   const layoutValues =
     buildSimplifiedLayoutValues(n, parent, frameValues.mode, parentGridPacked) || {};
 

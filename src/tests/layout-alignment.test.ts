@@ -546,6 +546,69 @@ describe("grid layout", () => {
     });
   });
 
+  describe("document-provided span bounds", () => {
+    // Spans arrive from the fetched document and drive the packing loops. A
+    // hostile or broken payload must not turn those loops into an allocator.
+    test("huge spans clamp to the declared grid extent and return promptly", () => {
+      const child = makeGridChild({
+        gridColumnSpan: 10_000_000,
+        gridRowSpan: 10_000_000,
+      });
+      const parent = makeGridParent({ children: [child] });
+
+      const started = performance.now();
+      const result = buildSimplifiedLayout(child, parent);
+      const elapsed = performance.now() - started;
+
+      // 3 declared columns clip the column span to the cells that exist; the
+      // single declared row can't express implicit rows, so it hits the cap.
+      expect(result.gridColumn).toBe("span 3");
+      expect(result.gridRow).toBe("span 1000");
+      expect(elapsed).toBeLessThan(1000);
+    });
+
+    test("packed control grid keeps its answer", () => {
+      const children = Array.from({ length: 9 }, (_, i) =>
+        makeGridChild({
+          gridColumnAnchorIndex: i % 3,
+          gridRowAnchorIndex: Math.floor(i / 3),
+        }),
+      );
+      const parent = makeGridParent({
+        gridColumnsSizing: "1fr 1fr 1fr",
+        gridRowsSizing: "1fr 1fr 1fr",
+        children,
+      });
+
+      for (const child of children) {
+        expect(buildSimplifiedLayout(child, parent).gridColumn).toBeUndefined();
+        expect(buildSimplifiedLayout(child, parent).gridRow).toBeUndefined();
+      }
+    });
+
+    test("wide packed grid stays linear in child count", () => {
+      const children = Array.from({ length: 10_000 }, (_, i) =>
+        makeGridChild({
+          gridColumnAnchorIndex: i % 100,
+          gridRowAnchorIndex: Math.floor(i / 100),
+        }),
+      );
+      const parent = makeGridParent({
+        gridColumnsSizing: `repeat(100,1fr)`,
+        gridRowsSizing: `repeat(100,1fr)`,
+        children,
+      });
+
+      const started = performance.now();
+      const result = buildSimplifiedLayout(children[0], parent);
+      const elapsed = performance.now() - started;
+
+      expect(result.gridColumn).toBeUndefined();
+      expect(result.gridRow).toBeUndefined();
+      expect(elapsed).toBeLessThan(2000);
+    });
+  });
+
   describe("z-order vs grid-flow order", () => {
     test("children already in anchor order: no sort, no zIndex", () => {
       const c1 = makeGridChild({ gridColumnAnchorIndex: 0, gridRowAnchorIndex: 0 });
