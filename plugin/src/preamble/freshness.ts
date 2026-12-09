@@ -11,13 +11,13 @@
 import { ConcurrentEditError } from "./flcm-error.js";
 
 /**
- * A node prepare resolved is still on the canvas. Figma keeps accepting writes on a removed node
- * and reporting them as success, so this is the one existence check that cannot be left to the
- * apply span's own refusals.
+ * A node prepare resolved is still on the canvas. Figma refuses a write to a removed node only when
+ * the span reaches it, after the call's earlier writes landed, so the gate asks before any write.
+ * A removed node keeps its id and type but throws on reading its name [verified live, fig-206].
  */
 export function assertNodeStillOnCanvas(node: SceneNode, path: string): void {
   if (!node.removed) return;
-  throw new ConcurrentEditError({ path, node: { type: node.type, name: node.name, id: node.id }, changed: "it was deleted" });
+  throw new ConcurrentEditError({ path, node: { type: node.type, id: node.id }, changed: "it was deleted" });
 }
 
 /**
