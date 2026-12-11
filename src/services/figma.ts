@@ -23,6 +23,8 @@ type SvgOptions = {
   simplifyStroke: boolean;
 };
 
+type DownloadedImage = ImageProcessingResult & { requestIndex: number };
+
 export class FigmaService {
   private readonly apiKey: string;
   private readonly oauthToken: string;
@@ -165,7 +167,7 @@ export class FigmaService {
    * - Image cropping based on transform matrices
    * - CSS variable generation for image dimensions
    *
-   * @returns Array of local file paths for successfully downloaded images
+   * @returns Successfully processed images with their original request indices
    */
   async downloadImages(
     fileKey: string,
@@ -180,19 +182,32 @@ export class FigmaService {
       requiresImageDimensions?: boolean;
     }>,
     options: { pngScale?: number; svgOptions?: SvgOptions } = {},
-  ): Promise<ImageProcessingResult[]> {
+  ): Promise<DownloadedImage[]> {
     if (items.length === 0) return [];
 
     const resolvedPath = localPath;
     const { pngScale = 2, svgOptions } = options;
-    const downloadPromises: Promise<ImageProcessingResult[]>[] = [];
+    const downloadPromises: Promise<DownloadedImage[]>[] = [];
+    const indexedItems = items.map((item, requestIndex) => ({ ...item, requestIndex }));
+
+    function download(item: (typeof indexedItems)[number], imageUrl: string | undefined) {
+      if (!imageUrl) return null;
+      return downloadAndProcessImage(
+        item.fileName,
+        resolvedPath,
+        imageUrl,
+        item.needsCropping,
+        item.cropTransform,
+        item.requiresImageDimensions,
+      ).then((result) => ({ ...result, requestIndex: item.requestIndex }));
+    }
 
     // Separate items by type: image/gif fills vs rendered nodes
-    const imageFills = items.filter(
+    const imageFills = indexedItems.filter(
       (item): item is typeof item & ({ imageRef: string } | { gifRef: string }) =>
         !!item.imageRef || !!item.gifRef,
     );
-    const renderNodes = items.filter(
+    const renderNodes = indexedItems.filter(
       (item): item is typeof item & { nodeId: string } => !!item.nodeId,
     );
 
@@ -200,32 +215,13 @@ export class FigmaService {
     if (imageFills.length > 0) {
       const fillUrls = await this.getImageFillUrls(fileKey);
       const fillDownloads = imageFills
-        .map(
-          ({
-            imageRef,
-            gifRef,
-            fileName,
-            needsCropping,
-            cropTransform,
-            requiresImageDimensions,
-          }) => {
-            // gifRef takes priority when present — it points to the animated GIF file.
-            // imageRef only points to a static snapshot frame for GIF nodes.
-            const fillRef = gifRef ?? imageRef;
-            const imageUrl = fillRef ? fillUrls[fillRef] : undefined;
-            return imageUrl
-              ? downloadAndProcessImage(
-                  fileName,
-                  resolvedPath,
-                  imageUrl,
-                  needsCropping,
-                  cropTransform,
-                  requiresImageDimensions,
-                )
-              : null;
-          },
-        )
-        .filter((promise): promise is Promise<ImageProcessingResult> => promise !== null);
+        .map((item) => {
+          // gifRef takes priority when present — it points to the animated GIF file.
+          // imageRef only points to a static snapshot frame for GIF nodes.
+          const fillRef = item.gifRef ?? item.imageRef;
+          return download(item, fillRef ? fillUrls[fillRef] : undefined);
+        })
+        .filter((promise) => promise !== null);
 
       if (fillDownloads.length > 0) {
         downloadPromises.push(Promise.all(fillDownloads));
@@ -246,20 +242,8 @@ export class FigmaService {
           { pngScale },
         );
         const pngDownloads = pngNodes
-          .map(({ nodeId, fileName, needsCropping, cropTransform, requiresImageDimensions }) => {
-            const imageUrl = pngUrls[nodeId];
-            return imageUrl
-              ? downloadAndProcessImage(
-                  fileName,
-                  resolvedPath,
-                  imageUrl,
-                  needsCropping,
-                  cropTransform,
-                  requiresImageDimensions,
-                )
-              : null;
-          })
-          .filter((promise): promise is Promise<ImageProcessingResult> => promise !== null);
+          .map((item) => download(item, pngUrls[item.nodeId]))
+          .filter((promise) => promise !== null);
 
         if (pngDownloads.length > 0) {
           downloadPromises.push(Promise.all(pngDownloads));
@@ -275,20 +259,8 @@ export class FigmaService {
           { svgOptions },
         );
         const svgDownloads = svgNodes
-          .map(({ nodeId, fileName, needsCropping, cropTransform, requiresImageDimensions }) => {
-            const imageUrl = svgUrls[nodeId];
-            return imageUrl
-              ? downloadAndProcessImage(
-                  fileName,
-                  resolvedPath,
-                  imageUrl,
-                  needsCropping,
-                  cropTransform,
-                  requiresImageDimensions,
-                )
-              : null;
-          })
-          .filter((promise): promise is Promise<ImageProcessingResult> => promise !== null);
+          .map((item) => download(item, svgUrls[item.nodeId]))
+          .filter((promise) => promise !== null);
 
         if (svgDownloads.length > 0) {
           downloadPromises.push(Promise.all(svgDownloads));

@@ -142,7 +142,7 @@ export async function downloadFigmaImages(
     }
 
     await hooks.onDownloadStart?.(downloadItems.length);
-    let allDownloads: ImageProcessingResult[];
+    let allDownloads: Awaited<ReturnType<FigmaService["downloadImages"]>>;
     try {
       allDownloads = await figmaService.downloadImages(fileKey, localPath, downloadItems, {
         pngScale,
@@ -155,9 +155,9 @@ export async function downloadFigmaImages(
 
     successCount = allDownloads.filter(Boolean).length;
 
-    const downloads = allDownloads.map((result, index) => ({
+    const downloads = allDownloads.map(({ requestIndex, ...result }) => ({
       result,
-      requestedFileNames: downloadToRequests.get(index) ?? [result.filePath],
+      requestedFileNames: downloadToRequests.get(requestIndex) ?? [result.filePath],
     }));
 
     return { downloads, successCount };
