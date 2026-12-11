@@ -78,6 +78,7 @@ function renderNode(
     parts.push(`strokeWeights=${maybeQuote(node.strokeWeights)}`);
   }
   if (node.strokeDashes !== undefined) parts.push(`strokeDashes=${node.strokeDashes.join(",")}`);
+  if (node.strokeAlign !== undefined) parts.push(`strokeAlign=${node.strokeAlign}`);
   if (node.effects !== undefined) parts.push(`effects=${renderStyleValue(node.effects)}`);
   if (node.opacity !== undefined) parts.push(`opacity=${node.opacity}`);
   if (node.borderRadius !== undefined) parts.push(`borderRadius=${maybeQuote(node.borderRadius)}`);

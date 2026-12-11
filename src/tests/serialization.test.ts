@@ -123,6 +123,29 @@ describe("result serialization", () => {
       expect(output).toMatch(/\[FRAME\] "Card" #1:1 borderRadius=12px/);
     });
 
+    it("renders stroke alignment only when present", () => {
+      const design: SimplifiedDesign = {
+        name: "Test",
+        components: {},
+        componentSets: {},
+        globalVars: { styles: {} },
+        elements: {},
+        nodes: [
+          { id: "1:1", type: "RECTANGLE", strokeWeight: "2px", strokeAlign: "OUTSIDE" },
+          { id: "1:2", type: "RECTANGLE", strokeWeight: "2px", strokeAlign: "CENTER" },
+          { id: "1:3", type: "RECTANGLE", strokeWeight: "2px" },
+        ],
+      };
+
+      const output = serializeResult(wrapForSerialization(design), "tree");
+
+      expect(output.split("\n").slice(-3)).toEqual([
+        "[RECTANGLE] #1:1 strokeWeight=2px strokeAlign=OUTSIDE",
+        "[RECTANGLE] #1:2 strokeWeight=2px strokeAlign=CENTER",
+        "[RECTANGLE] #1:3 strokeWeight=2px",
+      ]);
+    });
+
     // Figma allows free-form component property names like "On Sale". The
     // value must serialize as readable JSON — earlier attempts escaped
     // whitespace to \uXXXX, which is hostile to the LLM consumer.
