@@ -677,16 +677,17 @@ export interface GetResult { node: ReadNode; components?: Record<string, Simplif
 export type RemoveResult = { removedId: string; from?: Handle } | { absentId: string };
 
 // A page, named the two ways anything addresses one. NOT a Handle: a page is not a SceneNode, has no
-// geometry, and can't be a `target` — every verb acts on the CURRENT page, which is what the page
-// verbs move.
+// geometry, and can't be a placement parent — verbs without one act on the session's WORKING page,
+// which is what the page verbs point.
 export interface PageSummary { id: string; name: string }
 
-// What every page verb answers with: the file, where you are, and what else is in the document.
-export interface PageInfo { fileName: string; page: PageSummary; pages: PageSummary[] }
+// What every page verb answers with: the file, the working page, the page the person is viewing when
+// it is another one, and what else is in the document.
+export interface PageInfo { fileName: string; page: PageSummary; viewing?: PageSummary; pages: PageSummary[] }
 
-// What page.new answers with. `currentPage` is unchanged by the call; `note` says so in prose, because
-// an agent skimming the fields could read `created` as where it now is.
-export interface PageCreated { created: PageSummary; currentPage: PageSummary; note: string }
+// What page.new answers with. `page`, the working page, is unchanged by the call; `note` says so in
+// prose, because an agent skimming the fields could read `created` as where it now is.
+export interface PageCreated { created: PageSummary; page: PageSummary; note: string }
 
 // flcm.designTokens — the tokens a write can bind. Each entry's `reference` is the exact value a read
 // emits for a prop bound to that token, so it pastes into a write as-is. Values use the read's

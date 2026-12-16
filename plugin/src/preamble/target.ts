@@ -7,6 +7,7 @@
 // here, so an id or key can't resolve differently depending on which verb named it.
 
 import { sceneFigma as figma, invalidateSceneAccess } from "./scene-access.js";
+import { loadedWorkingPage } from "./working-page.js";
 import type { Target } from "./ir.js";
 import { keyedDescendants, readKey } from "./identity.js";
 import { isNodeIdShaped } from "@framelink/core";
@@ -35,7 +36,7 @@ export function compileSwapTarget(raw: unknown, subject: string): Target {
   return raw;
 }
 
-// A pluginData scan searches this. Default is the current page; a verb's `within` narrows it (resolved by the
+// A pluginData scan searches this. Default is the session's working page; a verb's `within` narrows it (resolved by the
 // same shape rules). PageNode and any container SceneNode both satisfy this.
 export type ScanRoot = (PageNode | SceneNode) & ChildrenMixin;
 
@@ -64,7 +65,7 @@ function scanKey(key: string, root: ScanRoot): SceneNode[] {
 // a typo or the wrong page.
 export type TargetLookup = { node: SceneNode } | { absentId: string };
 
-// Look a target up. `within` scopes the key scan (default: current page); it is itself a target,
+// Look a target up. `within` scopes the key scan (default: the working page); it is itself a target,
 // resolved by the same rules, so `within: 'card'` searches inside the node keyed "card".
 export async function lookUpTarget(target: Target, within?: Target): Promise<TargetLookup> {
   invalidateSceneAccess();
@@ -193,7 +194,7 @@ export function createResolvedTargets(): ResolvedTargets {
 }
 
 export async function resolveScanRoot(within: Target | undefined): Promise<ScanRoot> {
-  if (within == null) return figma.currentPage;
+  if (within == null) return loadedWorkingPage();
   const node = await resolveTarget(within);
   if (!("findAll" in node)) {
     throw new FlcmError("authoring", `\`within\` target resolved to a ${node.type} with no children to search — pass a container (frame/group/section) or a page.`);

@@ -90,7 +90,7 @@ test("page.new returns without navigating, so a switch Figma would hold never st
   const made = await flcm.page.new("templates (live test)");
   await flcm.append(made.created.id, { type: "FRAME" });
   assert.equal(figma.currentPage, here);
-  assert.equal(made.currentPage.id, here.id);
+  assert.equal(made.page.id, here.id);
   const templates = (await figma.getNodeByIdAsync(made.created.id)) as PageNode;
   await templates.loadAsync();
   assert.equal(templates.children.length, 1);

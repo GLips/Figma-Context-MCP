@@ -8,6 +8,7 @@ import { finishWorkNow, finishWorkPaced, pausesDue, type PausableWork, type Thre
 import { measureSessionBytes, sessionValueBytes, SESSION_BUDGET_BYTES } from "../session-bytes.js";
 
 const MOVED_IDS = Symbol.for("framelink.flcm.movedIds");
+const WORKING_PAGE = Symbol.for("framelink.flcm.workingPage");
 
 /** Thrown out of a copy into `last` the moment it would take the session past its budget. */
 class OverSessionBudget extends Error {}
@@ -55,7 +56,7 @@ export function createSession(): Record<string, unknown> {
     try {
       for (const key of Reflect.ownKeys(value)) {
         // Returning the session snapshots it as `last`; flcm's memory isn't the agent's data to copy.
-        if ((key === MOVED_IDS || key === STORE_LAST) && value === session) continue;
+        if ((key === MOVED_IDS || key === WORKING_PAGE || key === STORE_LAST) && value === session) continue;
         if (typeof key !== "string") return fail(path);
         const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
         if (!("value" in descriptor)) return fail(`${path}.${key}`);
@@ -103,6 +104,7 @@ export function createSession(): Record<string, unknown> {
   // key, which no data trap admits and egress and size never walk. Hidden, not sealed: scene-access
   // bounds what it follows, so an agent tampering with it only misleads its own session.
   Object.defineProperty(root, MOVED_IDS, { value: {} });
+  Object.defineProperty(root, WORKING_PAGE, { value: {} });
   const session = protect(root, "session") as Record<string, unknown>;
   // The run's return, copied only while the session stays within its budget with it: the copy counts
   // as it goes and stops there, so a whole-page read is never copied whole to be thrown away.
@@ -138,4 +140,11 @@ export function storeLast(session: Record<string, unknown>, value: unknown, pace
  */
 export function movedIdsOf(session: Record<string, unknown>): Record<string, string> {
   return (session as Record<symbol, Record<string, string>>)[MOVED_IDS];
+}
+
+/** The page a session works on, once it has one (page.ts workingPage). Unset until the session first needs it. */
+export interface WorkingPageRecord { page?: { id: string; name: string } }
+
+export function workingPageOf(session: Record<string, unknown>): WorkingPageRecord {
+  return (session as Record<symbol, WorkingPageRecord>)[WORKING_PAGE];
 }

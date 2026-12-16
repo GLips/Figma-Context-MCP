@@ -35,7 +35,7 @@ export async function captureScreenshot(node: BaseNode, options: CaptureOptions,
   if (!("absoluteBoundingBox" in node) || !node.absoluteBoundingBox) throw new FlcmError("authoring", "context: true needs a layer on the canvas to frame, and this has no position there. Pass the nodeId or key of a layer on the page.", { node: identityOf(node) });
   let page: BaseNode | null = node;
   while (page && page.type !== "PAGE") page = page.parent;
-  if (page !== figma.currentPage) throw new FlcmError("authoring", "context: true only works on the current page, and this layer is on another. Switch to its page with flcm.page.use first, or drop context.", { node: identityOf(node) });
+  if (page !== figma.currentPage) throw new FlcmError("authoring", "context: true only works on the page the person is viewing, and this layer is on another. Drop context, or, if they asked to see it, show them its page with flcm.page.use first.", { node: identityOf(node) });
   const bounds = contextualBounds(node.absoluteBoundingBox, options.margin);
   const slice = figma.createSlice();
   try {

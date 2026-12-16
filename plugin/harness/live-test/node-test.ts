@@ -7,13 +7,14 @@
 // `test(…)` calls register below, then the bundle calls `runLiveTestFile` and returns its outcomes
 // as the run's result.
 //
-// Every test starts on an empty scratch page and leaves the file as it found it: what it added
+// Every test starts on an empty scratch page, current and the working page, and leaves the file as it found it: what it added
 // (pages, nodes on the scratch page, local variable collections, styles and annotation categories) is removed after it,
 // pass or fail. The scratch page itself goes when the file ends, or in the runner's sweep when a
 // run dies partway. Negative space: a test that edits the person's own nodes is not undone, so a
 // live test touches only what it made.
 
 import { LIVE_TEST_BASELINE_KEY, type LiveTestOutcome, type LiveTestFileOptions } from "./outcome.js";
+import { setWorkingPage } from "../../src/preamble/working-page.js";
 
 type TestBody = (context: { name: string }) => unknown;
 type Hook = () => unknown;
@@ -119,6 +120,9 @@ async function restoreBaseline(baseline: FileBaseline, scratch: PageNode): Promi
   await attempt(async () => {
     if (figma.currentPage !== scratch) await figma.setCurrentPageAsync(scratch);
   });
+  // The file's tests share one flcm session, so its working page is reset too: a test that pointed it
+  // at a page removed below would leave the next test's render refused.
+  await attempt(() => setWorkingPage(scratch));
   for (const page of figma.root.children) if (!baseline.pages.has(page.id)) await attempt(() => page.remove());
   await attempt(() => emptyScratchPage(scratch));
   for (const collection of await figma.variables.getLocalVariableCollectionsAsync())
@@ -166,6 +170,7 @@ export async function runLiveTestFile(options: LiveTestFileOptions): Promise<Liv
   const outcomes: LiveTestOutcome[] = [];
   try {
     await figma.setCurrentPageAsync(scratch);
+    setWorkingPage(scratch);
     await runHooks(hooks.before);
     let stopped: string | null = null;
     for (const entry of registered) {

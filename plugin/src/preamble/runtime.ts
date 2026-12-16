@@ -49,6 +49,7 @@ const replace = publicVerb("flcm.replace", structure.replace);
 const detach = publicVerb("flcm.detach", structure.detach);
 const page = {
   current: publicVerb("flcm.page.current", pages.page.current),
+  target: publicVerb("flcm.page.target", pages.page.target),
   use: publicVerb("flcm.page.use", pages.page.use),
   new: publicVerb("flcm.page.new", pages.page.new),
 };

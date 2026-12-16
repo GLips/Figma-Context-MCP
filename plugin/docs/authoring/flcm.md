@@ -29,6 +29,8 @@ A read is a spec with ids, so `const { node } = await flcm.get(target); await fl
 
 Each call has a fresh scope: top-level declarations and that call's `flcm` are gone when it returns. `session` is the one object that persists, and only through its handle: every reply names the session it ran in (four words, like `maple-orbit-velvet-quarry`), and passing that handle as `session` on the next figma_execute_code call gives it the same `session`, with its `last`. A call without a handle gets a fresh, empty session. A session runs in the file it started in, survives WebSocket reconnects and page switches, lives in memory only, and is gone when the plugin closes; a handle from before that is refused and nothing runs. A handle separates agents, it doesn't lock anyone out: two agents passing the same handle share one session. Save specs, constants, SVG markup and looked-up ids in session, and keep it small: a session over its memory budget is cleared. Ids keep pointing at live nodes; everything else is a snapshot, so re-read with `flcm.get` when the canvas may have changed.
 
+A session also keeps its **working page**, where `render` lands new roots and where key lookups and `find` search. It is the page that was showing when the session first needed one, until `flcm.page.target` points it elsewhere, and it never follows the person: they can browse other pages while you work, and your nodes still land on yours. Never call `flcm.page.use` to get back to your page; it moves the person's view (see Pages in `verbs`).
+
 ```js
 // Call 1
 const root = await flcm.render({ type: "FRAME" });
@@ -149,7 +151,7 @@ The read verbs — `get`, `find`, `findOne`, `selection` — and every verb's re
 
 - `name` is a case-insensitive substring, so `"Card"` also finds "Card footer" and "Discard". Pass a RegExp such as `/^Card$/` for an exact name.
 - `type` and `key` match exactly; `hasAnnotations` is a boolean.
-- `within` is a target whose descendants are searched, never the node itself. Without it, the current page.
+- `within` is a target whose descendants are searched, never the node itself. Without it, the working page.
 
 find's predicate, its optional second argument, can be async (find awaits each verdict) and is offered at most 5,000 candidates, so narrow large files with `within` or the query.
 
@@ -192,7 +194,7 @@ Warnings about how the canvas stands (overflow, a text cut off or spilling out o
 
 ### Prototype flow
 
-`await flcm.flow(target?)` reads the prototype of a page or a section, the current page when omitted, as a graph. Screenshots can't show a link and `get` carries none, so read it back after wiring links:
+`await flcm.flow(target?)` reads the prototype of a page or a section, the working page when omitted, as a graph. Screenshots can't show a link and `get` carries none, so read it back after wiring links:
 
 ```js
 { scope: { id, name, type },
@@ -217,7 +219,7 @@ The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`
 
 | Verb | Builds | Arguments |
 | --- | --- | --- |
-| `await flcm.render(spec)` | the spec copied with ids on every node | Place on the current page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call. |
+| `await flcm.render(spec)` | the spec copied with ids on every node | Place on the working page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call. |
 | `await flcm.append(parent, spec)` | the spec copied with ids on every node | Place as the last child. Unmentioned live children remain. |
 | `await flcm.prepend(parent, spec)` | the spec copied with ids on every node | Place as the first child. |
 | `await flcm.insertBefore(sibling, spec)` | the spec copied with ids on every node | Place immediately before the sibling. |
@@ -225,7 +227,7 @@ The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`
 | `await flcm.replace(target, spec)` | the spec copied with ids on every node | Place in the target position, then remove the target. New roots inherit omitted placement and size; explicit props win. |
 | `await flcm.remove(target)` | { removedId, from? } or { absentId } | Delete the node and subtree. from is the former parent handle, absent for pages. An id or handle naming no live node changes nothing and returns { absentId }, so `for (const id of ids) await flcm.remove(id)` needs no try/catch. A key that matches nothing still throws. |
 | `await flcm.clone(target, props?, parent?)` | the copy's handle | Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover. |
-| `await flcm.component(specOrTarget, options?)` | the spec copied with ids and root type COMPONENT | Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions. |
+| `await flcm.component(specOrTarget, options?)` | the spec copied with ids and root type COMPONENT | Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the working page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions. |
 | `await flcm.variants(entries, options)` | a COMPONENT_SET handle | Each entry is { component: target, variant: { axis: value } }. options names the set. |
 | `await flcm.variants.add(set, entries)` | the new variants' handles, in entry order | Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. An axis the set lacks is added; existing variants take "Default", and the reply names the call that renames it. |
 | `await flcm.detach(target)` | a FRAME handle | Detach an instance. Root and descendant ids change. |
@@ -235,14 +237,15 @@ The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`
 | `await flcm.find(query?, predicate?)` | slim handles[] | Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it. |
 | `await flcm.findOne(query?, predicate?)` | one slim handle | Like find; throws unless exactly one matches. |
 | `await flcm.selection()` | slim handles[] | The current selection. |
-| `await flcm.flow(target?)` | { scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? } | The prototype of a page or section, the current page when omitted. Each screen lists its links, such as { from, on: "click", go: id, transition: "push from-right 300ms ease-out" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow. |
+| `await flcm.flow(target?)` | { scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? } | The prototype of a page or section, the working page when omitted. Each screen lists its links, such as { from, on: "click", go: id, transition: "push from-right 300ms ease-out" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow. |
 | `await flcm.measure(target)` | { x, y, width, height, lines?, oneLineWidth? } | Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line. |
 | `await flcm.designTokens(from?)` | { variables, styles, used, libraries }, { variables, styles } or { variables } | With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles. |
 | `await flcm.defineDesignTokens(definition)` | { collections, variables, styles, removed } | Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles. |
 | `flcm.image(url, options?)` | a paint value | Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb. |
-| `await flcm.page.current()` | { fileName, page, pages } | Current page and available pages. |
-| `await flcm.page.use(nameOrId)` | { fileName, page, pages } | Switch to an existing page. |
-| `await flcm.page.new(name)` | { created, currentPage, note } | Create a uniquely named page in the background. The current page does not change; write onto the new page with flcm.append(created.id, spec), or flcm.page.use(created.id) to switch. |
+| `await flcm.page.current()` | { fileName, page, viewing?, pages } | The session's working page, the page the person is viewing when it is another, and every page. |
+| `await flcm.page.target(nameOrId)` | { fileName, page, viewing?, pages } | Work on an existing page. The person's view does not move. |
+| `await flcm.page.use(nameOrId)` | { fileName, page, viewing?, pages } | Show the person an existing page and work on it. Moves their view: only when they asked to go there. |
+| `await flcm.page.new(name)` | { created, page, note } | Create a uniquely named page in the background. The working page does not change; flcm.page.target(created.id) works on it. |
 
 Nodes are data with type FRAME, TEXT, RECTANGLE, ELLIPSE, LINE, VECTOR or INSTANCE. image and effects produce reusable values for props.
 
@@ -252,7 +255,7 @@ Use `children: [{ type: "TEXT", text: "Hi" }]` on a FRAME. Compose with array sp
 
 ### render(), keys & handles
 
-`await flcm.render(spec)` places the spec on the current page and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
+`await flcm.render(spec)` places the spec on the working page and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
 
 A new root with `left` or `top` lands exactly there, even over other content; a warning on the root names what it covers, and is gone if a later write in the call moves it clear. A root with neither lands at the page origin if that spot is clear, and otherwise to the right of everything on the page, so several renders in a row line up side by side. The same holds for a new root appended to a page, a new `component`, and a `clone` onto a page. `measure` reports where a root went. To place one beside a node on the page, measure it and position from there (`measure` is relative to the node's parent, so this holds for page-level nodes):
 
@@ -266,7 +269,7 @@ return flcm.render({ type: "FRAME", name: "Card, dark", width: box.width, height
 
 ### Tree shape — placing, moving, removing
 
-All placement verbs take a plain spec. append and prepend take a parent; insertBefore and insertAfter take a sibling. render uses the current page. Each returns a deep copy of the spec with every node id filled in.
+All placement verbs take a plain spec. append and prepend take a parent; insertBefore and insertAfter take a sibling. render uses the working page. Each returns a deep copy of the spec with every node id filled in.
 
 ```js
 const panel = await flcm.render({ type: "FRAME", width: 320, height: 200 });
@@ -284,16 +287,19 @@ clone duplicates the live subtree faithfully and clears its keys. It returns the
 
 ### Pages
 
-The current page is the default scope: `render` places roots on it, and `selection`, a key lookup and a `find` without `within` search it. An id or handle reaches its node on any page of the open file, and `within` can name another page. `flcm.page` reads and switches the current page, and makes pages without switching to them:
+Your session's working page is the default scope: `render` and `component` place new roots on it, and a key lookup, `flow` and a `find` without `within` search it. It is not the page the person is viewing: a session works on the page that was showing when it first needed one, and stays there while they browse other pages. `selection` is the exception, the person's own selection on the page they are viewing. An id or handle reaches its node on any page of the open file, and `within` can name another page. `flcm.page` reads and points the working page, and makes pages:
 
 ```js
-await flcm.page.current();          // { fileName, page: { id, name }, pages: [ … ] } — where am I?
-const { created } = await flcm.page.new("pricing"); // made in the background: the current page stays put
-await flcm.append(created.id, { type: "FRAME", name: "Hero" }); // writes onto the new page, no switch
-await flcm.page.use("pricing");     // switch to one that exists (name or id); never creates
+await flcm.page.current();          // { fileName, page: { id, name }, viewing?, pages: [ … ] } — where do I work?
+const { created } = await flcm.page.new("pricing"); // made in the background: the working page stays put
+await flcm.append(created.id, { type: "FRAME", name: "Hero" }); // writes onto the new page by id
+await flcm.page.target("pricing");  // work there from now on (name or id); the person's view stays put
+await flcm.page.use("pricing");     // also show it to the person: moves their view, so only when asked
 ```
 
-`page.new` creates the page in the background and returns its id; the current page does not change, so a `render` after it still lands on the old page. Write onto a new page with `flcm.append(created.id, spec)`, or `page.use` it first: a render lands on whatever page is current. Don't assign `figma.currentPage`; under `documentAccess: "dynamic-page"` it is read-only and throws.
+`page.target` makes a page your working page and leaves the person's view alone; use it to move your work. `page.use` does the same and also switches the person's view to that page, pulling them away from whatever they were looking at, so call it only when they asked to be shown the page. `page.current` names your working page as `page` and, when the person is looking at another one, that page as `viewing`.
+
+`page.new` creates the page in the background and returns its id; the working page does not change, so a `render` after it still lands on the old page. `page.target(created.id)` moves your work there, or write onto it with `flcm.append(created.id, spec)`. Raw `figma.currentPage` is the person's page, not yours: don't read it to find your page, and don't assign it; under `documentAccess: "dynamic-page"` it is read-only and throws.
 
 ## Props by node
 
@@ -702,7 +708,7 @@ await flcm.edit(card, {
 
 - A variable stands in for a number or a color: `width`, `height`, the four bounds, `opacity`, `borderRadius`, `strokeWidth`, `layout.padding` and a flex `layout.gap`; a solid paint layer, including a run's `color`; and `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `paragraphSpacing` and `paragraphIndent`, on `textStyle` or in a run. To bind one side of a shorthand, use its object form, e.g. `padding: { top: { variable: "Spacing/8" }, right: 16, bottom: 8, left: 16 }` or `borderRadius: { topLeft, topRight, bottomRight, bottomLeft }`. A blended or translucent bound paint is `{ type: "SOLID", color: { variable }, opacity, blendMode }`.
 - A style takes a whole slot: `fill`, `stroke`, `effects`, or `textStyle: { style }`. Beside a text style, `textStyle` keeps only the words a text style doesn't set: `textAlign`, `textAlignVertical`, `hyperlink` and `lineClamp`. Font words beside it, or in its runs, are refused.
-- A name is looked up among this file's local tokens first; if none has it, among the tokens the current page uses and, for a variable, the enabled libraries, together. An unknown or ambiguous name fails before anything is written and lists the candidates; pass an id to choose between them. A REST read names styles but gives variables only by id.
+- A name is looked up among this file's local tokens first; if none has it, among the tokens the working page uses and, for a variable, the enabled libraries, together. An unknown or ambiguous name fails before anything is written and lists the candidates; pass an id to choose between them. A REST read names styles but gives variables only by id.
 
 **Show a frame in another mode** with `variableModes: { Palette: "Dark" }` on a frame, component or instance: everything inside it resolves that collection's variables in that mode, and `null` hands the collection back to the parent's mode. A read prints `variableModes` only on the frame that sets it, each side a name, or an id where a name wouldn't find it again.
 
@@ -836,7 +842,7 @@ Props only: tree shape stays with the placement verbs, `remove` and `clone`.
 
 ## Components — making and changing them
 
-`await flcm.component(specOrTarget, options?)` promotes a FRAME to a COMPONENT. A new spec is placed on the current page; a live root stays where it is and receives the named edits and children before promotion. The return is the spec copied with ids, with type COMPONENT and the new component id at the root. Figma preserves child identity during promotion. Save the returned component in session; the replaced FRAME root id no longer resolves.
+`await flcm.component(specOrTarget, options?)` promotes a FRAME to a COMPONENT. A new spec is placed on the working page; a live root stays where it is and receives the named edits and children before promotion. The return is the spec copied with ids, with type COMPONENT and the new component id at the root. Figma preserves child identity during promotion. Save the returned component in session; the replaced FRAME root id no longer resolves.
 
 Options are name, description and propertyDefinitions. Child componentPropertyReferences bind authored fields to those definitions.
 
@@ -1056,13 +1062,13 @@ return session.card.id;
 ```
 // get_screenshot
 { "intent": "Check the card", "nodeId": "12:345" }             // the id you just returned
-{ "intent": "Check the card", "key": "card" }                  // or a key you authored, resolved on the current page
+{ "intent": "Check the card", "key": "card" }                  // or a key you authored, resolved on the page the person is viewing
 { "intent": "Check the borders", "nodeId": "12:345", "scale": 3 } // 3× resolution, for fine detail
 ```
 
 - **A node id** — any handle's `.id`, or an id from a read verb.
 - **A key** — one you authored. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
-- **Neither** captures the whole current page.
+- **Neither** captures the whole page the person is viewing, which may not be your working page.
 - **Scale** (above 0, up to 4; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4.
 
 ### Build a screen from scratch

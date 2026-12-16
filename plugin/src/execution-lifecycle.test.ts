@@ -911,7 +911,8 @@ test("a page switch Figma never finishes still replies, naming the page", { time
   t.mock.timers.tick(PAGE_SWITCH_PATIENCE_MS);
   const { errors } = await h.result(id);
   assert.match(errors, /didn't finish switching to page "templates"/);
-  assert.ok(errors.includes(`flcm.append(${JSON.stringify(templates.id)}, spec)`), errors);
+  // The session already works there, so the agent's next render lands on the page it asked for.
+  assert.match(errors, /"templates" is your working page already/);
 });
 
 test("a raw run the server gave up on ends at once, and a run queued behind it hears why", async () => {

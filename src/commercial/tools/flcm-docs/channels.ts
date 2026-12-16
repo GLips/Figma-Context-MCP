@@ -34,7 +34,7 @@ return session.card.id;
 \`\`\`
 // get_screenshot
 { "intent": "Check the card", "nodeId": "12:345" }             // the id you just returned
-{ "intent": "Check the card", "key": "card" }                  // or a key you authored, resolved on the current page
+{ "intent": "Check the card", "key": "card" }                  // or a key you authored, resolved on the page the person is viewing
 { "intent": "Check the borders", "nodeId": "12:345", "scale": 3 } // 3× resolution, for fine detail
 \`\`\``,
   commentsHowTo: "the `get_figma_comments` tool reads them, given the node's id in `scope`",

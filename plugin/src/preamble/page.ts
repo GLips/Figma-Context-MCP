@@ -5,49 +5,38 @@
 import { reportCall } from "./host.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError } from "./flcm-error.js";
-// page — the document-level verbs: which page am I on, switch to another, make a new one.
+import { nameList, pages, setWorkingPage, summarize, workingPage } from "./working-page.js";
+// page — the document-level verbs: which page this session works on, point it at another, show the
+// person a page, make a new one.
 //
 // Why these are flcm verbs rather than "just use figma.*": every session that builds something new
 // starts by making a page, so the ONE operation nobody can avoid was the one operation the DSL
 // didn't cover — and the raw path is booby-trapped. Under `documentAccess: "dynamic-page"` (our
 // manifest) `figma.currentPage` is read-only, so the obvious `figma.currentPage = page` throws
 // AFTER `figma.createPage()` on the line above has already committed, leaving an orphan page and an
-// agent that can't see the canvas holding a half-done document op. Wrapping it costs three verbs and
+// agent that can't see the canvas holding a half-done document op. Wrapping it costs a few verbs and
 // deletes that whole failure.
+//
+// The working page is the session's, never `figma.currentPage`: that is the page the PERSON is
+// viewing, and it moves whenever they click another page. Scoping render to it made an agent's roots
+// follow the person onto whatever page they opened, and an agent calling `use` to get back yanked
+// their view away (fig-214). So the working page is pinned to the session, `target` repoints it
+// without touching the view, and `use` is the one verb that moves the view, on purpose.
 //
 // Create and switch are deliberately SEPARATE words. A find-or-create `page("checkout")` would mint
 // a page on a typo — silently doing the opposite of what was meant, which is the class of failure
-// this DSL rejects everywhere else. `new` means new, `use` means it must already be there.
+// this DSL rejects everywhere else. `new` means new; `target` and `use` need it already there.
 //
 // `new` never switches: Figma can hold a switch to a page created this session for minutes (fig-139),
-// while appending onto that page by id works at once. So `new` hands back the id and leaves the
-// current page alone; `use` is the one verb that navigates.
+// while appending onto that page by id works at once.
 //
 // No mutation lock: the lock's apply span is synchronous by type (so nothing interleaves between an
 // entry seal and its commit) and the page switch is async, and an undo scaffold around a page
 // create/switch is meaningless anyway — Figma's undo doesn't step over page navigation. Page verbs
-// take effect immediately: switch, THEN render. A page switch racing a queued render (Promise.all)
-// lands the render wherever the switch left the document.
+// take effect immediately: point, THEN render. A `target` racing a queued render (Promise.all) lands
+// the render wherever the working page was when the render resolved it.
 
-import type { PageCreated, PageInfo, PageSummary } from "./ir.js";
-
-// A page's identity as every page verb reports it — the same two fields a Figma page URL is built
-// from, so an agent can hand `id` back to `use` or quote `name` to the human.
-function summarize(page: PageNode): PageSummary {
-  return { id: page.id, name: page.name };
-}
-
-function pages(): readonly PageNode[] {
-  // Page STUBS are readable without loadAllPagesAsync under dynamic-page access — that call is only
-  // needed to walk a non-current page's CONTENTS, which no page verb does.
-  return figma.root.children;
-}
-
-function nameList(): string {
-  return pages()
-    .map((p) => JSON.stringify(p.name))
-    .join(", ");
-}
+import type { PageCreated, PageInfo } from "./ir.js";
 
 /**
  * How long a page switch may take before the verb gives up on it. Live switches settle in well under
@@ -71,9 +60,9 @@ function switchTo(target: PageNode): Promise<void> {
         reject(new FlcmError(
           "figma",
           "Figma didn't finish switching to page " + name + " (id " + id + ") within " + PAGE_SWITCH_PATIENCE_MS / 1000 +
-            "s, so the run stops here. The current page is still " + JSON.stringify(figma.currentPage.name) +
-            ". The switch wasn't cancelled and may still finish later, so pass parents by id rather than relying on " +
-            "the current page: flcm.append(" + id + ", spec) writes onto that page.",
+            "s, so the run stops here. The person is still viewing " + JSON.stringify(figma.currentPage.name) +
+            ", and the switch wasn't cancelled, so it may still finish later. " + name + " is your working page " +
+            "already: render and the other verbs without a parent land there whichever page is showing.",
         ));
       } catch (failure) { reject(failure); }
     }, PAGE_SWITCH_PATIENCE_MS);
@@ -89,28 +78,11 @@ function assertPageName(name: unknown): string {
 }
 
 /**
- * Where am I? The orientation verb: the file, the page every unqualified verb acts on, and the
- * other pages by name — one answer to "did I land in the right document", which nothing else in
- * the surface could tell an agent that can't see the canvas.
- *
- * The page list rides along because it is a handful of short strings and because the alternative
- * (a separate list verb) means the only way to discover a page name is to guess one at `use` and
- * read the rejection.
+ * An existing page, by id or by name. A miss names every page in the file rather than creating one —
+ * an agent working from a name it half-remembers gets the real list back, which is a better answer
+ * than a new empty page.
  */
-export async function pageCurrent(): Promise<PageInfo> {
-  return {
-    fileName: figma.root.name,
-    page: summarize(figma.currentPage),
-    pages: pages().map(summarize),
-  };
-}
-
-/**
- * Switch to a page that already exists, by id or by name. A miss names every page in the file
- * rather than creating one — an agent working from a name it half-remembers gets the real list
- * back, which is a better answer than a new empty page.
- */
-export async function pageUse(target: string): Promise<PageInfo> {
+function findPage(target: unknown): PageNode {
   const wanted = assertPageName(target);
   const all = pages();
   const byId = all.filter((p) => p.id === wanted);
@@ -130,14 +102,53 @@ export async function pageUse(target: string): Promise<PageInfo> {
         " — pass one of their ids instead: " + hits.map((p) => JSON.stringify(p.id)).join(", ") + ".",
     );
   }
-  await switchTo(hits[0]);
+  return hits[0];
+}
+
+/**
+ * Where am I? The orientation verb: the file, the page every unqualified verb acts on, and the
+ * other pages by name — one answer to "did I land in the right document", which nothing else in
+ * the surface could tell an agent that can't see the canvas. `viewing` appears only when the person
+ * is looking at another page, since that is the one case it changes what the agent should expect.
+ *
+ * The page list rides along because it is a handful of short strings and because the alternative
+ * (a separate list verb) means the only way to discover a page name is to guess one and read the
+ * rejection.
+ */
+export async function pageCurrent(): Promise<PageInfo> {
+  const page = workingPage();
+  const viewing = figma.currentPage;
+  return {
+    fileName: figma.root.name,
+    page: summarize(page),
+    ...(viewing === page ? {} : { viewing: summarize(viewing) }),
+    pages: pages().map(summarize),
+  };
+}
+
+/** Make an existing page, by id or by name, this session's working page. The person's view stays put. */
+export async function pageTarget(target: string): Promise<PageInfo> {
+  setWorkingPage(findPage(target));
   return pageCurrent();
 }
 
 /**
- * Make a page WITHOUT switching to it. The current page stays where it was, so the answer says so in
- * words as well as fields: an agent that expects `new` to move it would otherwise render onto the
- * old page.
+ * Show the person an existing page, by id or by name, and make it the working page. The one verb that
+ * moves the person's view: for when they asked to be taken there, never to get back to the agent's own
+ * page while they work in the file (that is `target`).
+ */
+export async function pageUse(target: string): Promise<PageInfo> {
+  const page = findPage(target);
+  // Before the switch, so a switch Figma holds still leaves the session working where it asked to.
+  setWorkingPage(page);
+  await switchTo(page);
+  return pageCurrent();
+}
+
+/**
+ * Make a page WITHOUT working on it or showing it. The working page stays where it was, so the answer
+ * says so in words as well as fields: an agent that expects `new` to move it would otherwise render
+ * onto the old page.
  *
  * Refuses when the name is already taken, which is what makes a retry safe: a call that crashed
  * after creating the page (or an agent that lost track of its own earlier call) re-runs into a
@@ -152,30 +163,32 @@ export async function pageNew(name: string): Promise<PageCreated> {
     throw new FlcmError(
       "authoring",
       "this file already has a page named " + JSON.stringify(wanted) + " (id " +
-        JSON.stringify(taken.id) + ") — flcm.page.use(name) switches to it, or pick another name. " +
+        JSON.stringify(taken.id) + ") — flcm.page.target(name) works on it, or pick another name. " +
         "Nothing was created.",
     );
   }
+  // Pinned before the create, so a session's first call being `new` keeps the page it started on.
+  const page = workingPage();
   const created = reportCall("figma.createPage", () => figma.createPage());
   created.name = wanted;
-  const current = figma.currentPage;
   const id = JSON.stringify(created.id);
   return {
     created: summarize(created),
-    currentPage: summarize(current),
+    page: summarize(page),
     note:
-      "Created page " + JSON.stringify(wanted) + " (id " + id + ") in the background. The current page is still " +
-      JSON.stringify(current.name) + ", so render and other verbs without a parent keep landing there. Write onto " +
-      "the new page with flcm.append(" + id + ", spec), or call flcm.page.use(" + id + ") if you really need to switch.",
+      "Created page " + JSON.stringify(wanted) + " (id " + id + ") in the background. Your working page is still " +
+      JSON.stringify(page.name) + ", so render and other verbs without a parent keep landing there. Call " +
+      "flcm.page.target(" + id + ") to work on the new page, or write onto it with flcm.append(" + id + ", spec).",
   };
 }
 
-// The `flcm.page` namespace. A namespace rather than three top-level verbs because these are the
-// only words about the DOCUMENT rather than the design, and `page.new`/`page.use` read as the
-// sentence the agent means. Property syntax, not method shorthand: `new(…)` in an interface is a
-// construct signature, which is not what this is.
+// The `flcm.page` namespace. A namespace rather than top-level verbs because these are the only
+// words about the DOCUMENT rather than the design, and `page.new`/`page.use` read as the sentence the
+// agent means. Property syntax, not method shorthand: `new(…)` in an interface is a construct
+// signature, which is not what this is.
 export const page = {
   current: pageCurrent,
+  target: pageTarget,
   use: pageUse,
   new: pageNew,
 };

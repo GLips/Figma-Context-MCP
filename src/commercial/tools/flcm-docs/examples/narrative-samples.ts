@@ -201,10 +201,11 @@ export async function rawFigmaSample(flcm: Flcm, figma: RawFigma, screen: NodeSp
 
 export async function pageSamples(flcm: Flcm) {
   // sample:start pages
-  await flcm.page.current();          // { fileName, page: { id, name }, pages: [ … ] } — where am I?
-  const { created } = await flcm.page.new("pricing"); // made in the background: the current page stays put
-  await flcm.append(created.id, { type: "FRAME", name: "Hero" }); // writes onto the new page, no switch
-  await flcm.page.use("pricing");     // switch to one that exists (name or id); never creates
+  await flcm.page.current();          // { fileName, page: { id, name }, viewing?, pages: [ … ] } — where do I work?
+  const { created } = await flcm.page.new("pricing"); // made in the background: the working page stays put
+  await flcm.append(created.id, { type: "FRAME", name: "Hero" }); // writes onto the new page by id
+  await flcm.page.target("pricing");  // work there from now on (name or id); the person's view stays put
+  await flcm.page.use("pricing");     // also show it to the person: moves their view, so only when asked
   // sample:end
 }
 

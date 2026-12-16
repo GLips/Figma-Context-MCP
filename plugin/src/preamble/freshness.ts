@@ -15,7 +15,7 @@ import { ConcurrentEditError } from "./flcm-error.js";
  * the span reaches it, after the call's earlier writes landed, so the gate asks before any write.
  * A removed node keeps its id and type but throws on reading its name [verified live, fig-206].
  */
-export function assertNodeStillOnCanvas(node: SceneNode, path: string): void {
+export function assertNodeStillOnCanvas(node: BaseNode, path: string): void {
   if (!node.removed) return;
   throw new ConcurrentEditError({ path, node: { type: node.type, id: node.id }, changed: "it was deleted" });
 }

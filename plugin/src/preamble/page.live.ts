@@ -4,15 +4,18 @@
  */
 // flcm.page — the document verbs. What's worth pinning is the REFUSALS: these exist because the raw
 // path (createPage then `figma.currentPage = page`) throws half-way and leaves an orphan, so a page
-// verb that quietly created or switched to the wrong thing would be worse than no verb at all.
+// verb that quietly created or switched to the wrong thing would be worse than no verb at all. And
+// the working page: an agent's writes stay on its own page while the person browses (fig-214).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pageCurrent, pageNew, pageUse } from "./page.js";
+import { pageCurrent, pageNew, pageTarget, pageUse } from "./page.js";
+import { render } from "./structure.js";
+import { find } from "./read.js";
 
 const pageNames = async () => (await pageCurrent()).pages.map((p) => p.name);
 const quoted = (name: string) => JSON.stringify(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-test("page.new creates the page without switching, and says where the agent still is", async () => {
+test("page.new creates the page without switching, and says where the agent still works", async () => {
   const here = figma.currentPage;
   const before = await pageNames();
 
@@ -20,9 +23,9 @@ test("page.new creates the page without switching, and says where the agent stil
   assert.equal(made.created.name, "pricing");
   // Not switched: Figma can hold a switch to a fresh page for minutes, so new leaves navigation to use.
   assert.equal(figma.currentPage.id, here.id);
-  assert.deepEqual(made.currentPage, { id: here.id, name: here.name });
-  assert.ok(made.note.includes(`in the background. The current page is still ${JSON.stringify(here.name)}`), made.note);
-  assert.ok(made.note.includes(`flcm.append(${JSON.stringify(made.created.id)}, spec)`), made.note);
+  assert.deepEqual(made.page, { id: here.id, name: here.name });
+  assert.ok(made.note.includes(`in the background. Your working page is still ${JSON.stringify(here.name)}`), made.note);
+  assert.ok(made.note.includes(`flcm.page.target(${JSON.stringify(made.created.id)})`), made.note);
   assert.deepEqual(await pageNames(), [...before, "pricing"]);
 });
 
@@ -53,4 +56,53 @@ test("page.use switches to an existing page and never creates one", async () => 
   // A miss lists what IS there, so a half-remembered name self-corrects in one round trip.
   await assert.rejects(pageUse("checkout"), new RegExp(quoted(home) + ", " + quoted("pricing")));
   assert.equal((await pageCurrent()).pages.length, count + 1);
+});
+
+// The person, simulated: they click another page while the agent's session keeps working.
+async function personViews(page: PageNode): Promise<void> {
+  await figma.setCurrentPageAsync(page);
+}
+
+test("render keeps landing on the session's page after the person moves to another, and never moves them back", async () => {
+  const mine = figma.currentPage;
+  const first = await render({ type: "FRAME", name: "First", key: "first" });
+  const theirs = figma.createPage();
+  theirs.name = "the person's deck";
+  await personViews(theirs);
+
+  const second = await render({ type: "FRAME", name: "Second" });
+  assert.equal(figma.currentPage, theirs);
+  const landed = (await figma.getNodeByIdAsync(second.id!)) as SceneNode;
+  assert.equal(landed.parent, mine);
+  await theirs.loadAsync();
+  assert.equal(theirs.children.length, 0);
+  // Reads default to the same page: a key the agent authored still resolves while the person is away.
+  assert.deepEqual((await find({ key: "first" })).map((hit) => hit.id), [first.id]);
+  const where = await pageCurrent();
+  assert.deepEqual(where.page, { id: mine.id, name: mine.name });
+  assert.deepEqual(where.viewing, { id: theirs.id, name: theirs.name });
+});
+
+test("page.target points the session's work at another page without moving the person's view", async () => {
+  const here = figma.currentPage;
+  const made = await pageNew("pricing");
+  const answer = await pageTarget(made.created.id);
+  assert.equal(figma.currentPage, here);
+  assert.deepEqual(answer.page, made.created);
+  assert.deepEqual(answer.viewing, { id: here.id, name: here.name });
+
+  const hero = await render({ type: "FRAME", name: "Hero" });
+  assert.equal(((await figma.getNodeByIdAsync(hero.id!)) as SceneNode).parent!.id, made.created.id);
+  assert.equal(figma.currentPage, here);
+});
+
+test("a working page deleted under the session refuses the next render by name, and writes nothing", async () => {
+  const here = figma.currentPage;
+  const made = await pageNew("doomed");
+  await pageTarget("doomed");
+  ((await figma.getNodeByIdAsync(made.created.id)) as PageNode).remove();
+
+  const before = here.children.length;
+  await assert.rejects(render({ type: "FRAME" }), /working page "doomed" \(id "[^"]+"\) is gone from the file\. Pick another with flcm\.page\.target/);
+  assert.equal(here.children.length, before);
 });

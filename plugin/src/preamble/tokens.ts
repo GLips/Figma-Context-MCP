@@ -11,7 +11,7 @@
 //            `{ variable: "color/primary" }` meet one shape here.
 //   prepare  async. resolveTokenRefs looks every ref up — by its id hint if that is in this file, else by
 //            name (within its collection, if given) among the file's local tokens, else among the tokens
-//            the current page already uses and the enabled libraries — and refuses an unknown,
+//            the working page already uses and the enabled libraries — and refuses an unknown,
 //            ambiguous or wrong-kind token before any write.
 //   apply    sync. The binders below write a ref onto a live node from what prepare resolved, keyed by
 //            CONTENT (tokenKey) because edit compiles its delta twice and the gate's refs are new objects.
@@ -19,6 +19,7 @@
 // Negative space: creating variables or styles is not here. Listing what exists is design-tokens.ts,
 // which shares scanUsedTokens below.
 import { sceneFigma as figma } from "./scene-access.js";
+import { loadedWorkingPage } from "./working-page.js";
 import { FlcmError } from "./flcm-error.js";
 import { isTokenRef } from "./ir.js";
 import { closestWords, rejectUnknownKeys } from "./validate.js";
@@ -229,7 +230,7 @@ interface VariableCandidate {
 
 /**
  * Which token a name binds, shared by writes and reads: the file's local tokens first; when none has
- * that name, the tokens the current page uses and (variables only) the enabled libraries' together.
+ * that name, the tokens the working page uses and (variables only) the enabled libraries' together.
  * A local token never loses to a farther one; any two candidates past it are ambiguous. A variable's
  * collection, when given, narrows every tier before the tiers are weighed.
  *
@@ -466,7 +467,7 @@ export class TokenLookups {
   }
 
   private page(): Promise<{ variables: Variable[]; styles: BaseStyle[] }> {
-    this.pageUsed ??= scanUsedTokens([figma.currentPage]);
+    this.pageUsed ??= loadedWorkingPage().then((page) => scanUsedTokens([page]));
     return this.pageUsed;
   }
 }
@@ -498,7 +499,7 @@ const TEXT_STYLE_ID_FIELDS = [...STYLE_ID_FIELDS, "textStyleId"] as const;
  * The tokens these pages' nodes are bound to: every alias under `boundVariables`, which already lists
  * the bindings of a node's paints (`fills`, `strokes`) and effects beside its own fields, plus each
  * style slot's id. Nothing else is read per node: on a 61k-node file each extra field costs seconds.
- * The pages must already be loaded — the current page always is.
+ * The pages must already be loaded (page.ts loadedWorkingPage).
  */
 export async function scanUsedTokens(pages: readonly PageNode[]): Promise<{ variables: Variable[]; styles: BaseStyle[] }> {
   const variableIds = new Set<string>();

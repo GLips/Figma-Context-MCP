@@ -41,6 +41,8 @@ A read is a spec with ids, so \`const { node } = await flcm.get(target); await f
 
 Each call has a fresh scope: top-level declarations and that call's \`flcm\` are gone when it returns. \`session\` is the one object that persists, and only through its handle: every reply names the session it ran in (four words, like \`maple-orbit-velvet-quarry\`), and ${sessionHowTo} A call without a handle gets a fresh, empty session. A session runs in the file it started in, survives WebSocket reconnects and page switches, lives in memory only, and is gone when the plugin closes; a handle from before that is refused and nothing runs. A handle separates agents, it doesn't lock anyone out: two agents passing the same handle share one session. Save specs, constants, SVG markup and looked-up ids in session, and keep it small: a session over its memory budget is cleared. Ids keep pointing at live nodes; everything else is a snapshot, so re-read with \`flcm.get\` when the canvas may have changed.
 
+A session also keeps its **working page**, where \`render\` lands new roots and where key lookups and \`find\` search. It is the page that was showing when the session first needed one, until \`flcm.page.target\` points it elsewhere, and it never follows the person: they can browse other pages while you work, and your nodes still land on yours. Never call \`flcm.page.use\` to get back to your page; it moves the person's view (see Pages in \`verbs\`).
+
 ${sample("sessionCall1")}
 
 ${sample("sessionCall2")}
@@ -57,7 +59,7 @@ export const READS = `The read verbs — \`get\`, \`find\`, \`findOne\`, \`selec
 
 - \`name\` is a case-insensitive substring, so \`"Card"\` also finds "Card footer" and "Discard". Pass a RegExp such as \`/^Card$/\` for an exact name.
 - \`type\` and \`key\` match exactly; \`hasAnnotations\` is a boolean.
-- \`within\` is a target whose descendants are searched, never the node itself. Without it, the current page.
+- \`within\` is a target whose descendants are searched, never the node itself. Without it, the working page.
 
 find's predicate, its optional second argument, can be async (find awaits each verdict) and is offered at most ${FIND_MATERIALIZE_CAP.toLocaleString("en-US")} candidates, so narrow large files with \`within\` or the query.
 
@@ -212,7 +214,7 @@ ${sample("tokenWrites")}
 
 - A variable stands in for a number or a color: \`width\`, \`height\`, the four bounds, \`opacity\`, \`borderRadius\`, \`strokeWidth\`, \`layout.padding\` and a flex \`layout.gap\`; a solid paint layer, including a run's \`color\`; and \`fontFamily\`, \`fontSize\`, \`fontWeight\`, \`lineHeight\`, \`letterSpacing\`, \`paragraphSpacing\` and \`paragraphIndent\`, on \`textStyle\` or in a run. To bind one side of a shorthand, use its object form, e.g. \`padding: { top: { variable: "Spacing/8" }, right: 16, bottom: 8, left: 16 }\` or \`borderRadius: { topLeft, topRight, bottomRight, bottomLeft }\`. A blended or translucent bound paint is \`{ type: "SOLID", color: { variable }, opacity, blendMode }\`.
 - A style takes a whole slot: \`fill\`, \`stroke\`, \`effects\`, or \`textStyle: { style }\`. Beside a text style, \`textStyle\` keeps only the words a text style doesn't set: \`textAlign\`, \`textAlignVertical\`, \`hyperlink\` and \`lineClamp\`. Font words beside it, or in its runs, are refused.
-- A name is looked up among this file's local tokens first; if none has it, among the tokens the current page uses and, for a variable, the enabled libraries, together. An unknown or ambiguous name fails before anything is written and lists the candidates; pass an id to choose between them. A REST read names styles but gives variables only by id.
+- A name is looked up among this file's local tokens first; if none has it, among the tokens the working page uses and, for a variable, the enabled libraries, together. An unknown or ambiguous name fails before anything is written and lists the candidates; pass an id to choose between them. A REST read names styles but gives variables only by id.
 
 **Show a frame in another mode** with \`variableModes: { Palette: "Dark" }\` on a frame, component or instance: everything inside it resolves that collection's variables in that mode, and \`null\` hands the collection back to the parent's mode. A read prints \`variableModes\` only on the frame that sets it, each side a name, or an id where a name wouldn't find it again.
 
@@ -261,7 +263,7 @@ A shadow writes in normal blend and is clipped behind its node, as CSS draws it.
 
 **\`glass\` needs a high-frequency backdrop to read as glass.** \`refraction\` and \`dispersion\` bend what is *behind* the pane, so over a flat fill or a smooth gradient there is nothing to bend and the result looks like a plain frosted tint — that's the physics of the scene, not a broken effect. Put busy content behind it (an image, dense text, an icon grid, a sharp-edged shape) and the refraction becomes visible.`;
 
-export const RENDER_KEYS = `\`await flcm.render(spec)\` places the spec on the current page and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
+export const RENDER_KEYS = `\`await flcm.render(spec)\` places the spec on the working page and returns it copied with ids at every depth, slot content included. Pass those ids to any target-taking verb.
 
 A new root with \`left\` or \`top\` lands exactly there, even over other content; a warning on the root names what it covers, and is gone if a later write in the call moves it clear. A root with neither lands at the page origin if that spot is clear, and otherwise to the right of everything on the page, so several renders in a row line up side by side. The same holds for a new root appended to a page, a new \`component\`, and a \`clone\` onto a page. \`measure\` reports where a root went. To place one beside a node on the page, measure it and position from there (\`measure\` is relative to the node's parent, so this holds for page-level nodes):
 
@@ -278,7 +280,7 @@ ${screenshotHowTo}
 
 - **A node id** — any handle's \`.id\`, or an id from a read verb.
 - **A key** — one you authored. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
-- **Neither** captures the whole current page.
+- **Neither** captures the whole page the person is viewing, which may not be your working page.
 - **Scale** (above 0, up to ${MAX_SCREENSHOT_SCALE}; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4.`;
 
 export const RAW_FIGMA = `The full Figma plugin API is in scope alongside \`flcm\`. **Author with \`flcm\`**, the surface that fails loud instead of rendering wrong pixels. **Drop to \`figma.*\`** for document operations the DSL doesn't cover, like the viewport and selection.
@@ -290,11 +292,13 @@ Raw \`figma.*\` gives up every guarantee this DSL makes (fills are 0–1 assigne
 - **Load a text's font before setting \`characters\` or a font word on it:** \`await figma.loadFontAsync(node.fontName)\`, or each of \`node.getRangeAllFontNames(0, node.characters.length)\` when it mixes fonts. Load before the writes; a repeat load of a font in the same run costs nothing.
 - **A mixed value reads as \`figma.mixed\`**, a Symbol, not a value: it breaks \`JSON.stringify\` and string coercion. Inspect with \`flcm.get\`, which reads mixed text as runs.`;
 
-export const PAGES = `The current page is the default scope: \`render\` places roots on it, and \`selection\`, a key lookup and a \`find\` without \`within\` search it. An id or handle reaches its node on any page of the open file, and \`within\` can name another page. \`flcm.page\` reads and switches the current page, and makes pages without switching to them:
+export const PAGES = `Your session's working page is the default scope: \`render\` and \`component\` place new roots on it, and a key lookup, \`flow\` and a \`find\` without \`within\` search it. It is not the page the person is viewing: a session works on the page that was showing when it first needed one, and stays there while they browse other pages. \`selection\` is the exception, the person's own selection on the page they are viewing. An id or handle reaches its node on any page of the open file, and \`within\` can name another page. \`flcm.page\` reads and points the working page, and makes pages:
 
 ${sample("pages")}
 
-\`page.new\` creates the page in the background and returns its id; the current page does not change, so a \`render\` after it still lands on the old page. Write onto a new page with \`flcm.append(created.id, spec)\`, or \`page.use\` it first: a render lands on whatever page is current. Don't assign \`figma.currentPage\`; under \`documentAccess: "dynamic-page"\` it is read-only and throws.`;
+\`page.target\` makes a page your working page and leaves the person's view alone; use it to move your work. \`page.use\` does the same and also switches the person's view to that page, pulling them away from whatever they were looking at, so call it only when they asked to be shown the page. \`page.current\` names your working page as \`page\` and, when the person is looking at another one, that page as \`viewing\`.
+
+\`page.new\` creates the page in the background and returns its id; the working page does not change, so a \`render\` after it still lands on the old page. \`page.target(created.id)\` moves your work there, or write onto it with \`flcm.append(created.id, spec)\`. Raw \`figma.currentPage\` is the person's page, not yours: don't read it to find your page, and don't assign it; under \`documentAccess: "dynamic-page"\` it is read-only and throws.`;
 
 export const CSS_SUBSET = `Leaf values are CSS-familiar, but only a **documented subset** is supported. Anything outside it throws a specific error naming what went wrong — it never renders wrong pixels.
 
@@ -354,7 +358,7 @@ A single **paint** blends too, with the same names under \`blendMode\` — CSS \
 
 Which length forms each prop takes is in its Type column in props.`;
 
-export const PROTOTYPE_FLOW = `\`await flcm.flow(target?)\` reads the prototype of a page or a section, the current page when omitted, as a graph. Screenshots can't show a link and \`get\` carries none, so read it back after wiring links:
+export const PROTOTYPE_FLOW = `\`await flcm.flow(target?)\` reads the prototype of a page or a section, the working page when omitted, as a graph. Screenshots can't show a link and \`get\` carries none, so read it back after wiring links:
 
 \`\`\`js
 { scope: { id, name, type },
@@ -419,7 +423,7 @@ Prefer it to a loop of \`flcm.edit\` whenever more than one node changes:
 
 Props only: tree shape stays with the placement verbs, \`remove\` and \`clone\`.`;
 
-export const STRUCTURE_INTRO = `All placement verbs take a plain spec. append and prepend take a parent; insertBefore and insertAfter take a sibling. render uses the current page. Each returns a deep copy of the spec with every node id filled in.
+export const STRUCTURE_INTRO = `All placement verbs take a plain spec. append and prepend take a parent; insertBefore and insertAfter take a sibling. render uses the working page. Each returns a deep copy of the spec with every node id filled in.
 
 ${sample("placement")}
 
@@ -431,7 +435,7 @@ Unmentioned children are retained. remove explicitly deletes a node and its subt
 
 clone duplicates the live subtree faithfully and clears its keys. It returns the copy's handle; the default destination is the source parent. On a page, a copy with no \`left\`/\`top\` lands clear of what it would cover, as render's roots do. Optional root props apply before returning the copy.`;
 
-export const COMPONENTS_CREATE = `\`await flcm.component(specOrTarget, options?)\` promotes a FRAME to a COMPONENT. A new spec is placed on the current page; a live root stays where it is and receives the named edits and children before promotion. The return is the spec copied with ids, with type COMPONENT and the new component id at the root. Figma preserves child identity during promotion. Save the returned component in session; the replaced FRAME root id no longer resolves.
+export const COMPONENTS_CREATE = `\`await flcm.component(specOrTarget, options?)\` promotes a FRAME to a COMPONENT. A new spec is placed on the working page; a live root stays where it is and receives the named edits and children before promotion. The return is the spec copied with ids, with type COMPONENT and the new component id at the root. Figma preserves child identity during promotion. Save the returned component in session; the replaced FRAME root id no longer resolves.
 
 Options are name, description and propertyDefinitions. Child componentPropertyReferences bind authored fields to those definitions.`;
 

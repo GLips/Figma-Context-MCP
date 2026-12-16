@@ -40,6 +40,7 @@ import {
 } from "./bridge.js";
 import { landTree } from "./land-tree.js";
 import { settlePageRootLanding } from "./page-root-landing.js";
+import { workingPage } from "./working-page.js";
 import { loadTreeResources, gateTreeResources, loadEditResources, gateEditResources } from "./verb-resources.js";
 import { recordObligations } from "./obligation.js";
 import { deriveConcurrentEditObligations, deriveEditPlanObligations, liveObligationSite, obligationsOnTarget, realizeOnlyChecksOf } from "./obligation-derivation.js";
@@ -246,8 +247,8 @@ function applyPlacement(verb: string, { dest, layout }: PreparedPlacement, span:
 
 type Placement = "end" | "start" | "before" | "after";
 
-// render's anchor is the current page; every other placement verb names its anchor as a required argument.
-type PlacementAnchor = "currentPage" | { arg: "parent" | "sibling"; target: Target };
+// render's anchor is the session's working page (page.ts); every other placement verb names its anchor as a required argument.
+type PlacementAnchor = "workingPage" | { arg: "parent" | "sibling"; target: Target };
 
 // An explicitly passed `undefined`/`null` target is almost always an unset variable (`copy.id` off a value
 // with no id). A verb with an omitted-argument default must not read it as an omission: that default would
@@ -261,11 +262,11 @@ function refuseNullishTarget(arg: string, value: unknown, remedy: string): void 
 function placeVerb(verb: string, anchor: PlacementAnchor, spec: NodeSpec, placement: Placement): Promise<AuthoredTree> {
   const subject = "flcm." + verb;
   return enterMutatingVerb(verb, async () => {
-    if (anchor !== "currentPage") refuseNullishTarget(anchor.arg, anchor.target, ", or use flcm.render to place on the current page");
+    if (anchor !== "workingPage") refuseNullishTarget(anchor.arg, anchor.target, ", or use flcm.render to place on the working page");
     const tree = compileTree(spec, subject + ".spec");
     const pages = createLoadedPages();
-    const anchorNode = anchor === "currentPage" ? figma.currentPage : await resolveAnchor(anchor.target, placement, pages);
-    if (anchor === "currentPage") await loadPageForWrite(anchorNode, pages);
+    const anchorNode = anchor === "workingPage" ? workingPage() : await resolveAnchor(anchor.target, placement, pages);
+    if (anchor === "workingPage") await loadPageForWrite(anchorNode, pages);
     return { tree, anchorNode, pages, loaded: await loadTreeResources(tree) };
   }, ({ tree, anchorNode, pages, loaded }): PreparedInsert => {
     const dest = destinationOf(subject, anchorNode, placement, pages);
@@ -286,7 +287,7 @@ function placeVerb(verb: string, anchor: PlacementAnchor, spec: NodeSpec, placem
 }
 
 export function render(spec: NodeSpec): Promise<AuthoredTree> {
-  return placeVerb("render", "currentPage", spec, "end");
+  return placeVerb("render", "workingPage", spec, "end");
 }
 export function append(parent: Target, spec: NodeSpec): Promise<AuthoredTree> {
   return placeVerb("append", { arg: "parent", target: parent }, spec, "end");

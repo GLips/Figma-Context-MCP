@@ -688,7 +688,7 @@ function registerCodeModeTools(
         output: PLUGIN_RUN_OUTPUT,
         description: `Capture a PNG of what you've built so you can see it and self-correct. Build → screenshot → look → fix.
 
-Target ONE node, or omit both targets to snapshot the whole current page:
+Target ONE node, or omit both targets to snapshot the whole page the person is viewing:
 - nodeId — a node's id. Copy it from a figma_execute_code result: \`(await flcm.render(tree)).id\`, or a child's \`.id\` in the returned tree.
 - key — a key you authored on a node (\`{ type: "FRAME", key: "card" }\`). An unknown key, or one matching several nodes (duplicating a node copies its key), fails loud rather than guessing.
 
@@ -704,7 +704,7 @@ Returns a PNG image.`,
             .string()
             .optional()
             .describe(
-              "Id of the node to screenshot (from a render handle's .id). Omit both nodeId and key to capture the whole current page.",
+              "Id of the node to screenshot (from a render handle's .id). Omit both nodeId and key to capture the whole page the person is viewing.",
             ),
           key: z
             .string()

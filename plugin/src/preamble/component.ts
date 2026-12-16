@@ -43,6 +43,7 @@ import { loadTreeResources, gateTreeResources, type LoadedTreeResources } from "
 import { enterMutatingVerb, retargetReplacedNode, type VerbResultBuilder } from "./mutation-lock.js";
 import type { ApplySpan } from "./apply-span.js";
 import { assertNodeStillOnCanvas, createLoadedPages, loadPageForWrite, assertPageLoaded } from "./freshness.js";
+import { loadedWorkingPage } from "./working-page.js";
 import { beginMutatingApply } from "./verb-error.js";
 import { growToHoldChildren } from "./sizing-diagnostics.js";
 import { warnings } from "./warnings.js";
@@ -324,6 +325,8 @@ function declareProperties(comp: any, definitions: readonly PreparedDefinition[]
 
 interface PreparedBuiltComponent {
   tree: WriteNode;
+  /** The working page, loaded, for a built root; a live root converts where it stands. */
+  page: PageNode | undefined;
   loaded: LoadedTreeResources;
   bound: BoundWriteNode[];
   options: PreparedOptions;
@@ -331,7 +334,7 @@ interface PreparedBuiltComponent {
 
 interface GatedBuiltComponent {
   tree: WriteNode;
-  /** Where the root lands: the current page for a built root, its own parent for a live one. */
+  /** Where the root lands: the working page for a built root, its own parent for a live one. */
   parent: any;
   place: (node: any) => void;
   resources: RenderResources;
@@ -360,13 +363,15 @@ export function component(specOrTarget: NodeSpec | Target, options?: ComponentOp
     const bound = collectChildBindings(tree, loaded.live.entries);
     assertBindingsResolve(bound, prepared.definitions);
     assertSlotsAreBound(bound, prepared.definitions);
-    return { tree, loaded, bound, options: prepared };
+    const page = tree.liveId === undefined ? await loadedWorkingPage() : undefined;
+    return { tree, page, loaded, bound, options: prepared };
   }, (prepared): GatedBuiltComponent => {
     const resources = gateTreeResources(prepared.tree, prepared.loaded, SUBJECT, { componentRoot: true });
     const live = prepared.tree.liveId !== undefined ? resources.live.get(prepared.tree)! : undefined;
     if (live) assertPromotable(live.node);
-    // A live root converts where it stands; a built one lands on the page as flcm.render's would.
-    const parent = live ? live.node.parent! : figma.currentPage;
+    // A live root converts where it stands; a built one lands on the working page, as flcm.render's would.
+    if (prepared.page) assertNodeStillOnCanvas(prepared.page, SUBJECT);
+    const parent = live ? live.node.parent! : prepared.page!;
     const place = live ? () => {} : (node: any) => parent.appendChild(node);
     return { tree: prepared.tree, parent, place, resources,
       definitions: resolveDefaults(prepared.options.definitions, prepared.bound, resources.instances, resources.live,

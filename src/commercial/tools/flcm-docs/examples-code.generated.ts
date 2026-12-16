@@ -371,10 +371,11 @@ const glass = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.1
 const live = await figma.getNodeByIdAsync(out.id);         // drop out for document ops
 figma.viewport.scrollAndZoomIntoView([live]);
 return out.id;`,
-  pages: `await flcm.page.current();          // { fileName, page: { id, name }, pages: [ … ] } — where am I?
-const { created } = await flcm.page.new("pricing"); // made in the background: the current page stays put
-await flcm.append(created.id, { type: "FRAME", name: "Hero" }); // writes onto the new page, no switch
-await flcm.page.use("pricing");     // switch to one that exists (name or id); never creates`,
+  pages: `await flcm.page.current();          // { fileName, page: { id, name }, viewing?, pages: [ … ] } — where do I work?
+const { created } = await flcm.page.new("pricing"); // made in the background: the working page stays put
+await flcm.append(created.id, { type: "FRAME", name: "Hero" }); // writes onto the new page by id
+await flcm.page.target("pricing");  // work there from now on (name or id); the person's view stays put
+await flcm.page.use("pricing");     // also show it to the person: moves their view, so only when asked`,
   editMany: `const cards = await flcm.find({ type: "FRAME", name: /^Card$/ });
 await flcm.editMany(cards.map((card) => ({ id: card.id, fill: "#F6F7F9", borderRadius: 12 })));`,
   editManySublayers: `const rows = await flcm.find({ type: "INSTANCE", name: "Row" });

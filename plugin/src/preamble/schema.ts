@@ -848,7 +848,7 @@ export interface Flcm {
   // `depth`, only that many levels of children; each node cut there carries `elided.depth`, counting what lies under it.
   get(target: Target, options?: GetOptions): Promise<GetResult>;
   // Locate: every node matching the query, as slim handles (identity + a cheap layout world-model). May be
-  // empty; AND-combines the query keys (default scope: current page). The query is a FILTER, not an
+  // empty; AND-combines the query keys (default scope: the working page). The query is a FILTER, not an
   // address — only `within` takes a target (id/key/handle); the other keys are match conditions, and a
   // bare string is rejected rather than guessed at. Dive into a hit with `get`. The query pre-filters live
   // nodes; a whole-scope simplify supplies predicate shapes and geometry.
@@ -856,9 +856,9 @@ export interface Flcm {
   // Locate exactly one — throws on 0 or >1, naming the count (a blind agent must never silently act on the
   // first of several fuzzy-name matches). Same query+predicate as find.
   findOne(query?: FindQuery, predicate?: ReadPredicate): Promise<SlimHandle>;
-  // The user's current selection, as slim handles (same shape as find) — the on-ramp for "edit the selected …".
+  // The person's current selection, on the page they are viewing, as slim handles (same shape as find) — the on-ramp for "edit the selected …".
   selection(): Promise<SlimHandle[]>;
-  // The prototype of a page or section (the current page when omitted): each screen's links in web
+  // The prototype of a page or section (the working page when omitted): each screen's links in web
   // words, its starting points, dead ends, unreachable screens and broken links. Computed data.
   flow(target?: Target): Promise<PrototypeFlow>;
   // The variables and styles a write can bind: the file's own in full, plus counts of the library tokens
@@ -871,15 +871,18 @@ export interface Flcm {
   // Create or update collections, variables and styles by name, taking what designTokens() lists, and
   // remove tokens. Every refusal comes before the first write.
   defineDesignTokens(definition: DesignTokenDefinition): Promise<DefinedDesignTokens>;
-  // The document verbs — the only words about which PAGE the other verbs act on. Every other verb works
-  // on the current page, so this is how an agent finds out where it is and moves.
+  // The document verbs — the only words about which PAGE the other verbs act on. Verbs without a
+  // parent or `within` work on the session's working page, never on whichever page the person is
+  // viewing, so this is how an agent finds out where it works and points it elsewhere.
   page: {
-    // Where am I: the file name, the current page, and every page in the file.
+    // Where am I: the file name, the working page, the page the person is viewing when it differs, and every page.
     current(): Promise<PageInfo>;
-    // Switch to a page that already exists, by id or name. A miss lists the file's pages; it never creates.
+    // Work on a page that already exists, by id or name, without moving the person's view. A miss lists the file's pages.
+    target(target: string): Promise<PageInfo>;
+    // Show the person an existing page and work on it. Moves their view, so only when they asked to be taken there.
     use(target: string): Promise<PageInfo>;
-    // Make a page in the background: the current page does NOT change. Write onto it by its returned id
-    // (flcm.append(created.id, spec)), or page.use it. Refuses a name the file already uses (so a retry can't mint a twin).
+    // Make a page in the background: the working page does NOT change. page.target it, or write onto it by
+    // its returned id (flcm.append(created.id, spec)). Refuses a name the file already uses (so a retry can't mint a twin).
     new: (name: string) => Promise<PageCreated>;
   };
 }
@@ -898,13 +901,14 @@ interface VerbDoc {
   // The ≤2KB quick-start spelling, when the full signature doesn't fit its budget — written in the
   // same `await flcm.` form as `signature`, since the renderer strips both words from either.
   // `null` means "folded into the PREVIOUS entry's combined spelling": verbs that differ only in
-  // where they place (append/prepend, insertBefore/insertAfter) print as one line. The verb TABLE
+  // where they place (append/prepend, insertBefore/insertAfter) print as one line. It also keeps
+  // page.use out: the quick start teaches page.target, and only the full table offers moving the view. The verb TABLE
   // is unaffected — it always renders the full `signature`.
   quickStart?: string | null;
 }
 
 export const VERBS: VerbDoc[] = [
-  {"category": "render", "signature": "await flcm.render(spec)", "builds": "the spec copied with ids on every node", "args": "Place on the current page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call."},
+  {"category": "render", "signature": "await flcm.render(spec)", "builds": "the spec copied with ids on every node", "args": "Place on the working page; a new root with no left/top lands clear of existing content. An id moves and edits that live node; no id creates. Children follow the same rule. With an id and children, it adds several children to that live node in one call."},
   {"category": "structure", "signature": "await flcm.append(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the last child. Unmentioned live children remain."},
   {"category": "structure", "signature": "await flcm.prepend(parent, spec)", "builds": "the spec copied with ids on every node", "args": "Place as the first child."},
   {"category": "structure", "signature": "await flcm.insertBefore(sibling, spec)", "quickStart": "await flcm.insertBefore/After(sibling, spec)", "builds": "the spec copied with ids on every node", "args": "Place immediately before the sibling."},
@@ -912,7 +916,7 @@ export const VERBS: VerbDoc[] = [
   {"category": "structure", "signature": "await flcm.replace(target, spec)", "builds": "the spec copied with ids on every node", "args": "Place in the target position, then remove the target. New roots inherit omitted placement and size; explicit props win."},
   {"category": "structure", "signature": "await flcm.remove(target)", "builds": "{ removedId, from? } or { absentId }", "args": "Delete the node and subtree. from is the former parent handle, absent for pages. An id or handle naming no live node changes nothing and returns { absentId }, so `for (const id of ids) await flcm.remove(id)` needs no try/catch. A key that matches nothing still throws."},
   {"category": "structure", "signature": "await flcm.clone(target, props?, parent?)", "builds": "the copy's handle", "args": "Faithful live copy, with optional root edits and destination. Keys are cleared. Default destination is the original parent. On a page, with no left/top in props, the copy lands beside what it would cover."},
-  {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the current page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions."},
+  {"category": "component", "signature": "await flcm.component(specOrTarget, options?)", "builds": "the spec copied with ids and root type COMPONENT", "args": "Promote a FRAME to a COMPONENT. A live root stays in place; a new root lands on the working page as render's does. The returned root id is the component id. options declares name, description and propertyDefinitions."},
   {"category": "component", "signature": "await flcm.variants(entries, options)", "builds": "a COMPONENT_SET handle", "args": "Each entry is { component: target, variant: { axis: value } }. options names the set."},
   {"category": "component", "signature": "await flcm.variants.add(set, entries)", "builds": "the new variants' handles, in entry order", "args": "Grow a live set. Each entry is { from: variant, variant: { axis: value } }: a copy of that variant with every binding kept, changing only the axes named. An axis the set lacks is added; existing variants take \"Default\", and the reply names the call that renames it."},
   {"category": "component", "signature": "await flcm.detach(target)", "builds": "a FRAME handle", "args": "Detach an instance. Root and descendant ids change."},
@@ -922,14 +926,15 @@ export const VERBS: VerbDoc[] = [
   {"category": "read", "signature": "await flcm.find(query?, predicate?)", "builds": "slim handles[]", "args": "Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it."},
   {"category": "read", "signature": "await flcm.findOne(query?, predicate?)", "builds": "one slim handle", "args": "Like find; throws unless exactly one matches."},
   {"category": "read", "signature": "await flcm.selection()", "builds": "slim handles[]", "args": "The current selection."},
-  {"category": "read", "signature": "await flcm.flow(target?)", "quickStart": "await flcm.flow(page?)", "builds": "{ scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? }", "args": "The prototype of a page or section, the current page when omitted. Each screen lists its links, such as { from, on: \"click\", go: id, transition: \"push from-right 300ms ease-out\" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow."},
+  {"category": "read", "signature": "await flcm.flow(target?)", "quickStart": "await flcm.flow(page?)", "builds": "{ scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? }", "args": "The prototype of a page or section, the working page when omitted. Each screen lists its links, such as { from, on: \"click\", go: id, transition: \"push from-right 300ms ease-out\" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow."},
   {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height, lines?, oneLineWidth? }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line."},
   {"category": "tokens", "signature": "await flcm.designTokens(from?)", "builds": "{ variables, styles, used, libraries }, { variables, styles } or { variables }", "args": "With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles."},
   {"category": "tokens", "signature": "await flcm.defineDesignTokens(definition)", "builds": "{ collections, variables, styles, removed }", "args": "Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles."},
   {"category": "value", "signature": "flcm.image(url, options?)", "builds": "a paint value", "args": "Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb."},
-  {"category": "page", "signature": "await flcm.page.current()", "builds": "{ fileName, page, pages }", "args": "Current page and available pages."},
-  {"category": "page", "signature": "await flcm.page.use(nameOrId)", "builds": "{ fileName, page, pages }", "args": "Switch to an existing page."},
-  {"category": "page", "signature": "await flcm.page.new(name)", "builds": "{ created, currentPage, note }", "args": "Create a uniquely named page in the background. The current page does not change; write onto the new page with flcm.append(created.id, spec), or flcm.page.use(created.id) to switch."},
+  {"category": "page", "signature": "await flcm.page.current()", "builds": "{ fileName, page, viewing?, pages }", "args": "The session's working page, the page the person is viewing when it is another, and every page."},
+  {"category": "page", "signature": "await flcm.page.target(nameOrId)", "quickStart": "await flcm.page.target(page)", "builds": "{ fileName, page, viewing?, pages }", "args": "Work on an existing page. The person's view does not move."},
+  {"category": "page", "signature": "await flcm.page.use(nameOrId)", "quickStart": null, "builds": "{ fileName, page, viewing?, pages }", "args": "Show the person an existing page and work on it. Moves their view: only when they asked to go there."},
+  {"category": "page", "signature": "await flcm.page.new(name)", "builds": "{ created, page, note }", "args": "Create a uniquely named page in the background. The working page does not change; flcm.page.target(created.id) works on it."},
 ];
 
 // Re-exported for the doc generator: the composition rows and create-only words the runtime gates

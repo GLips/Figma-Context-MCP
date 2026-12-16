@@ -437,12 +437,12 @@ export async function find(query: FindQuery = {}, predicate?: ReadPredicate): Pr
   if (predicate !== undefined && typeof predicate !== "function") throw new FlcmError("authoring", "the predicate (find's second argument) must be a function — got " + showValue(predicate) + ".");
   // A present-but-nullish `within` is almost always an unset variable (`within: copy.id` off a value that has
   // no id). Falling back to the page default would answer with someone else's nodes, so only an ABSENT key
-  // means "the current page".
+  // means "the working page".
   if ("within" in query && query.within == null) {
     throw new FlcmError(
       "authoring",
       `got ${showValue(query.within)}, which usually means an unset variable. Pass a container target ` +
-        "(id, flcm/key or a handle), or omit within to search the current page.",
+        "(id, flcm/key or a handle), or omit within to search the working page.",
       { path: "within" },
     );
   }

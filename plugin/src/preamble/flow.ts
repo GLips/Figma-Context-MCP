@@ -14,6 +14,7 @@
 // Figma's Trigger page says ("stored in milliseconds", text it shares with REST): a stored 1.8 shows
 // as 1800ms in the panel (scripts/probes/flow.ts). Each is a float32, so 0.3 reads 0.30000001.
 import { sceneFigma as figma } from "./scene-access.js";
+import { workingPage } from "./working-page.js";
 import { resolveTarget } from "./target.js";
 import { FlcmError } from "./flcm-error.js";
 import {
@@ -26,7 +27,7 @@ type FlowScopeNode = PageNode | SectionNode;
 type ReactingNode = SceneNode & ReactionMixin;
 
 export async function flow(target?: Target): Promise<PrototypeFlow> {
-  const scope = target === undefined ? figma.currentPage : await flowScope(target);
+  const scope = target === undefined ? workingPage() : await flowScope(target);
   const page = pageOf(scope);
   await page.loadAsync();
 
@@ -109,7 +110,7 @@ async function flowScope(target: Target): Promise<FlowScopeNode> {
   if (node.type === "PAGE" || node.type === "SECTION") return node;
   throw new FlcmError(
     "authoring",
-    `a prototype flow is read over a page or a section, not a ${node.type} (${JSON.stringify(node.name)}, ${node.id}). Pass its section or page, or nothing for the current page.`,
+    `a prototype flow is read over a page or a section, not a ${node.type} (${JSON.stringify(node.name)}, ${node.id}). Pass its section or page, or nothing for the working page.`,
   );
 }
 
