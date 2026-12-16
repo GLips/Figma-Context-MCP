@@ -70,6 +70,41 @@ test("processImageBytes passes an in-bounds image through byte-for-byte", async 
   );
 });
 
+// A GIF with `frames` 1×1 images on a width×height screen: Figma's animation budget counts the
+// screen, so a tiny file can cross it.
+function makeAnimatedGif(width: number, height: number, frames: number): Uint8Array {
+  const u16 = (n: number) => [n & 0xff, n >> 8];
+  const frame = [
+    ...[0x21, 0xf9, 0x04, 0x00, 0x0a, 0x00, 0x00, 0x00], // graphic control: 100 ms delay
+    ...[0x2c, 0, 0, 0, 0, ...u16(1), ...u16(1), 0x00], // a 1×1 image at the origin
+    ...[0x02, 0x02, 0x44, 0x01, 0x00], // its LZW data
+  ];
+  return new Uint8Array([
+    ...new TextEncoder().encode("GIF89a"),
+    ...u16(width),
+    ...u16(height),
+    ...[0x80, 0x00, 0x00, 0, 0, 0, 0xff, 0xff, 0xff], // two-colour global table
+    ...Array.from({ length: frames }, () => frame).flat(),
+    0x3b,
+  ]);
+}
+
+test("processImageBytes passes an animated GIF within Figma's budget through untouched", async () => {
+  const gif = makeAnimatedGif(1000, 1000, 50);
+  assert.deepEqual(Buffer.from(await processImageBytes(gif), "base64"), Buffer.from(gif));
+});
+
+test("processImageBytes refuses an animated GIF Figma would flatten to its first frame", async () => {
+  await assert.rejects(
+    () => processImageBytes(makeAnimatedGif(1000, 1000, 51)),
+    /1000×1000 with 51 frames: 51\.0 megapixels .* Figma keeps a GIF animated only up to 50 megapixels/,
+  );
+  await assert.rejects(
+    () => processImageBytes(makeAnimatedGif(5000, 10, 2)),
+    /animated and 5000×10, over the 4096px .* keep only its first frame/,
+  );
+});
+
 test("processImageBytes downscales an oversize image's longest side to the 4096 cap", async () => {
   // 5000x2000 → longest side clamped to 4096, aspect ratio preserved.
   const b64 = await processImageBytes(await makePng(5000, 2000));

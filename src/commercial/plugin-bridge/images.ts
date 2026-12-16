@@ -61,9 +61,67 @@ function detectImageType(bytes: Uint8Array): ImageType | null {
   return null;
 }
 
+// Figma keeps a GIF animated only up to 50 megapixels counted across its frames (width × height ×
+// frames); over that it stores the first frame as a PNG and says nothing. Figma states the budget for
+// Sites; createImage was seen keeping it in a real deck (fig-216), with GIFs of 39–46 MP staying
+// animated and 65–268 MP ones coming back as PNG.
+const MAX_ANIMATED_GIF_PIXELS = 50_000_000;
+
+// How many images a GIF holds, by walking its blocks — no decode. A truncated or malformed stream
+// counts the frames it got through: Figma is the one that refuses a broken GIF.
+function countGifFrames(bytes: Uint8Array): number {
+  const colorTableBytes = (flags: number) => (flags & 0x80 ? 3 * 2 ** ((flags & 0x07) + 1) : 0);
+  const skipSubBlocks = (at: number) => {
+    let i = at;
+    while (i < bytes.length && bytes[i] !== 0) i += bytes[i] + 1;
+    return i + 1;
+  };
+  let frames = 0;
+  let i = 13 + colorTableBytes(bytes[10]);
+  while (i < bytes.length) {
+    const block = bytes[i];
+    if (block === 0x21) {
+      i = skipSubBlocks(i + 2);
+    } else if (block === 0x2c) {
+      frames++;
+      // Image descriptor (10 bytes), its local color table, the LZW code size byte, then the data.
+      i = skipSubBlocks(i + 10 + colorTableBytes(bytes[i + 9]) + 1);
+    } else {
+      break; // 0x3B ends the stream; anything else is no GIF block, so nothing after it is a frame.
+    }
+  }
+  return frames;
+}
+
+// An animated GIF reaches Figma byte-for-byte or not at all: a downscale re-encodes it through jimp,
+// which keeps one frame, and Figma flattens one over its budget. Either way the animation would be lost
+// with no word, so both are refused, naming the numbers and the fix.
+function assertGifStaysAnimated(
+  { width, height }: { width: number; height: number },
+  frames: number,
+) {
+  const shrink =
+    "Re-encode it smaller: fewer frames (a lower frame rate or a shorter clip) or a smaller size, " +
+    "for example with ffmpeg";
+  if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
+    throw new Error(
+      `the GIF is animated and ${width}×${height}, over the ${MAX_DIMENSION}px Figma takes, and ` +
+        `scaling it down would keep only its first frame. ${shrink}`,
+    );
+  }
+  const pixels = width * height * frames;
+  if (pixels > MAX_ANIMATED_GIF_PIXELS) {
+    throw new Error(
+      `the GIF is animated, ${width}×${height} with ${frames} frames: ${(pixels / 1e6).toFixed(1)} ` +
+        `megapixels counted as width × height × frames. Figma keeps a GIF animated only up to ` +
+        `${MAX_ANIMATED_GIF_PIXELS / 1e6} megapixels, and stores a bigger one as a still of its first frame. ${shrink}`,
+    );
+  }
+}
+
 // Validate the payload type by magic bytes and downscale to the 4096px cap. Only re-encodes when a downscale
-// actually happens — an in-bounds image passes through byte-for-byte, preserving its format (and a GIF's
-// animation, which a jimp round-trip would flatten). Split from the fetch so it's unit-testable off-network.
+// actually happens — an in-bounds image passes through byte-for-byte, preserving its format. Split from
+// the fetch so it's unit-testable off-network.
 export async function processImageBytes(bytes: Uint8Array, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted();
   const type = detectImageType(bytes);
@@ -81,14 +139,22 @@ export async function processImageBytes(bytes: Uint8Array, signal?: AbortSignal)
   }
 
   const buffer = Buffer.from(bytes);
+  if (type === "image/gif") {
+    const frames = countGifFrames(bytes);
+    // Never decoded: it can't be re-encoded without losing frames, so there is nothing to decode for.
+    if (frames > 1) {
+      assertGifStaysAnimated(dims, frames);
+      return buffer.toString("base64");
+    }
+  }
   const image = await Jimp.fromBuffer(buffer);
   signal?.throwIfAborted();
   const { width, height } = image;
   if (width <= MAX_DIMENSION && height <= MAX_DIMENSION) {
     return buffer.toString("base64");
   }
-  // Scale the longer side to the cap; jimp derives the other side to preserve aspect ratio. A downscaled GIF
-  // flattens to its first frame — acceptable for an oversize animation, which is an exotic case.
+  // Scale the longer side to the cap; jimp derives the other side to preserve aspect ratio. Only a
+  // still GIF gets here, and it becomes a PNG.
   const resized =
     width >= height ? image.resize({ w: MAX_DIMENSION }) : image.resize({ h: MAX_DIMENSION });
   const encoded = await resized.getBuffer(type === "image/gif" ? "image/png" : type);
