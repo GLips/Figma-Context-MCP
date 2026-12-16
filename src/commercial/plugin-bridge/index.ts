@@ -10,6 +10,7 @@ import { startUploadEndpoint, type UploadEndpoint } from "./upload-endpoint.js";
 import { createContainedFileReader, type ContainedFileReader } from "./contained-file.js";
 import { IMAGE_MEDIA } from "./images.js";
 import { createMediaSourceFetcher } from "./media-sources.js";
+import { createVideosCapability, VIDEO_MEDIA } from "./videos.js";
 import { createSavedScriptReader } from "./saved-script.js";
 import { ImageByteCache, createImagesCapability } from "./image-requests.js";
 import { createCommentPinsCapability } from "./comment-pins.js";
@@ -138,6 +139,9 @@ export function startPluginBridge({
   const syncOwnerWriteAccess = (link: PluginLink, options?: { force: boolean }) => {
     if (link.owner) inBackground(writeAccess.syncWriteAccess(link.owner, options));
   };
+  const uploadSource = acceptUploads
+    ? { store: uploads, port: () => uploadEndpoint?.port ?? null }
+    : null;
   const bridge: PluginBridge = new PluginBridge({
     framelinkOrigin,
     events: {
@@ -158,13 +162,13 @@ export function startPluginBridge({
       [
         "images.fetch",
         createImagesCapability({
-          fetchImage: createMediaSourceFetcher(IMAGE_MEDIA, {
-            uploads: acceptUploads
-              ? { store: uploads, port: () => uploadEndpoint?.port ?? null }
-              : null,
-          }),
+          fetchImage: createMediaSourceFetcher(IMAGE_MEDIA, { uploads: uploadSource }),
           cache: new ImageByteCache(),
         }),
+      ],
+      [
+        "videos.fetch",
+        createVideosCapability(createMediaSourceFetcher(VIDEO_MEDIA, { uploads: uploadSource })),
       ],
       ["comments.pins", createCommentPinsCapability()],
     ]),

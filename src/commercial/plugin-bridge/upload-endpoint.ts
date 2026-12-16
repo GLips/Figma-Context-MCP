@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The HTTP front door to image intake: `POST /uploads` with raw image bytes, answered with a handle.
+// The HTTP front door to media intake: `POST /uploads` with raw image or video bytes, answered with a handle.
 // It listens on its own ephemeral loopback port, not the WS relay's: the relay admits `Origin: null`
 // for the plugin iframe, and this route must refuse every browser, so the two don't share a policy.
 //
@@ -26,8 +26,12 @@ import {
 } from "~/utils/local-listener.js";
 import { resolveStateDir, writePrivateFileAtomic } from "~/commercial/state-dir.js";
 import { canonicalProjectPath } from "./project.js";
-import { UploadIntakeError, tooLarge, type MediaUploadStore } from "./media-intake.js";
-import { MAX_IMAGE_BYTES } from "./images.js";
+import {
+  MAX_UPLOAD_BYTES,
+  UploadIntakeError,
+  tooLarge,
+  type MediaUploadStore,
+} from "./media-intake.js";
 
 export const UPLOAD_PATH = "/uploads";
 const CAPABILITY_TTL_MS = 10 * 60 * 1000;
@@ -123,7 +127,7 @@ export async function startUploadEndpoint({
   server.unref();
   const removeRecord = (): void => rmSync(recordFile, { force: true });
   process.once("exit", removeRecord);
-  Logger.log(`Image upload endpoint listening on http://127.0.0.1:${port}${UPLOAD_PATH}`);
+  Logger.log(`Upload endpoint listening on http://127.0.0.1:${port}${UPLOAD_PATH}`);
 
   return {
     port,
@@ -185,7 +189,7 @@ async function serveUpload(
   }
   // An early refusal for an honest oversized declaration; the streamed cap is what actually binds.
   const declared = Number(headers["content-length"]);
-  if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
     const { message, status } = tooLarge();
     return refuse(req, res, status, message);
   }
@@ -198,7 +202,7 @@ async function serveUpload(
     if (err instanceof UploadIntakeError) return refuse(req, res, err.status, err.message);
     // The sender hung up mid-body: nobody is left to answer.
     if (req.destroyed) return;
-    Logger.log(`Image upload failed: ${err instanceof Error ? err.message : String(err)}`);
+    Logger.log(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
     refuse(req, res, 500, "the upload failed on the server");
   }
 }
@@ -273,7 +277,7 @@ function isProcessAlive(pid: number): boolean {
     return true;
   } catch {
     // EPERM included: the record is this user's, so a pid owned by someone else was reused after
-    // our server died, and its listener is not ours to send images to.
+    // our server died, and its listener is not ours to send files to.
     return false;
   }
 }

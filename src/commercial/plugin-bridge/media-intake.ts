@@ -13,7 +13,9 @@
 // have been SUBMITTED naming it (ChannelRunContext.uploadHandles), which the untrusted plugin can't
 // forge, so a plugin that saw a handle in one run's code can't replay it in another run.
 import { createHash, randomBytes } from "node:crypto";
-import { MAX_IMAGE_BYTES, processImageBytes } from "./images.js";
+import { IMAGE_MEDIA } from "./images.js";
+import type { MediaKind } from "./media-sources.js";
+import { detectVideoType, VIDEO_MEDIA } from "./videos.js";
 
 const HANDLE_PREFIX = "flcm-upload:";
 // 32 random bytes in unpadded base64url is exactly 43 characters; the lookarounds keep a longer
@@ -63,12 +65,13 @@ export function uploadHandlesNamedIn(code: string): ReadonlySet<string> {
 }
 
 interface StoredUpload {
+  kind: MediaKind;
   base64: string;
   expiresAt: number;
 }
 
 export type UploadRedemption =
-  | { base64: string }
+  | { kind: MediaKind; base64: string }
   | { refused: "not-named-in-script" | "unknown-or-expired" };
 
 export interface IssuedUpload {
@@ -82,7 +85,7 @@ export interface IssuedUpload {
  */
 export async function readCappedStream(
   chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
-  maxBytes: number = MAX_IMAGE_BYTES,
+  maxBytes: number = MAX_UPLOAD_BYTES,
 ): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   let total = 0;
@@ -94,11 +97,14 @@ export async function readCappedStream(
   return Buffer.concat(parts, total);
 }
 
-export function tooLarge(maxBytes: number = MAX_IMAGE_BYTES): UploadIntakeError {
-  return new UploadIntakeError(`the image is over the ${maxBytes}-byte upload cap`, 413);
+export function tooLarge(maxBytes: number = MAX_UPLOAD_BYTES): UploadIntakeError {
+  return new UploadIntakeError(`the file is over the ${maxBytes}-byte upload cap`, 413);
 }
 
-/** One per server process, shared by every upload front door and the images capability. */
+/** The most bytes any upload may carry: a video's cap, the larger one. Each kind's own cap binds after. */
+export const MAX_UPLOAD_BYTES = Math.max(IMAGE_MEDIA.maxBytes, VIDEO_MEDIA.maxBytes);
+
+/** One per server process, shared by every upload front door and the media capabilities. */
 export class MediaUploadStore {
   private readonly uploads = new Map<string, StoredUpload>();
   private storedChars = 0;
@@ -107,9 +113,9 @@ export class MediaUploadStore {
   constructor(private readonly now: () => number = Date.now) {}
 
   /**
-   * Validate and decode an upload, then issue its handle. The stream is read under the byte cap and
-   * the bytes go through the same pipeline as every other image source (magic bytes, header pixel cap,
-   * decode, downscale), so a handle only ever names bytes flcm.image could have loaded anyway.
+   * Validate an upload, then issue its handle. The stream is read under the byte cap, its leading
+   * bytes say whether it is a video or an image, and it goes through that kind's policy like every
+   * other source of it, so a handle only ever names bytes flcm.image or flcm.video could have loaded.
    */
   async intake(chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>): Promise<IssuedUpload> {
     if (this.intakesInFlight >= MAX_CONCURRENT_INTAKES) {
@@ -121,13 +127,20 @@ export class MediaUploadStore {
     this.intakesInFlight++;
     try {
       const bytes = await readCappedStream(chunks);
+      const policy = detectVideoType(bytes) ? VIDEO_MEDIA : IMAGE_MEDIA;
+      if (bytes.length > policy.maxBytes) {
+        throw new UploadIntakeError(
+          `the ${policy.kind} is over the ${policy.maxBytes}-byte cap for ${policy.kind}s`,
+          413,
+        );
+      }
       let base64: string;
       try {
-        base64 = await processImageBytes(bytes);
+        base64 = await policy.process(bytes);
       } catch (err) {
         throw new UploadIntakeError(err instanceof Error ? err.message : String(err), 400);
       }
-      return this.issue(base64);
+      return this.issue(policy.kind, base64);
     } finally {
       this.intakesInFlight--;
     }
@@ -144,10 +157,10 @@ export class MediaUploadStore {
     this.pruneExpired();
     const stored = this.uploads.get(digest(handle));
     if (!stored) return { refused: "unknown-or-expired" };
-    return { base64: stored.base64 };
+    return { kind: stored.kind, base64: stored.base64 };
   }
 
-  private issue(base64: string): IssuedUpload {
+  private issue(kind: MediaKind, base64: string): IssuedUpload {
     this.pruneExpired();
     if (
       this.uploads.size >= MAX_STORED_HANDLES ||
@@ -161,7 +174,7 @@ export class MediaUploadStore {
     }
     const handle = HANDLE_PREFIX + randomBytes(32).toString("base64url");
     const expiresAt = this.now() + UPLOAD_TTL_MS;
-    this.uploads.set(digest(handle), { base64, expiresAt });
+    this.uploads.set(digest(handle), { kind, base64, expiresAt });
     this.storedChars += base64.length;
     return { handle, expiresAt };
   }

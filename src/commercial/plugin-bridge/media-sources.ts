@@ -142,8 +142,14 @@ export function createMediaSourceFetcher(
       );
     }
     const redemption = uploads.store.redeem(source, run.uploadHandles);
-    if ("base64" in redemption) return redemption.base64;
     const handle = `the upload handle ${JSON.stringify(source)}`;
+    if ("base64" in redemption) {
+      if (redemption.kind === kind) return redemption.base64;
+      throw new CapabilityFailure(
+        "authoring",
+        `${handle} holds ${redemption.kind === "video" ? "a video" : "an image"}, not ${kind === "video" ? "a video" : "an image"}. Pass it to flcm.${redemption.kind} instead.`,
+      );
+    }
     if (redemption.refused === "not-named-in-script") {
       throw new CapabilityFailure(
         "authoring",

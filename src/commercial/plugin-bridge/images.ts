@@ -16,6 +16,7 @@ import gif from "@jimp/js-gif";
 import * as resize from "@jimp/plugin-resize";
 import { readRasterDimensions } from "~/utils/raster-header.js";
 import type { MediaPolicy } from "./media-sources.js";
+import { detectVideoType } from "./videos.js";
 
 const Jimp = createJimp({ formats: [png, jpeg, gif], plugins: [resize.methods] });
 
@@ -37,7 +38,7 @@ type ImageType = "image/png" | "image/jpeg" | "image/gif";
 // Verify the payload is really a raster we support by its leading magic bytes — never by the url extension
 // or a server-supplied Content-Type, both attacker-controlled. A url that 200s with an HTML error page or a
 // disguised payload fails here instead of reaching figma.createImage as garbage.
-function detectImageType(bytes: Uint8Array): ImageType | null {
+export function detectImageType(bytes: Uint8Array): ImageType | null {
   if (
     bytes.length >= 8 &&
     bytes[0] === 0x89 &&
@@ -102,7 +103,7 @@ function assertGifStaysAnimated(
 ) {
   const shrink =
     "Re-encode it smaller: fewer frames (a lower frame rate or a shorter clip) or a smaller size, " +
-    "for example with ffmpeg";
+    "for example with ffmpeg, or place the clip as video with flcm.video";
   if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
     throw new Error(
       `the GIF is animated and ${width}×${height}, over the ${MAX_DIMENSION}px Figma takes, and ` +
@@ -125,7 +126,13 @@ function assertGifStaysAnimated(
 export async function processImageBytes(bytes: Uint8Array, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted();
   const type = detectImageType(bytes);
-  if (!type) throw new Error("payload is not a PNG, JPEG, or GIF (magic-byte check failed)");
+  if (!type) {
+    throw new Error(
+      detectVideoType(bytes)
+        ? "the file is a video, not an image. Place it with flcm.video instead"
+        : "payload is not a PNG, JPEG, or GIF (magic-byte check failed)",
+    );
+  }
 
   // Reject a decompression bomb from its header before jimp allocates the raster (see MAX_PIXELS).
   // Fail closed: an image whose header can't vouch for its size is one the cap can't bound.

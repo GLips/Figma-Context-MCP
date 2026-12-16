@@ -8,7 +8,7 @@ import { open } from "node:fs/promises";
 import { request } from "node:http";
 import { relative, isAbsolute } from "node:path";
 import { UsageError } from "~/config.js";
-import { MAX_IMAGE_BYTES } from "~/commercial/plugin-bridge/images.js";
+import { MAX_UPLOAD_BYTES } from "~/commercial/plugin-bridge/media-intake.js";
 import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/media-intake.js";
 import {
   listUploadEndpoints,
@@ -25,18 +25,19 @@ export const uploadCommand = defineCliCommand(
   command({
     name: "upload",
     strictFlags: true,
-    parameters: ["<image>"],
+    parameters: ["<file>"],
     help: buildCommandHelp({
       name: "upload",
-      summary: "Hand a local image to the running Framelink server for flcm.image",
-      details: `Reads a PNG, JPEG or GIF with your own permissions and sends its bytes to the Framelink MCP
-server running for this project, which prints a handle on stdout. Pass the handle to flcm.image in
-place of a path, written literally in the script that uses it. Use this for a file outside the
+      summary:
+        "Hand a local image or video to the running Framelink server for flcm.image or flcm.video",
+      details: `Reads a PNG, JPEG or GIF image, or an MP4, MOV or WebM video, with your own permissions and sends
+its bytes to the Framelink MCP server running for this project, which prints a handle on stdout. Pass
+the handle to flcm.image (or flcm.video, for a video) in place of a path, written literally in the script that uses it. Use this for a file outside the
 server's asset root. Handles last ${UPLOAD_TTL_MS / 60_000} minutes and work only on the server that issued them.
 
 With several servers running, the one started in this directory or above it is chosen; --port picks
 one when that is ambiguous.`,
-      exampleArgs: ["~/Downloads/photo.png", "hero.jpg --port 53123"],
+      exampleArgs: ["~/Downloads/photo.png", "demo.mp4 --port 53123"],
     }),
     flags: {
       port: {
@@ -46,11 +47,11 @@ one when that is ambiguous.`,
       },
     },
   }),
-  // No MCP twin: an agent with only MCP sends image bytes inline, never a file of its own.
+  // No MCP twin: an agent with only MCP sends media bytes inline, never a file of its own.
   (argv, { observe }) =>
     observe("cli_upload", captureObservedCall, async (call: OperationCall<ToolEventProperties>) => {
       try {
-        const handle = await runUpload(argv._.image, argv.flags);
+        const handle = await runUpload(argv._.file, argv.flags);
         call.record({ outcome: "uploaded" });
         process.stdout.write(handle + "\n");
         return 0;
@@ -73,10 +74,10 @@ export async function runUpload(
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new UsageError(`${file} is not a regular file.`);
-    if (stat.size > MAX_IMAGE_BYTES) {
-      throw new UsageError(`${file} is ${stat.size} bytes, over the ${MAX_IMAGE_BYTES}-byte cap.`);
+    if (stat.size > MAX_UPLOAD_BYTES) {
+      throw new UsageError(`${file} is ${stat.size} bytes, over the ${MAX_UPLOAD_BYTES}-byte cap.`);
     }
-    const issued = await postImage(
+    const issued = await postUpload(
       endpoint,
       createReadStream("", { fd: handle, autoClose: false }),
     );
@@ -134,7 +135,7 @@ function list(records: UploadEndpointRecord[]): string {
  * node:http rather than fetch on purpose: fetch adds Sec-Fetch-* headers, which the endpoint refuses
  * as a browser request.
  */
-function postImage(
+function postUpload(
   endpoint: UploadEndpointRecord,
   body: NodeJS.ReadableStream,
 ): Promise<{ handle: string; expiresAt: number }> {

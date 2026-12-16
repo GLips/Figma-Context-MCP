@@ -17,8 +17,8 @@ import {
   MediaUploadStore,
   UPLOAD_TTL_MS,
   uploadHandlesNamedIn,
+  MAX_UPLOAD_BYTES,
 } from "~/commercial/plugin-bridge/media-intake.js";
-import { MAX_IMAGE_BYTES } from "~/commercial/plugin-bridge/images.js";
 import {
   listUploadEndpoints,
   startUploadEndpoint,
@@ -31,7 +31,11 @@ import type { ChannelRunContext, PluginBridge } from "~/commercial/plugin-bridge
 import { executePluginCode } from "~/commercial/plugin-bridge/execution.js";
 import { mintExecutionId } from "~/commercial/execution-id.js";
 import { IMAGE_MEDIA } from "~/commercial/plugin-bridge/images.js";
-import { createMediaSourceFetcher } from "~/commercial/plugin-bridge/media-sources.js";
+import {
+  createMediaSourceFetcher,
+  type MediaPolicy,
+} from "~/commercial/plugin-bridge/media-sources.js";
+import { VIDEO_MEDIA } from "~/commercial/plugin-bridge/videos.js";
 import {
   createTestWriteAccess,
   targetedTestCall,
@@ -99,8 +103,12 @@ const capabilityHeaders = () => ({
  * Submit `code` the way figma_execute_code does, and during the run ask for `source` the way the
  * plugin's images.fetch would — so the grant comes from the real submission path, not a hand-built set.
  */
-async function fetchDuringRun(code: string, source: string): Promise<string> {
-  const fetchImage = createMediaSourceFetcher(IMAGE_MEDIA, {
+async function fetchDuringRun(
+  code: string,
+  source: string,
+  policy: MediaPolicy = IMAGE_MEDIA,
+): Promise<string> {
+  const fetchImage = createMediaSourceFetcher(policy, {
     uploads: { store, port: () => endpoint.port },
   });
   let fetched: Promise<string> | undefined;
@@ -171,13 +179,38 @@ test("a browser-origin request is refused before the capability is even checked"
 
 test("an upload over the byte cap is refused while streaming, without a declared length", async () => {
   const chunk = new Uint8Array(1024 * 1024);
-  const chunks = Array.from({ length: MAX_IMAGE_BYTES / chunk.length + 1 }, () => chunk);
+  const chunks = Array.from({ length: MAX_UPLOAD_BYTES / chunk.length + 1 }, () => chunk);
   const { status, body } = await post(
     { ...capabilityHeaders(), "Transfer-Encoding": "chunked" },
     chunks,
   );
   expect(status).toBe(413);
   expect(body.error).toMatch(/upload cap/);
+});
+
+test("an uploaded clip loads only as a video, and its handle names flcm.video to flcm.image", async () => {
+  const clip = new Uint8Array([
+    0,
+    0,
+    0,
+    0x14,
+    ...new TextEncoder().encode("ftypisom"),
+    0,
+    0,
+    2,
+    0,
+    0,
+    0,
+    0,
+    0,
+  ]);
+  const { handle } = await store.intake([clip]);
+  const code = `flcm.video("${handle}")`;
+  const bytes = Buffer.from(await fetchDuringRun(code, handle, VIDEO_MEDIA), "base64");
+  expect(bytes).toEqual(Buffer.from(clip));
+  await expect(fetchDuringRun(code, handle)).rejects.toThrow(
+    `the upload handle "${handle}" holds a video, not an image. Pass it to flcm.video instead.`,
+  );
 });
 
 test("a handle stops working once it expires", async () => {
