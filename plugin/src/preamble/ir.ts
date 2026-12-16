@@ -161,12 +161,16 @@ export interface WriteImageHash extends WriteImageAdjustments {
   scalingFactor?: number;
 }
 export type WriteImage = WriteImageUrl | WriteImageHash;
+// ---- Video paint currency: an image's twin, whose bytes Figma uploads with createVideoAsync before
+// the verb writes (media-prefetch.ts), so by paint time it names a videoHash. Only a source url, never
+// a hash: no read prints a video fill to paste back. ----
+export interface WriteVideo extends WriteImageAdjustments { kind: "video"; url: string; scaleMode: ImageScaleMode }
 /**
  * A Figma-native paint pasted with `visible: false`. It lands hidden, so it stays editable in Figma.
  * Only a native paint spells one, so it never names a url image (nothing to prefetch).
  */
 export interface WriteHiddenPaint { kind: "hidden"; paint: CssPaint | WriteBoundSolid | WriteImageHash }
-export type WritePaint = CssPaint | WriteBoundSolid | WriteImage | WriteHiddenPaint;
+export type WritePaint = CssPaint | WriteBoundSolid | WriteImage | WriteVideo | WriteHiddenPaint;
 
 // A node's (or run's) paint for ONE slot: an ordered stack, TOP FIRST — index 0 paints over index 1 —
 // which is CSS order and exactly the order a read emits, so a `get` result pastes straight back. A
@@ -210,7 +214,7 @@ export interface ReadImageFill {
 }
 // A solid whose color is a variable — the read's spelling when a bound solid carries its own opacity or blend.
 interface BoundSolidFill { type: "SOLID"; color: VariableInput; opacity?: number; blendMode?: string }
-export type FillLeaf = string | WriteGradientFill | ReadSolidFill | BoundSolidFill | ReadImageFill | VariableInput | WriteImageUrl;
+export type FillLeaf = string | WriteGradientFill | ReadSolidFill | BoundSolidFill | ReadImageFill | VariableInput | WriteImageUrl | WriteVideo;
 // A paint slot takes one leaf, or an ARRAY of them — a paint stack, top first, the same order a read
 // emits (WritePaintStack). The composite this exists for is a photograph under a legibility scrim:
 // `fill: ["linear-gradient(…)", flcm.image(url)]`.

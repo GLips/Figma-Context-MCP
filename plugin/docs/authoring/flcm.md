@@ -240,6 +240,7 @@ The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`
 | `await flcm.designTokens(from?)` | { variables, styles, used, libraries }, { variables, styles } or { variables } | With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles. |
 | `await flcm.defineDesignTokens(definition)` | { collections, variables, styles, removed } | Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles. |
 | `flcm.image(url, options?)` | a paint value | Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb. |
+| `flcm.video(src, options?)` | a paint value | Video fill from an MP4, MOV or WebM: a path under the asset root, an upload handle, or an https url. Options: scaleMode, opacity, rotation, filters, blendMode. The mutation verb uploads it to Figma before it writes. |
 | `await flcm.page.current()` | { fileName, page, pages } | Current page and available pages. |
 | `await flcm.page.use(nameOrId)` | { fileName, page, pages } | Switch to an existing page. |
 | `await flcm.page.new(name)` | { created, currentPage, note } | Create a uniquely named page in the background. The current page does not change; write onto the new page with flcm.append(created.id, spec), or flcm.page.use(created.id) to switch. |
@@ -534,7 +535,7 @@ if (done) {
 } // not there any more: leave the node alone and say so in chat
 ```
 
-## Values — colors, gradients, images, effects, tokens, vector art
+## Values — colors, gradients, images, video, effects, tokens, vector art
 
 ### The CSS subset
 
@@ -656,6 +657,29 @@ An `imageRef` identifies an existing image in this file and can be reused, for e
 | `rotation` | 0 \| 90 \| 180 \| 270 | Turns the image inside the node in quarter turns. Default 0. |
 | `filters` | { exposure?, contrast?, saturation?, temperature?, tint?, highlights?, shadows? } | Figma's image adjustments, each -1 to 1 (0 is untouched). Unnamed ones stay 0. |
 | `blendMode` | "multiply" \| "screen" \| "overlay" \| … (CSS blend name) | How this paint blends with the paints beneath it — a CSS blend name, as in mixBlendMode. Default "normal". |
+
+### Video
+
+`flcm.video(src, opts?)` is a paint value like `flcm.image`: an MP4, MOV or WebM clip that plays as the fill of any shape. `src` takes the same three forms as an image's (an https url, a path under the asset root, an `upload` handle), and the server loads it the same way, so the clip's bytes never pass through your script.
+
+```js
+await flcm.edit(heroId, { fill: flcm.video("clips/demo.mp4", { scaleMode: "FIT" }) });
+```
+
+- **Figma decides whether a file takes video.** It adds video only to files in a paid team (Professional, Organization or Education), never in a Starter team or drafts outside one. When Figma refuses, the verb fails quoting Figma's reason before it writes anything.
+- **A clip is at most 74 MB** on the way to the plugin (Figma's own limit is 100 MB). Shrink a bigger one first, for example with `ffmpeg -i in.mov -vf scale=-2:1080 -c:v libx264 -crf 26 -an out.mp4`.
+- **A read shows no video fill.** `get` leaves video paints out, so check a placed video with a screenshot.
+- A paint style can't hold a video; put it on the layer.
+
+#### flcm.video opts
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `opacity` | number (0–1) | Paint opacity, 0–1, independent of the node's own opacity. Default 1. |
+| `filters` | { exposure?, contrast?, saturation?, temperature?, tint?, highlights?, shadows? } | Figma's image adjustments, each -1 to 1 (0 is untouched). Unnamed ones stay 0. |
+| `blendMode` | "multiply" \| "screen" \| "overlay" \| … (CSS blend name) | How this paint blends with the paints beneath it — a CSS blend name, as in mixBlendMode. Default "normal". |
+| `scaleMode` | "FILL" \| "FIT" \| "CROP" \| "TILE" | How the video maps into the node box. Default "FILL" (cover). "FIT" contains it, "CROP" uses the crop transform, "TILE" repeats it. |
+| `rotation` | 0 \| 90 \| 180 \| 270 | Turns the video inside the node in quarter turns. Default 0. |
 
 ### Effects
 

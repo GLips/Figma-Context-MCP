@@ -126,10 +126,11 @@ interface AskedPaints { paints: readonly ScenePaint[]; hashKnown: readonly boole
 
 // The authored stack as Figma would store it on a node of `box`, through the conversion the write
 // used. A url image's hash is minted by the write that fetches it, so the request can't name it. A
-// hidden paint is left out: neither side's printed form shows one.
+// hidden paint is left out: neither side's printed form shows one. So is a video: the read decodes
+// none (node-to-snapshot.ts), so the held side never shows it either.
 function askedPaints(paints: readonly ObligedPaint[], box: PaintBox): AskedPaints {
   const asked = paints.flatMap((paint): { paint: ScenePaint; hashKnown: boolean }[] => {
-    if (paint.kind === "hidden") return [];
+    if (paint.kind === "hidden" || paint.kind === "video") return [];
     if (paint.kind === "image") {
       const hash = "hash" in paint ? paint.hash : null;
       const tile = "hash" in paint && paint.scalingFactor != null ? { scalingFactor: paint.scalingFactor } : {};

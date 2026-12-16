@@ -44,6 +44,7 @@ import {
   VECTOR_INTRO,
   PAINT_INTRO,
   IMAGE_INTRO,
+  VIDEO_INTRO,
   EFFECTS_INTRO,
   TOKENS,
   RENDER_KEYS,
@@ -398,13 +399,14 @@ const SECTION_CONTENT: Record<FlcmReferenceSection, SectionContent> = {
       `${propTable(FIELD_GROUPS.annotation)}\n\n${annotationsReference(channel.commentsHowTo)}`,
   },
   values: {
-    title: "Values — colors, gradients, images, effects, tokens, vector art",
+    title: "Values — colors, gradients, images, video, effects, tokens, vector art",
     blurb:
-      "the CSS subset (colors, gradients), paint stacks, flcm.image, effects (CSS and beyond), variable and style references, and svg/path vector art",
+      "the CSS subset (colors, gradients), paint stacks, flcm.image, flcm.video, effects (CSS and beyond), variable and style references, and svg/path vector art",
     body: () =>
       `### The CSS subset\n\n${demoteHeadings(CSS_SUBSET)}\n\n` +
       `### Paint\n\n${PAINT_INTRO}\n\n` +
       `### Images\n\n${IMAGE_INTRO}\n\n${IMAGE_REF_REUSE}\n\n#### flcm.image opts\n\n${propTable(FIELD_GROUPS.image)}\n\n` +
+      `### Video\n\n${VIDEO_INTRO}\n\n#### flcm.video opts\n\n${propTable(FIELD_GROUPS.video)}\n\n` +
       `### Effects\n\n${EFFECTS_INTRO}\n\n#### effects fields\n\n${propTable(FIELD_GROUPS.effects)}\n\n` +
       `### Variables and styles\n\n${TOKENS}\n\n` +
       `### Vector art (svg & path)\n\n${VECTOR_INTRO}`,
@@ -541,9 +543,8 @@ ${verbBlock}
 MUST-KNOW
 - Store plain data; return ids for live nodes.
 - find predicates see the full read shape. Reads project at return/console; elided marks cuts. Orient: get(page,{depth:1}). Reuse session.last; never rerun edits. Computed data stays whole.
-- Metrics take a number or "Npx"; width/height also "N%", "fill", "hug". Colors/gradients/shadows are CSS strings. Bind designTokens(), not literals.
-- Unsupported CSS fails loud.
-- flcm verbs load each font they write; call figma.loadFontAsync only for raw text writes.
+- Metrics take a number or "Npx"; width/height also "N%", "fill", "hug". Colors/gradients/shadows are CSS strings; unsupported CSS fails loud. Bind designTokens(), not literals.
+- flcm verbs load their fonts; call figma.loadFontAsync only for raw text writes.
 
 ${docsPointer(channel)}
 

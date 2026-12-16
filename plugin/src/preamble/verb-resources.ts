@@ -15,7 +15,7 @@ import { loadFontsForTree, loadFontsForTextEdits, type EditFontNeed, type FontMa
 import { collectTokenRefs, resolveTokenRefs, mergeResolvedTokens, NO_TOKENS, type ResolvedTokens } from "./tokens.js";
 import { assertExposureTree, type ExposureContext } from "./instance-exposure.js";
 import { assertBuiltInteriorLegal, type InstancePlan, type InstancePlans, type RenderResources } from "./bridge.js";
-import { fetchImagesForTrees } from "./image-prefetch.js";
+import { loadMediaForTrees, type MediaHashes } from "./media-prefetch.js";
 import { resolveInstanceTreeTargets, planInstanceTree, resolveInstanceEditTargets, planInstanceEdit } from "./instance.js";
 import { compileEditPlan, type EditPlan, type InstanceNeeds } from "./edit-plan.js";
 import { resolveTarget, createResolvedTargets, type ResolvedTargets } from "./target.js";
@@ -65,11 +65,11 @@ export async function loadTreeResources(tree: WriteNode): Promise<LoadedTreeReso
     live.loaded.tokens,
     await resolveTokenRefs(collectTokenRefs([...trees, ...needs.fontNeeds.map((n) => n.patch)])),
   );
-  const [images, fonts] = await settleBothOrFirstFailure(fetchImagesForTrees(trees), loadAllFonts());
+  const [media, fonts] = await settleBothOrFirstFailure(loadMediaForTrees(trees), loadAllFonts());
   // Categories last of the three: resolving one can CREATE a file-scoped category, so a tree whose
   // image or font load was going to fail anyway never creates one to be cleaned up again.
   await resolveAnnotationCategories();
-  return { images: { ...live.loaded.images, ...images }, fonts: { ...live.loaded.fonts, ...fonts }, tokens, targets, live };
+  return { media: { ...live.loaded.media, ...media }, fonts: { ...live.loaded.fonts, ...fonts }, tokens, targets, live };
 
   // The tree's own text fonts (and its slot content's), plus every override delta's (an override
   // retypes a live sublayer — the same live-then-authored load an edit makes). Keyed by (family,
@@ -131,7 +131,7 @@ export function gateTreeResources(tree: WriteNode, loaded: LoadedTreeResources, 
 function gatedRenderResources(loaded: LoadedResources, instances: InstancePlans, trees: readonly LoadedLiveTree[], path: string, destination?: BaseNode): RenderResources {
   const gate = { fonts: loaded.fonts, tokens: loaded.tokens };
   const resources: RenderResources = {
-    ...gate, images: loaded.images, instances, live: new Map(),
+    ...gate, media: loaded.media, instances, live: new Map(),
     recordBuiltWords: (wn, node, parent, stretched) => {
       recordObligations(obligationsOnTarget(deriveBuiltNodeObligations(wn, node, gate, parent, instances.get(wn)), { node }, wn.sourcePath ?? path));
       if (stretched) recordObligations(obligationsOnTarget(deriveBuiltStretchObligations(stretched.axis), { node }, stretched.by));
@@ -177,19 +177,19 @@ export async function loadEditResources(
   beforeLoads?.(tokens);
   // Slot content is BUILT, so its fonts are a tree's, not a delta's — folded into the same load.
   const fonts = await loadFontsForTextEdits([...plans, ...fontNeeds], trees, tokens);
-  const images = await fetchImagesForTrees([...plans.map((plan) => plan.patch), ...trees]);
+  const media = await loadMediaForTrees([...plans.map((plan) => plan.patch), ...trees]);
   // Categories last of the three: resolving one can CREATE a file-scoped category, so a batch whose
   // font or image load was going to fail anyway never creates one to be cleaned up again.
   await resolveAnnotationCategories();
-  for (const live of liveTrees) { Object.assign(fonts, live.loaded.fonts); Object.assign(images, live.loaded.images); }
-  return { fonts, images, tokens, liveTrees };
+  for (const live of liveTrees) { Object.assign(fonts, live.loaded.fonts); Object.assign(media, live.loaded.media); }
+  return { fonts, media, tokens, liveTrees };
 }
 
 /** What stage 3 loaded — everything the apply span needs except the instance plans the gate makes. */
 export interface LoadedResources {
   liveTrees?: LoadedLiveTree[];
   fonts: FontMap;
-  images: Record<string, string>;
+  media: MediaHashes;
   tokens: ResolvedTokens;
 }
 
@@ -263,7 +263,7 @@ export async function loadLiveTree(tree: WriteNode, intoNewNode = liveChildrenOf
   };
   const loaded = prepared.length
     ? await loadEditResources(prepared.flatMap(e => [...(e.hint ? [e.hint] : []), ...(e.instance?.overrides.map(o => o.plan) ?? [])]), prepared.flatMap(e => e.instance ? [e.instance.needs] : []), capture)
-    : { fonts: {}, images: {}, tokens: NO_TOKENS };
+    : { fonts: {}, media: {}, tokens: NO_TOKENS };
   // What each live node and override path inherits from, so the tree orders a main component's
   // edit before the layers that show it, through nested instances too (operation-schedule.ts).
   const mains = await resolveInstanceMains(prepared.flatMap((e) => [

@@ -11,7 +11,7 @@ import {
   CSS_GRADIENT_LEAF_KEYS, CSS_SOLID_LEAF_KEYS, cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
   type GradientType,
 } from "@framelink/core";
-import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint } from "./ir.js";
+import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint, WriteVideo } from "./ir.js";
 import { isVariableInput, isStyleInput, compileVariableRef } from "./tokens.js";
 import { rejectUnknownKeys } from "./validate.js";
 import { NESTED_WORDS } from "./vocabulary.js";
@@ -35,6 +35,7 @@ export function parseFill(value: unknown, field: string): WritePaint {
   if (!isPlainObject(value)) throw badFill(field, value);
   if (isNativePaint(value)) return nativePaint(value, field);
   if (isAuthoredImage(value)) return value;
+  if (isAuthoredVideo(value)) return value;
   if (isImageFill(value)) return readImagePaint(value, field);
   if (isVariableInput(value)) return boundSolid(compileVariableRef(value, field, "COLOR"), 1);
   if (isStyleInput(value)) {
@@ -61,9 +62,13 @@ const SOLID_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_SOLID_LEAF_KEYS);
 const GRADIENT_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_GRADIENT_LEAF_KEYS);
 const BOUND_SOLID_KEYS: ReadonlySet<string> = new Set(["type", "color", "opacity", "blendMode"]);
 
-// What flcm.image() returns. Its fields were checked there; only the shape is recognised here.
+// What flcm.image() and flcm.video() return. Their fields were checked there; only the shape is
+// recognised here.
 function isAuthoredImage(value: Record<string, unknown>): value is WriteImageUrl & Record<string, unknown> {
   return value.kind === "image" && typeof value.url === "string";
+}
+function isAuthoredVideo(value: Record<string, unknown>): value is WriteVideo & Record<string, unknown> {
+  return value.kind === "video" && typeof value.url === "string";
 }
 
 function boundSolid(colorVariable: VariableRef, opacity: number, blendMode?: WriteBlendMode): WriteBoundSolid {
@@ -71,7 +76,7 @@ function boundSolid(colorVariable: VariableRef, opacity: number, blendMode?: Wri
 }
 
 function badFill(field: string, value: unknown): FlcmError {
-  return new FlcmError("authoring", 'must be a CSS color or gradient string (linear-gradient(…), radial-gradient(…), conic-gradient(…)), a gradient leaf { type, gradient, blendMode? }, a blended solid { type: "SOLID", color, blendMode }, a color variable { variable }, a bound solid { type: "SOLID", color: { variable }, opacity?, blendMode? }, a read image fill, or flcm.image(…). Got ' + JSON.stringify(value) + ".", { path: field });
+  return new FlcmError("authoring", 'must be a CSS color or gradient string (linear-gradient(…), radial-gradient(…), conic-gradient(…)), a gradient leaf { type, gradient, blendMode? }, a blended solid { type: "SOLID", color, blendMode }, a color variable { variable }, a bound solid { type: "SOLID", color: { variable }, opacity?, blendMode? }, a read image fill, flcm.image(…) or flcm.video(…). Got ' + JSON.stringify(value) + ".", { path: field });
 }
 
 // ---- Image paint adjustments: the read's image-fill words, and flcm.image's matching options. ----

@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// flcm.image and the paint compiler: plain values, judged before Figma is asked anything. What an
+// flcm.image, flcm.video and the paint compiler: plain values, judged before Figma is asked anything. What an
 // image paint becomes in a document is checked in image.live.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { image } from "./value-sugar.js";
+import { image, video } from "./value-sugar.js";
 import { compilePaintWord } from "./compile-nodes.js";
 
 test("flcm.image builds an image WritePaint with FILL/placeholder defaults", () => {
@@ -43,4 +43,12 @@ test("paint adjustments Figma can't realize fail loud by name", () => {
     /fill\.filters: unknown filter "blur" — the filters here are "exposure", /,
   );
   assert.throws(() => compilePaintWord({ type: "SOLID", color: "#000", blendMode: "pass-through" }, "fill"), /fill\.blendMode: .*"pass-through".*a CSS mix-blend-mode keyword/);
+});
+
+test("flcm.video builds a video paint a fill takes, with the image paint's options but no placeholder", () => {
+  const paint = video(" clips/demo.mp4 ", { scaleMode: "FIT", opacity: 0.5 });
+  assert.deepEqual(paint, { kind: "video", url: "clips/demo.mp4", scaleMode: "FIT", opacity: 0.5 });
+  assert.deepEqual(compilePaintWord(paint, "fill"), [paint]);
+  assert.throws(() => video("clips/demo.mp4", { placeholder: true } as never), /opts: unknown .*"placeholder"/);
+  assert.throws(() => video(""), /expected a video url, local file path, or upload handle/);
 });

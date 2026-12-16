@@ -26,6 +26,7 @@ import type { Flcm } from "./schema.js";
 // points at the agent's line (publicVerb). A throw site states what went wrong, not which verb it
 // is in.
 const image = publicVerb("flcm.image", valueSugar.image);
+const video = publicVerb("flcm.video", valueSugar.video);
 const get = publicVerb("flcm.get", read.get);
 const find = publicVerb("flcm.find", read.find);
 const findOne = publicVerb("flcm.findOne", read.findOne);
@@ -80,11 +81,11 @@ const defineDesignTokens = publicVerb("flcm.defineDesignTokens", async (definiti
   return { ...markTokenListing(await describeTokensById(ids)), removed };
 });
 
-export { detach, component, variants, render, image, get, find, findOne, selection, flow, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens, defineDesignTokens };
+export { detach, component, variants, render, image, video, get, find, findOne, selection, flow, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens, defineDesignTokens };
 
 // Tier-1 drift guard, held at the one true public boundary: the exported surface must match the typed
 // Flcm interface schema.ts derives docs and examples from — exhaustively, so a verb added to Flcm but
 // not exported here (or exported with a drifted signature) fails plugin typecheck. `satisfies` checks
 // without widening; the local is DCE'd from the bundle (pure init, unreferenced).
-const _flcmSurface = { detach, component, variants, render, image, get, find, findOne, selection, flow, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens, defineDesignTokens } satisfies Flcm;
+const _flcmSurface = { detach, component, variants, render, image, video, get, find, findOne, selection, flow, edit, editMany, append, prepend, insertBefore, insertAfter, remove, clone, measure, replace, page, designTokens, defineDesignTokens } satisfies Flcm;
 void _flcmSurface;
