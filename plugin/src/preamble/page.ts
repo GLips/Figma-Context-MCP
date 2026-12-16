@@ -5,7 +5,7 @@
 import { reportCall } from "./host.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError } from "./flcm-error.js";
-import { nameList, pages, setWorkingPage, summarize, workingPage } from "./working-page.js";
+import { nameList, pages, setWorkingPage, summarize, workingPageIfPresent } from "./working-page.js";
 // page — the document-level verbs: which page this session works on, point it at another, show the
 // person a page, make a new one.
 //
@@ -116,11 +116,11 @@ function findPage(target: unknown): PageNode {
  * rejection.
  */
 export async function pageCurrent(): Promise<PageInfo> {
-  const page = workingPage();
+  const page = workingPageIfPresent();
   const viewing = figma.currentPage;
   return {
     fileName: figma.root.name,
-    page: summarize(page),
+    page: page && summarize(page),
     ...(viewing === page ? {} : { viewing: summarize(viewing) }),
     pages: pages().map(summarize),
   };
@@ -167,17 +167,18 @@ export async function pageNew(name: string): Promise<PageCreated> {
         "Nothing was created.",
     );
   }
-  // Pinned before the create, so a session's first call being `new` keeps the page it started on.
-  const page = workingPage();
+  const page = workingPageIfPresent();
   const created = reportCall("figma.createPage", () => figma.createPage());
   created.name = wanted;
   const id = JSON.stringify(created.id);
+  const where = page
+    ? "Your working page is still " + JSON.stringify(page.name) + ", so render and other verbs without a parent keep landing there."
+    : "You have no working page: the one you worked on was deleted, so render and other verbs without a parent are refused.";
   return {
     created: summarize(created),
-    page: summarize(page),
+    page: page && summarize(page),
     note:
-      "Created page " + JSON.stringify(wanted) + " (id " + id + ") in the background. Your working page is still " +
-      JSON.stringify(page.name) + ", so render and other verbs without a parent keep landing there. Call " +
+      "Created page " + JSON.stringify(wanted) + " (id " + id + ") in the background. " + where + " Call " +
       "flcm.page.target(" + id + ") to work on the new page, or write onto it with flcm.append(" + id + ", spec).",
   };
 }

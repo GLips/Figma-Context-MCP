@@ -271,7 +271,19 @@ export function reportScratchNodeRemoved(id: string): void {
   currentHost()?.scratchNodeRemoved(id);
 }
 
-/** Host ownership supplies lifetime; the server-shipped initializer supplies data policy. */
-export function hostSession(initialize: () => Record<string, unknown>): Record<string, unknown> {
-  return currentHost()?.getSession(initialize) ?? initialize();
+/**
+ * Host ownership supplies lifetime; the server-shipped initializer supplies data policy. `begin` runs
+ * once, as a host creates the session; with no host (unit tests) there is no document to begin in.
+ */
+export function hostSession(
+  initialize: () => Record<string, unknown>,
+  begin: (session: Record<string, unknown>) => void,
+): Record<string, unknown> {
+  const host = currentHost();
+  if (!host) return initialize();
+  return host.getSession(() => {
+    const session = initialize();
+    begin(session);
+    return session;
+  });
 }

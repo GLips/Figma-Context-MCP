@@ -45,14 +45,15 @@ export async function resolveScreenshotTarget({ nodeId, key }: ScreenshotTarget)
   if (!matches.length) {
     throw new FlcmError(
       "authoring",
-      `no node on the current page carries the key ${JSON.stringify(key)}. A key comes from a node's \`key\` prop ` +
-        `when it is rendered: check the spelling, or screenshot by nodeId instead.`,
+      `no node on the page the person is viewing carries the key ${JSON.stringify(key)}. A key comes from a node's \`key\` prop ` +
+        `when it is rendered, and a screenshot looks for it only on that page, not your session's working page: ` +
+        `screenshot by nodeId instead.`,
     );
   }
   if (matches.length > 1) {
     throw new FlcmError(
       "authoring",
-      `${matches.length} nodes on the current page carry the key ${JSON.stringify(key)}, so the target is ` +
+      `${matches.length} nodes on the page the person is viewing carry the key ${JSON.stringify(key)}, so the target is ` +
         `ambiguous (duplicating a node copies its key). Screenshot by nodeId instead, or re-render with ` +
         `unique keys.`,
     );

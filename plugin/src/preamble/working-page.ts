@@ -31,28 +31,32 @@ export function nameList(): string {
     .join(", ");
 }
 
+/** The working page, or null when it was deleted from the file. Only the page verbs ask: they still answer then. */
+export function workingPageIfPresent(): PageNode | null {
+  // Pinned when a host created the session (run-session.ts); only a hostless run gets here unpinned.
+  if (!working.page) setWorkingPage(figma.currentPage);
+  const page = pages().find((p) => p.id === working.page!.id) ?? null;
+  if (page) setWorkingPage(page);
+  return page;
+}
+
 /**
  * The page this session works on: where render and component land new roots, and what key lookups,
- * `find`, `flow` and page-used tokens search by default. A session that never named one gets the page
- * the person was viewing when it first needed one, and keeps it however they navigate after.
+ * `find`, `flow` and page-used tokens search by default. It is the page showing when the session
+ * started until a page verb points it elsewhere, however the person navigates.
  *
  * Not loaded: a verb that walks or writes its children loads it (`loadPageForWrite`, `loadedWorkingPage`).
  */
 export function workingPage(): PageNode {
-  if (!working.page) {
-    setWorkingPage(figma.currentPage);
-    return figma.currentPage;
-  }
-  const { id, name } = working.page;
-  const page = pages().find((p) => p.id === id);
+  const page = workingPageIfPresent();
   if (!page) {
+    const { id, name } = working.page!;
     throw new FlcmError(
       "authoring",
       "this session's working page " + JSON.stringify(name) + " (id " + JSON.stringify(id) + ") is gone from the file. " +
         "Pick another with flcm.page.target(nameOrId); this file has " + nameList() + ".",
     );
   }
-  working.page = summarize(page);
   return page;
 }
 

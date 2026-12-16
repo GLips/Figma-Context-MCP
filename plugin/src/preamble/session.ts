@@ -142,7 +142,7 @@ export function movedIdsOf(session: Record<string, unknown>): Record<string, str
   return (session as Record<symbol, Record<string, string>>)[MOVED_IDS];
 }
 
-/** The page a session works on, once it has one (page.ts workingPage). Unset until the session first needs it. */
+/** The page a session works on (working-page.ts). Unset only until the session's first run pins it. */
 export interface WorkingPageRecord { page?: { id: string; name: string } }
 
 export function workingPageOf(session: Record<string, unknown>): WorkingPageRecord {

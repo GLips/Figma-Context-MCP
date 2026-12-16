@@ -11,6 +11,8 @@ import assert from "node:assert/strict";
 import { pageCurrent, pageNew, pageTarget, pageUse } from "./page.js";
 import { render } from "./structure.js";
 import { find } from "./read.js";
+import { component } from "./component.js";
+import { edit } from "./edit.js";
 
 const pageNames = async () => (await pageCurrent()).pages.map((p) => p.name);
 const quoted = (name: string) => JSON.stringify(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -76,8 +78,12 @@ test("render keeps landing on the session's page after the person moves to anoth
   assert.equal(landed.parent, mine);
   await theirs.loadAsync();
   assert.equal(theirs.children.length, 0);
-  // Reads default to the same page: a key the agent authored still resolves while the person is away.
+  // A new component root lands there too, and a key the agent authored still resolves while the person is away.
+  const button = await component({ type: "FRAME", name: "Button" });
+  assert.equal(((await figma.getNodeByIdAsync(button.id!)) as SceneNode).parent, mine);
   assert.deepEqual((await find({ key: "first" })).map((hit) => hit.id), [first.id]);
+  await edit("first", { name: "First, renamed" });
+  assert.equal(((await figma.getNodeByIdAsync(first.id!)) as SceneNode).name, "First, renamed");
   const where = await pageCurrent();
   assert.deepEqual(where.page, { id: mine.id, name: mine.name });
   assert.deepEqual(where.viewing, { id: theirs.id, name: theirs.name });
@@ -105,4 +111,8 @@ test("a working page deleted under the session refuses the next render by name, 
   const before = here.children.length;
   await assert.rejects(render({ type: "FRAME" }), /working page "doomed" \(id "[^"]+"\) is gone from the file\. Pick another with flcm\.page\.target/);
   assert.equal(here.children.length, before);
+  // Orientation still answers, so the agent can see where it is and pick a page.
+  const where = await pageCurrent();
+  assert.equal(where.page, null);
+  assert.deepEqual(where.viewing, { id: here.id, name: here.name });
 });

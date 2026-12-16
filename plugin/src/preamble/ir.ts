@@ -681,13 +681,13 @@ export type RemoveResult = { removedId: string; from?: Handle } | { absentId: st
 // which is what the page verbs point.
 export interface PageSummary { id: string; name: string }
 
-// What every page verb answers with: the file, the working page, the page the person is viewing when
-// it is another one, and what else is in the document.
-export interface PageInfo { fileName: string; page: PageSummary; viewing?: PageSummary; pages: PageSummary[] }
+// What every page verb answers with: the file, the working page (null once it was deleted), the page
+// the person is viewing when it is another one, and what else is in the document.
+export interface PageInfo { fileName: string; page: PageSummary | null; viewing?: PageSummary; pages: PageSummary[] }
 
 // What page.new answers with. `page`, the working page, is unchanged by the call; `note` says so in
 // prose, because an agent skimming the fields could read `created` as where it now is.
-export interface PageCreated { created: PageSummary; page: PageSummary; note: string }
+export interface PageCreated { created: PageSummary; page: PageSummary | null; note: string }
 
 // flcm.designTokens — the tokens a write can bind. Each entry's `reference` is the exact value a read
 // emits for a prop bound to that token, so it pastes into a write as-is. Values use the read's
