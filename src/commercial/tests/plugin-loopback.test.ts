@@ -164,7 +164,7 @@ function run(
   if (bound.kind !== "targeted") throw new Error(`not targeted: ${JSON.stringify(bound)}`);
   const { writeMeter } = createTestWriteAccess();
   return executePluginCode(
-    { bridge, writeMeter, readLocalImage: () => Promise.reject(new Error("no images")) },
+    { bridge, writeMeter, readAssetFile: () => Promise.reject(new Error("no images")) },
     { ...bound, executionId, intent, session },
     code,
   );

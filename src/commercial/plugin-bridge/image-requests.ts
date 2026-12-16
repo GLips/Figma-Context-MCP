@@ -14,9 +14,8 @@
 // MAX_INFLIGHT_SERVICES_PER_RUN), so neither alone bounds a whole run.
 import type { CapabilityHandler, ChannelRunContext } from "./bridge.js";
 import { CapabilityFailure } from "./channel-failure.js";
-import { imageSourceKind, UPLOAD_TTL_MS, type ImageUploadStore } from "./image-intake.js";
-import { fetchAndProcessImage } from "./images.js";
-import { CLI_NAME } from "~/utils/cli-help.js";
+import { mediaSourceKind } from "./media-intake.js";
+import type { MediaSourceFetcher } from "./media-sources.js";
 import { limitConcurrency } from "~/utils/concurrency.js";
 
 type ImagesRequestHandler = (
@@ -84,13 +83,8 @@ export class ImageByteCache {
 }
 
 export interface ImagesRequestDeps {
-  /**
-   * The guarded server-side byte source, dispatched by scheme (plugin-bridge/index.ts): https urls
-   * through fetchAndProcessImage (SSRF allowlist, byte caps), local paths through the run's readLocalImage
-   * (asset-root containment), upload handles through the upload store (redeemable only by a run
-   * submitted naming them). All return validated, downscaled base64.
-   */
-  fetchImage: (url: string, run: ChannelRunContext, signal?: AbortSignal) => Promise<string>;
+  /** The image source dispatch (media-sources.ts); returns validated, downscaled base64. */
+  fetchImage: MediaSourceFetcher;
   cache: ImageByteCache;
 }
 
@@ -134,7 +128,7 @@ export function createImagesRequestHandler(deps: ImagesRequestDeps): ImagesReque
       // Only urls are cached. A local file goes stale the moment the user tweaks it between renders,
       // so a cached read would silently paint the old bytes. An upload handle must be re-checked
       // against each run's grant, which a source-keyed cache hit would skip.
-      const hit = imageSourceKind(url) === "url" ? deps.cache.get(url) : undefined;
+      const hit = mediaSourceKind(url) === "url" ? deps.cache.get(url) : undefined;
       if (hit !== undefined) addBytes(url, hit);
       else misses.push(url);
     }
@@ -144,7 +138,7 @@ export function createImagesRequestHandler(deps: ImagesRequestDeps): ImagesReque
       async (url) => {
         const fetched = await deps.fetchImage(url, run, signal);
         signal?.throwIfAborted();
-        if (imageSourceKind(url) === "url") deps.cache.set(url, fetched);
+        if (mediaSourceKind(url) === "url") deps.cache.set(url, fetched);
         addBytes(url, fetched);
       },
       signal,
@@ -180,62 +174,6 @@ async function mapWithConcurrency<T>(
     ),
   );
   if (failure) throw failure.error;
-}
-
-/**
- * The flcm.image source dispatch: urls through the guarded fetch, paths through the run's contained read,
- * upload handles through the store under the run's grant. `uploads` is null for a runtime that takes
- * no uploads (CLI execute), whose store could only ever answer "unknown".
- */
-export function createImageSourceFetcher({
-  uploads,
-}: {
-  uploads: { store: ImageUploadStore; port: () => number | null } | null;
-}): ImagesRequestDeps["fetchImage"] {
-  return async (source, run, signal) => {
-    const kind = imageSourceKind(source);
-    if (kind === "url") return fetchAndProcessImage(source, signal);
-    if (kind === "path") {
-      if (!run.readLocalImage)
-        throw new CapabilityFailure(
-          "authoring",
-          `the image ${JSON.stringify(source)} is a local file path, and this run may not read ` +
-            "local files. Pass an https url instead.",
-        );
-      return run.readLocalImage(source, signal);
-    }
-    if (!uploads) {
-      throw new CapabilityFailure(
-        "authoring",
-        "an upload handle only works on the MCP server that issued it, not in an execute run. " +
-          "Pass the file's path instead, with --asset-root set to a directory that holds it.",
-      );
-    }
-    const redemption = uploads.store.redeem(source, run.uploadHandles);
-    if ("base64" in redemption) return redemption.base64;
-    const handle = `the upload handle ${JSON.stringify(source)}`;
-    if (redemption.refused === "not-named-in-script") {
-      throw new CapabilityFailure(
-        "authoring",
-        `${handle} is not written in this run's script, and a run can only use the handles its ` +
-          "code names literally. Write the handle into the script as the upload command printed " +
-          "it, not assembled from parts at run time.",
-      );
-    }
-    const port = uploads.port();
-    // Several servers can run in one project, and the upload command can't tell which one is the
-    // agent's; naming this server's port makes the retry certain instead of a guess.
-    const reupload =
-      port === null
-        ? "Upload the file again for a fresh handle."
-        : `Run \`npx ${CLI_NAME} upload <file> --port ${port}\` for a fresh one: this server takes ` +
-          "uploads on that port, and a handle from another server doesn't work here.";
-    throw new CapabilityFailure(
-      "authoring",
-      `${handle} is unknown to this server or has expired (a handle lasts ` +
-        `${UPLOAD_TTL_MS / 60_000} minutes, on the server that issued it). ${reupload}`,
-    );
-  };
 }
 
 /** Parse image inputs at the capability boundary, away from the uninterpreted channel. */

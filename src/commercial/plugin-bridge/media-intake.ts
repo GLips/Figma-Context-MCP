@@ -32,13 +32,13 @@ const MAX_STORED_HANDLES = 64;
 const MAX_CONCURRENT_INTAKES = 4;
 
 /** Refusals carry the HTTP status a front door should answer with; the message is for the caller. */
-export class ImageIntakeError extends Error {
+export class UploadIntakeError extends Error {
   constructor(
     message: string,
     readonly status: 400 | 413 | 429 | 507,
   ) {
     super(message);
-    this.name = "ImageIntakeError";
+    this.name = "UploadIntakeError";
   }
 }
 
@@ -48,7 +48,7 @@ export class ImageIntakeError extends Error {
  * the source dispatch (plugin-bridge/index.ts) and the cache-skip rule (image-requests.ts), so they
  * can't disagree. Negative space: a local file literally named `flcm-upload:…` is unreachable by path.
  */
-export function imageSourceKind(source: string): "url" | "upload" | "path" {
+export function mediaSourceKind(source: string): "url" | "upload" | "path" {
   if (/^https?:\/\//i.test(source)) return "url";
   return source.startsWith(HANDLE_PREFIX) ? "upload" : "path";
 }
@@ -94,12 +94,12 @@ export async function readCappedStream(
   return Buffer.concat(parts, total);
 }
 
-export function tooLarge(maxBytes: number = MAX_IMAGE_BYTES): ImageIntakeError {
-  return new ImageIntakeError(`the image is over the ${maxBytes}-byte upload cap`, 413);
+export function tooLarge(maxBytes: number = MAX_IMAGE_BYTES): UploadIntakeError {
+  return new UploadIntakeError(`the image is over the ${maxBytes}-byte upload cap`, 413);
 }
 
 /** One per server process, shared by every upload front door and the images capability. */
-export class ImageUploadStore {
+export class MediaUploadStore {
   private readonly uploads = new Map<string, StoredUpload>();
   private storedChars = 0;
   private intakesInFlight = 0;
@@ -113,7 +113,7 @@ export class ImageUploadStore {
    */
   async intake(chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>): Promise<IssuedUpload> {
     if (this.intakesInFlight >= MAX_CONCURRENT_INTAKES) {
-      throw new ImageIntakeError(
+      throw new UploadIntakeError(
         `${MAX_CONCURRENT_INTAKES} uploads are already in progress; retry when one finishes`,
         429,
       );
@@ -125,7 +125,7 @@ export class ImageUploadStore {
       try {
         base64 = await processImageBytes(bytes);
       } catch (err) {
-        throw new ImageIntakeError(err instanceof Error ? err.message : String(err), 400);
+        throw new UploadIntakeError(err instanceof Error ? err.message : String(err), 400);
       }
       return this.issue(base64);
     } finally {
@@ -154,7 +154,7 @@ export class ImageUploadStore {
       this.storedChars + base64.length > MAX_STORED_CHARS
     ) {
       // Refuse rather than evict: evicting would silently break a handle a script already names.
-      throw new ImageIntakeError(
+      throw new UploadIntakeError(
         "the server's upload storage is full; older uploads expire 30 minutes after they were made",
         507,
       );

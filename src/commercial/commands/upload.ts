@@ -9,7 +9,7 @@ import { request } from "node:http";
 import { relative, isAbsolute } from "node:path";
 import { UsageError } from "~/config.js";
 import { MAX_IMAGE_BYTES } from "~/commercial/plugin-bridge/images.js";
-import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/image-intake.js";
+import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/media-intake.js";
 import {
   listUploadEndpoints,
   UPLOAD_PATH,

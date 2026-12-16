@@ -99,7 +99,7 @@ async function mcpOverBridge() {
     bridge,
     writeMeter: access.writeMeter,
     readSavedScript: () => Promise.reject(new Error("no saved scripts in this test")),
-    readLocalImage: () => Promise.reject(new Error("no local images in this test")),
+    readAssetFile: () => Promise.reject(new Error("no local images in this test")),
     pluginPresence: () => "connected",
     onFirstConnect: () => {},
   };

@@ -2,38 +2,20 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The trusted server-side image byte sources — the trust boundary in the write path. The Figma
-// sandbox holds manifest allowedDomains:["none"] and can reach nothing, so agent-authored `flcm.image(src)`
-// fills are inert until this module loads, validates, and downscales the bytes; the bridge answers the
-// sandbox's mid-run CHANNEL_REQUEST with them (see image-requests.ts). Three sources feed one processing
-// pipeline: an http(s) url through the guarded fetch (SSRF ranges, byte cap, redirect re-guarding), a
-// LOCAL FILE PATH through readLocalImage, whose asset-root containment lives in contained-file.ts, and an
-// upload handle, whose bytes went through processImageBytes at intake (image-intake.ts).
-// Because the model — via the untrusted plugin — picks the source, every guard on both paths defends
-// against a hostile one; "read a file the plugin names" is an arbitrary-file-read primitive unless the
-// root check holds.
+// What an image's bytes must be before they reach figma.createImage: a real PNG, JPEG or GIF by its
+// magic bytes, no decompression bomb, at most 4096px a side, and a GIF that Figma will keep animated.
+// Where the bytes come from (url, asset-root path, upload handle) is media-sources.ts.
 //
-// Ported in spirit from production figma-mcp (downloadAndProcessImage/jimp), but the guard is net-new:
-// figma-mcp only ever fetches from Figma's own trusted CDN, so it has no SSRF/type defense to port. jimp is
+// Ported in spirit from production figma-mcp (downloadAndProcessImage/jimp), but the guards are net-new:
+// figma-mcp only ever fetches from Figma's own trusted CDN, so it has no type defense to port. jimp is
 // the shared piece — the modular @jimp/* build, downscaling to Figma's 4096px createImage cap.
-import { lookup } from "node:dns";
-import { isIP, type LookupFunction } from "node:net";
-import { Agent, fetch } from "undici";
 import { createJimp } from "@jimp/core";
 import png from "@jimp/js-png";
 import jpeg from "@jimp/js-jpeg";
 import gif from "@jimp/js-gif";
 import * as resize from "@jimp/plugin-resize";
-import ipaddr from "ipaddr.js";
-import { CLI_NAME } from "~/utils/cli-help.js";
 import { readRasterDimensions } from "~/utils/raster-header.js";
-import { readBodyWithLimit } from "~/utils/read-body.js";
-import { CapabilityFailure } from "./channel-failure.js";
-import {
-  AssetRootUnusableError,
-  OutsideAssetRootError,
-  type ContainedFileReader,
-} from "./contained-file.js";
+import type { MediaPolicy } from "./media-sources.js";
 
 const Jimp = createJimp({ formats: [png, jpeg, gif], plugins: [resize.methods] });
 
@@ -49,10 +31,6 @@ export const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 // we read width×height from the header and reject over this budget (~30MP ≈ 120MB decoded) BEFORE decode —
 // generous enough for a real high-res photo, small enough to defang the bomb.
 const MAX_PIXELS = 30_000_000;
-const FETCH_TIMEOUT_MS = 10_000;
-// Redirects are followed manually so every hop gets the literal-IP check and a fresh validated dial.
-// Bounded so a redirect loop can't spin forever.
-const MAX_REDIRECTS = 3;
 
 type ImageType = "image/png" | "image/jpeg" | "image/gif";
 
@@ -81,100 +59,6 @@ function detectImageType(bytes: Uint8Array): ImageType | null {
     return "image/gif";
   }
   return null;
-}
-
-// True for any address the sandbox has no business reaching through us: loopback, private (RFC1918), CGNAT,
-// link-local, unique-local, multicast, reserved, unspecified — everything that isn't a public unicast host.
-// An allowlist (block all but "unicast") is the safe default: a new reserved range is blocked by omission,
-// never allowed by an out-of-date blocklist. IPv4-mapped IPv6 (::ffff:10.0.0.1) is unwrapped so it can't
-// smuggle a private v4 past the v6 check.
-export function isBlockedAddress(ip: string): boolean {
-  const addr = ipaddr.parse(ip);
-  if (addr instanceof ipaddr.IPv6 && addr.isIPv4MappedAddress()) {
-    return addr.toIPv4Address().range() !== "unicast";
-  }
-  return addr.range() !== "unicast";
-}
-
-function blockedAddressError(host: string, address: string): Error {
-  return new Error(
-    `host "${host}" resolves to a blocked (private/loopback/link-local) address ${address}`,
-  );
-}
-
-// The socket's own DNS resolution, validated: every address the host resolves to must be public, and
-// the socket dials only from that validated set. Validating inside the dial, rather than in a separate
-// lookup beforehand, is what defeats DNS rebinding — there is no second resolution for a host to answer
-// differently. A hostname with even one private record is refused outright.
-const lookupPublicAddress: LookupFunction = (hostname, options, callback) => {
-  lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return callback(err, "");
-    const blocked = addresses.find(({ address }) => isBlockedAddress(address));
-    if (blocked) return callback(blockedAddressError(hostname, blocked.address), "");
-    if (addresses.length === 0)
-      return callback(new Error(`could not resolve host "${hostname}"`), "");
-    if (options.all) return callback(null, addresses);
-    callback(null, addresses[0].address, addresses[0].family);
-  });
-};
-
-// Dials direct, never through a proxy. Server startup may install a global proxy dispatcher for Figma
-// API traffic (src/server.ts), and a proxy does its own DNS, out of reach of the lookup above. Cost: in a
-// mandatory-egress-proxy environment flcm.image fails loudly; routing it through a proxy would need
-// equivalent validation at the proxy's egress, which we can't do.
-const directDispatcher = new Agent({ connect: { lookup: lookupPublicAddress } });
-
-// A literal-IP host never reaches a lookup function (the socket dials it as written), so it is checked
-// here. URL.hostname wraps an IPv6 literal in brackets, stripped before classifying it.
-function assertPublicLiteralHost(hostname: string): void {
-  const host = hostname.replace(/^\[|\]$/g, "");
-  if (isIP(host) && isBlockedAddress(host)) throw blockedAddressError(host, host);
-}
-
-function parseHttpUrl(raw: string): URL {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`not a valid url: ${JSON.stringify(raw)}`);
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error(
-      `unsupported url scheme "${url.protocol}" — only http/https images are fetched`,
-    );
-  }
-  return url;
-}
-
-// Guarded fetch: validate the url + host, follow redirects manually re-guarding each hop, and cap the read.
-async function guardedFetch(rawUrl: string, signal?: AbortSignal): Promise<Uint8Array> {
-  let target = rawUrl;
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    signal?.throwIfAborted();
-    const url = parseHttpUrl(target);
-    assertPublicLiteralHost(url.hostname);
-    const res = await fetch(url, {
-      dispatcher: directDispatcher,
-      redirect: "manual",
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)])
-        : AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    }).catch((err: unknown) => {
-      // undici reports every connection failure as a bare "fetch failed" with the reason as `cause`;
-      // surface the reason, which is what names a blocked host.
-      throw err instanceof TypeError && err.cause instanceof Error ? err.cause : err;
-    });
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location) throw new Error(`redirect (${res.status}) with no Location header`);
-      await res.body?.cancel();
-      target = new URL(location, url).toString(); // re-guarded on the next loop iteration
-      continue;
-    }
-    if (!res.ok) throw new Error(`fetch failed with status ${res.status}`);
-    return await readBodyWithLimit(res, MAX_IMAGE_BYTES);
-  }
-  throw new Error(`too many redirects (>${MAX_REDIRECTS})`);
 }
 
 // Validate the payload type by magic bytes and downscale to the 4096px cap. Only re-encodes when a downscale
@@ -212,94 +96,10 @@ export async function processImageBytes(bytes: Uint8Array, signal?: AbortSignal)
   return encoded.toString("base64");
 }
 
-/**
- * A source the agent named that didn't load, as the agent's own failure: the run's end, when that is
- * what stopped it, is not.
- */
-export function imageSourceFailure(
-  source: string,
-  err: unknown,
-  remedy: string,
-  signal?: AbortSignal,
-): CapabilityFailure {
-  if (signal?.aborted) {
-    return new CapabilityFailure(
-      "run-ended",
-      `the run ended before the image ${JSON.stringify(source)} loaded.`,
-    );
-  }
-  // Reasons come from several layers, some ending their sentence and some not.
-  const reason = (err instanceof Error ? err.message : String(err)).replace(/\.$/, "");
-  return new CapabilityFailure(
-    "authoring",
-    `the image ${JSON.stringify(source)} could not be loaded: ${reason}. ${remedy}.`,
-  );
-}
-
-/**
- * Fetch a single image url and return validated, downscaled base64 bytes ready for figma.createImage —
- * the whole trust boundary in one call. Throws (naming the url) on any failure: blocked range, oversize,
- * non-image payload, unreachable host. The caller surfaces that loud rather than rendering a blank fill.
- */
-export async function fetchAndProcessImage(url: string, signal?: AbortSignal): Promise<string> {
-  try {
-    return await processImageBytes(await guardedFetch(url, signal), signal);
-  } catch (err) {
-    throw imageSourceFailure(
-      url,
-      err,
-      "Check that the url serves a PNG, JPEG or GIF from a public host, or use another image",
-      signal,
-    );
-  }
-}
-
-/**
- * The local-file byte source — the filesystem twin of fetchAndProcessImage, feeding the same processing
- * pipeline. The path arrives from the untrusted plugin, so containment under the asset root
- * (contained-file.ts) is the control, not the magic-byte check: plenty of real images hold secrets, and
- * the bytes land in a cloud-synced Figma document. The reverse channel's EXECUTE_CODE payload gate makes
- * every path attributable to a granted run — defense in depth, not a substitute for containment.
- */
-export type LocalImageReader = (source: string, signal?: AbortSignal) => Promise<string>;
-
-export function createLocalImageReader(
-  readContained: ContainedFileReader,
-  { uploadsAccepted }: { uploadsAccepted: boolean },
-): LocalImageReader {
-  // The agent's fix is to bring the file to the root, never to move the root: the root is the
-  // user's boundary. Only a runtime that holds uploads can send the agent to the upload command; a
-  // CLI execute run reads its own --asset-root, which the agent chose on the command line.
-  const outOfRootRemedy = (assetRoot: string) =>
-    `Copy the file into ${assetRoot} (the asset root), for example into a scratch folder under it, and pass its new path` +
-    (uploadsAccepted
-      ? `, or, with shell access, run \`npx ${CLI_NAME} upload <file>\`, which reads the file on ` +
-        "your side and prints a handle to pass to flcm.image in its place. The asset root is the " +
-        "user's own setting (--asset-root or FRAMELINK_ASSET_ROOT on the server): leave it as it is"
-      : ", or rerun execute with --asset-root set to a directory that holds it");
-  // Still authoring: the agent's next call can carry an https url (or an upload handle) instead.
-  const unusableRootRemedy = uploadsAccepted
-    ? "Report it to the user: the server's --asset-root must name a directory. Until then, pass " +
-      `an https url, or run \`npx ${CLI_NAME} upload <file>\` and pass the handle it prints`
-    : "Rerun execute with --asset-root set to a directory that holds the file";
-  const readRemedy = "Check that the path names a PNG, JPEG or GIF file under the asset root";
-  return async function readLocalImage(source: string, signal?: AbortSignal): Promise<string> {
-    try {
-      return await processImageBytes(
-        await readContained(source, { maxBytes: MAX_IMAGE_BYTES, signal }),
-        signal,
-      );
-    } catch (err) {
-      throw imageSourceFailure(
-        source,
-        err,
-        err instanceof OutsideAssetRootError
-          ? outOfRootRemedy(err.assetRoot)
-          : err instanceof AssetRootUnusableError
-            ? unusableRootRemedy
-            : readRemedy,
-        signal,
-      );
-    }
-  };
-}
+/** flcm.image's sources: still or animated rasters, downscaled to fit Figma. */
+export const IMAGE_MEDIA: MediaPolicy = {
+  kind: "image",
+  maxBytes: MAX_IMAGE_BYTES,
+  process: processImageBytes,
+  accepts: "a PNG, JPEG or GIF",
+};

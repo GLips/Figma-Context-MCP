@@ -13,8 +13,9 @@ import { connectFakePlugin } from "./fixtures/fake-plugin-socket.js";
 import { TEST_DOCUMENT, TEST_SESSION_REQUEST } from "./fixtures/write-access.js";
 import { mintExecutionId } from "~/commercial/execution-id.js";
 import { PLUGIN_ANSWER_MS } from "~/commercial/plugin-bridge/run-ledger.js";
+import { IMAGE_MEDIA } from "~/commercial/plugin-bridge/images.js";
+import { createMediaSourceFetcher } from "~/commercial/plugin-bridge/media-sources.js";
 import {
-  createImageSourceFetcher,
   createImagesCapability,
   ImageByteCache,
 } from "~/commercial/plugin-bridge/image-requests.js";
@@ -159,7 +160,7 @@ it.each([false, true])("normalizes handler failures (async=%s)", async (asynchro
 // the agent named the source, so the failure is the agent's to fix, and only the verb names itself.
 it("an image source that can't load replies as the agent's failure, naming no verb", async () => {
   const images = createImagesCapability({
-    fetchImage: createImageSourceFetcher({ uploads: null }),
+    fetchImage: createMediaSourceFetcher(IMAGE_MEDIA, { uploads: null }),
     cache: new ImageByteCache(),
   });
   const h = await running(async () => null, { capabilities: new Map([["images.fetch", images]]) });
@@ -560,7 +561,7 @@ it("hands each channel request the credentials of the request that started its r
             figma,
             fileKey: figmaFileKey("FAKEfile1"),
             uploadHandles: new Set(),
-            readLocalImage: null,
+            readAssetFile: null,
           },
         },
       )

@@ -26,7 +26,7 @@ import {
 } from "~/utils/local-listener.js";
 import { resolveStateDir, writePrivateFileAtomic } from "~/commercial/state-dir.js";
 import { canonicalProjectPath } from "./project.js";
-import { ImageIntakeError, tooLarge, type ImageUploadStore } from "./image-intake.js";
+import { UploadIntakeError, tooLarge, type MediaUploadStore } from "./media-intake.js";
 import { MAX_IMAGE_BYTES } from "./images.js";
 
 export const UPLOAD_PATH = "/uploads";
@@ -34,7 +34,7 @@ const CAPABILITY_TTL_MS = 10 * 60 * 1000;
 // Rotating at half the life means the published capability always has at least half its life left,
 // so a reader of the record never picks up one about to die mid-upload.
 const CAPABILITY_ROTATE_MS = CAPABILITY_TTL_MS / 2;
-// A slow sender can hold an intake slot (image-intake.ts caps those) for at most this long.
+// A slow sender can hold an intake slot (media-intake.ts caps those) for at most this long.
 const REQUEST_TIMEOUT_MS = 30_000;
 
 const UPLOAD_LISTENER_POLICY: LocalListenerPolicy = {
@@ -68,7 +68,7 @@ export async function startUploadEndpoint({
   stateDir = resolveStateDir(),
   now = Date.now,
 }: {
-  store: ImageUploadStore;
+  store: MediaUploadStore;
   stateDir?: string;
   now?: () => number;
 }): Promise<UploadEndpoint> {
@@ -168,7 +168,7 @@ class CapabilitySet {
 async function serveUpload(
   req: IncomingMessage,
   res: ServerResponse,
-  { store, capabilities }: { store: ImageUploadStore; capabilities: CapabilitySet },
+  { store, capabilities }: { store: MediaUploadStore; capabilities: CapabilitySet },
 ): Promise<void> {
   const { headers } = req;
   if (req.method !== "POST" || req.url !== UPLOAD_PATH) {
@@ -195,7 +195,7 @@ async function serveUpload(
     const issued = await store.intake(req.iterator({ destroyOnReturn: false }));
     send(res, 201, issued);
   } catch (err) {
-    if (err instanceof ImageIntakeError) return refuse(req, res, err.status, err.message);
+    if (err instanceof UploadIntakeError) return refuse(req, res, err.status, err.message);
     // The sender hung up mid-body: nobody is left to answer.
     if (req.destroyed) return;
     Logger.log(`Image upload failed: ${err instanceof Error ? err.message : String(err)}`);

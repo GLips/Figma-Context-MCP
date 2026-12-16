@@ -14,10 +14,10 @@ import { join } from "node:path";
 import { createJimp } from "@jimp/core";
 import png from "@jimp/js-png";
 import {
-  ImageUploadStore,
+  MediaUploadStore,
   UPLOAD_TTL_MS,
   uploadHandlesNamedIn,
-} from "~/commercial/plugin-bridge/image-intake.js";
+} from "~/commercial/plugin-bridge/media-intake.js";
 import { MAX_IMAGE_BYTES } from "~/commercial/plugin-bridge/images.js";
 import {
   listUploadEndpoints,
@@ -30,7 +30,8 @@ import type { ServerRequest } from "@framelink/plugin/protocol";
 import type { ChannelRunContext, PluginBridge } from "~/commercial/plugin-bridge/bridge.js";
 import { executePluginCode } from "~/commercial/plugin-bridge/execution.js";
 import { mintExecutionId } from "~/commercial/execution-id.js";
-import { createImageSourceFetcher } from "~/commercial/plugin-bridge/image-requests.js";
+import { IMAGE_MEDIA } from "~/commercial/plugin-bridge/images.js";
+import { createMediaSourceFetcher } from "~/commercial/plugin-bridge/media-sources.js";
 import {
   createTestWriteAccess,
   targetedTestCall,
@@ -45,14 +46,14 @@ const makePng = async () =>
 
 let stateDir: string;
 let endpoint: UploadEndpoint;
-let store: ImageUploadStore;
+let store: MediaUploadStore;
 let now: number;
 
 beforeEach(async () => {
   stateDir = await mkdtemp(join(tmpdir(), "flcm-uploads-"));
   process.env.FRAMELINK_STATE_DIR = stateDir;
   now = Date.now();
-  store = new ImageUploadStore(() => now);
+  store = new MediaUploadStore(() => now);
   endpoint = await startUploadEndpoint({ store, stateDir });
 });
 
@@ -99,7 +100,7 @@ const capabilityHeaders = () => ({
  * plugin's images.fetch would — so the grant comes from the real submission path, not a hand-built set.
  */
 async function fetchDuringRun(code: string, source: string): Promise<string> {
-  const fetchImage = createImageSourceFetcher({
+  const fetchImage = createMediaSourceFetcher(IMAGE_MEDIA, {
     uploads: { store, port: () => endpoint.port },
   });
   let fetched: Promise<string> | undefined;
@@ -126,7 +127,7 @@ async function fetchDuringRun(code: string, source: string): Promise<string> {
     {
       bridge,
       writeMeter: createTestWriteAccess().writeMeter,
-      readLocalImage: () => Promise.reject(new Error("no local reads in this test")),
+      readAssetFile: () => Promise.reject(new Error("no local reads in this test")),
     },
     {
       executionId: mintExecutionId(),

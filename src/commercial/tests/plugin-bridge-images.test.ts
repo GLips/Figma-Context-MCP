@@ -13,11 +13,10 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createJimp } from "@jimp/core";
 import png from "@jimp/js-png";
-import {
-  fetchAndProcessImage,
-  isBlockedAddress,
-  processImageBytes,
-} from "~/commercial/plugin-bridge/images.js";
+import { IMAGE_MEDIA, processImageBytes } from "~/commercial/plugin-bridge/images.js";
+import { isBlockedAddress } from "~/commercial/plugin-bridge/guarded-fetch.js";
+import { createMediaSourceFetcher } from "~/commercial/plugin-bridge/media-sources.js";
+import { NO_RUN_CONTEXT } from "~/commercial/plugin-bridge/run-ledger.js";
 
 const Jimp = createJimp({ formats: [png] });
 
@@ -101,7 +100,7 @@ test("processImageBytes sizes a JPEG past fill bytes, and refuses one whose head
   await assert.rejects(() => processImageBytes(unsized), /could not read the image's dimensions/);
 });
 
-test("fetchAndProcessImage refuses a host that resolves to loopback without dialing it", async () => {
+test("an image url refuses a host that resolves to loopback without dialing it", async () => {
   let dialed = false;
   const server = createServer((_req, res) => {
     dialed = true;
@@ -113,7 +112,11 @@ test("fetchAndProcessImage refuses a host that resolves to loopback without dial
   try {
     // "localhost" is not a literal, so only the connect-time lookup can catch it.
     await assert.rejects(
-      () => fetchAndProcessImage(`http://localhost:${port}/x.png`),
+      () =>
+        createMediaSourceFetcher(IMAGE_MEDIA, { uploads: null })(
+          `http://localhost:${port}/x.png`,
+          NO_RUN_CONTEXT,
+        ),
       /resolves to a blocked .* address/,
     );
     assert.equal(dialed, false);

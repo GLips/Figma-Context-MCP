@@ -6,7 +6,9 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { channel } from "node:diagnostics_channel";
 import { afterAll, expect, it, vi } from "vitest";
-import { fetchAndProcessImage } from "~/commercial/plugin-bridge/images.js";
+import { IMAGE_MEDIA } from "~/commercial/plugin-bridge/images.js";
+import { createMediaSourceFetcher } from "~/commercial/plugin-bridge/media-sources.js";
+import { NO_RUN_CONTEXT } from "~/commercial/plugin-bridge/run-ledger.js";
 
 // Only DNS routing is controlled: the Agent's lookup (where the public-address guard lives) is
 // replaced to dial our local fixture. Fetch, TCP, response streaming and abort propagation are real.
@@ -70,10 +72,11 @@ it.each(["headers", "body"])(
     chunks.subscribe(onChunk);
     const controller = new AbortController();
     let deadline: ReturnType<typeof setTimeout> | undefined;
-    const result = fetchAndProcessImage(
+    const result = createMediaSourceFetcher(IMAGE_MEDIA, { uploads: null })(
       `http://fixture.invalid:${address.port}/slow.png`,
+      NO_RUN_CONTEXT,
       controller.signal,
-    ).catch((error) => error);
+    ).catch((error: unknown) => error);
     try {
       await requestReceived;
       if (phase === "body") {

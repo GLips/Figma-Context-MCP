@@ -14,7 +14,7 @@
 // container stretch per-child, so it just works). What stays documented is the fail-loud boundary: what
 // we reject rather than approximate, and the few departures that render anyway (FIDELITY_AND_SCOPE).
 import { FIND_MATERIALIZE_CAP, MAX_SCREENSHOT_SCALE } from "@framelink/plugin/protocol";
-import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/image-intake.js";
+import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/media-intake.js";
 import { CLI_NAME } from "~/utils/cli-help.js";
 import { NARRATIVE_SAMPLES } from "./examples-code.generated.js";
 
