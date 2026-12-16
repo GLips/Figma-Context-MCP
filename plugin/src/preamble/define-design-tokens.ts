@@ -431,7 +431,7 @@ function planStyle(def: StyleDefinition, local: readonly BaseStyle[]): StylePlan
   if (def.value === undefined) return plan;
   const at = def.at + ".value";
   if (type === "PAINT") {
-    plan.paints = compilePaintWord(def.value as never, at);
+    plan.paints = compilePaintWord(def.value as never, at, true);
     if (plan.paints.some((p) => p.kind === "image" && "url" in p)) throw refuse("a paint style can't fetch an image. Give a colour or gradient, or an image fill a read gave (its hash).", at);
     if (plan.paints.some((p) => p.kind === "video")) throw refuse("a paint style can't load a video. Put the flcm.video fill on the layer itself.", at);
   } else if (type === "EFFECT") {

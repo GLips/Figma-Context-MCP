@@ -48,7 +48,8 @@ test("paint adjustments Figma can't realize fail loud by name", () => {
 test("flcm.video builds a video paint a fill takes, with the image paint's options but no placeholder", () => {
   const paint = video(" clips/demo.mp4 ", { scaleMode: "FIT", opacity: 0.5 });
   assert.deepEqual(paint, { kind: "video", url: "clips/demo.mp4", scaleMode: "FIT", opacity: 0.5 });
-  assert.deepEqual(compilePaintWord(paint, "fill"), [paint]);
+  assert.deepEqual(compilePaintWord(paint, "fill", true), [paint]);
+  assert.throws(() => compilePaintWord(paint, "stroke"), /stroke: a video plays only as the fill of a frame or shape/);
   assert.throws(() => video("clips/demo.mp4", { placeholder: true } as never), /opts: unknown .*"placeholder"/);
   assert.throws(() => video(""), /expected a video url, local file path, or upload handle/);
 });
