@@ -97,15 +97,15 @@ export function startPluginBridge({
   assetRoot: string;
   framelinkApiUrl: string;
   /**
-   * Open the image upload endpoint. Only a long-lived server wants it: an upload outlives the command
+   * Open the media upload endpoint. Only a long-lived server wants it: an upload outlives the command
    * that made it, so a CLI run's own short-lived runtime has nothing to hold handles for.
    */
   acceptUploads?: boolean;
 }): PluginBridgeRuntime & Required<Pick<PluginBridgeRuntime, "stop">> {
-  // The images handler answers the plugin's mid-run image requests (protocol 2). Sources split by
-  // scheme: https urls go through the guarded fetch plus a session-lifetime URL→bytes cache, local
-  // paths through the run's grant of the asset-root-contained file read (uncached — see
-  // image-requests.ts).
+  // The images and videos handlers answer the plugin's mid-run media requests. Sources split by
+  // scheme: https urls go through the guarded fetch, local paths through the run's grant of the
+  // asset-root-contained file read. Only image urls are cached, for the session (image-requests.ts);
+  // a clip is large and a run asks for it once.
   // One contained reader per process, shared by flcm media paths and saved scripts: it pins the
   // canonical asset root on first use, so the authorization boundary can't shift under a retargeted
   // root symlink mid-session.

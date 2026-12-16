@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// Image intake: bytes a caller already holds become a short-lived upload handle that flcm.image
-// accepts in place of a path. This exists so the server never has to open a path the caller names
+// Media intake: bytes a caller already holds become a short-lived upload handle that flcm.image or
+// flcm.video accepts in place of a path. This exists so the server never has to open a path the caller names
 // outside the asset root — the caller's side reads the file and hands over bytes instead. Every
 // front door (the HTTP upload endpoint the CLI talks to, and any later one such as a plugin file
 // picker) goes through this one module for validation, limits and handle issuing.
@@ -22,7 +22,7 @@ const HANDLE_PREFIX = "flcm-upload:";
 // run of token characters from yielding a handle-shaped substring.
 const HANDLE_IN_CODE = /(?<![A-Za-z0-9_-])flcm-upload:[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g;
 
-// Long enough to write and iterate on the script that places the image, short enough that a handle
+// Long enough to write and iterate on the script that places the media, short enough that a handle
 // leaked into a log or transcript goes dead the same afternoon. Fixed, not sliding: re-uploading is
 // one command.
 export const UPLOAD_TTL_MS = 30 * 60 * 1000;
@@ -45,7 +45,7 @@ export class UploadIntakeError extends Error {
 }
 
 /**
- * The scheme split for flcm.image sources: an http(s) url is fetched, an upload handle is served from
+ * The scheme split for flcm media sources: an http(s) url is fetched, an upload handle is served from
  * this store, and anything else is a local path under the asset root. One classifier, imported by both
  * the source dispatch (plugin-bridge/index.ts) and the cache-skip rule (image-requests.ts), so they
  * can't disagree. Negative space: a local file literally named `flcm-upload:…` is unreachable by path.

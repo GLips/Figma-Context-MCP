@@ -152,7 +152,7 @@ run is never resubmitted automatically.`,
         type: String,
         placeholder: "<dir>",
         description:
-          "Local files flcm.image() may read must be inside this directory (default cwd; env FRAMELINK_ASSET_ROOT)",
+          "Local files flcm.image() and flcm.video() may read must be inside this directory (default cwd; env FRAMELINK_ASSET_ROOT)",
       },
       ...FIGMA_REST_CREDENTIAL_FLAGS,
     },
