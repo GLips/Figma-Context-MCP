@@ -28,6 +28,8 @@ export interface MediaPolicy {
   maxBytes: number;
   /** Validate raw bytes and turn them into the base64 Figma is handed; throws saying why not. */
   process(bytes: Uint8Array, signal?: AbortSignal): Promise<string>;
+  /** How long a url source may take to download, body included. */
+  fetchTimeoutMs: number;
   /** The formats it takes, as "a PNG, JPEG or GIF", for the remedy a failure gives. */
   accepts: string;
 }
@@ -95,7 +97,11 @@ export function createMediaSourceFetcher(
     if (sourceKind === "url") {
       try {
         return await policy.process(
-          await fetchPublicBytes(source, { maxBytes: policy.maxBytes, signal }),
+          await fetchPublicBytes(source, {
+            maxBytes: policy.maxBytes,
+            timeoutMs: policy.fetchTimeoutMs,
+            signal,
+          }),
           signal,
         );
       } catch (err) {

@@ -174,5 +174,6 @@ export const IMAGE_MEDIA: MediaPolicy = {
   kind: "image",
   maxBytes: MAX_IMAGE_BYTES,
   process: processImageBytes,
+  fetchTimeoutMs: 10_000,
   accepts: "a PNG, JPEG or GIF",
 };

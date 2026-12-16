@@ -11,7 +11,6 @@ import { Agent, fetch } from "undici";
 import ipaddr from "ipaddr.js";
 import { readBodyWithLimit } from "~/utils/read-body.js";
 
-const FETCH_TIMEOUT_MS = 10_000;
 // Redirects are followed manually so every hop gets the literal-IP check and a fresh validated dial.
 // Bounded so a redirect loop can't spin forever.
 const MAX_REDIRECTS = 3;
@@ -53,7 +52,7 @@ const lookupPublicAddress: LookupFunction = (hostname, options, callback) => {
 
 // Dials direct, never through a proxy. Server startup may install a global proxy dispatcher for Figma
 // API traffic (src/server.ts), and a proxy does its own DNS, out of reach of the lookup above. Cost: in a
-// mandatory-egress-proxy environment flcm.image fails loudly; routing it through a proxy would need
+// mandatory-egress-proxy environment a url source fails loudly; routing it through a proxy would need
 // equivalent validation at the proxy's egress, which we can't do.
 const directDispatcher = new Agent({ connect: { lookup: lookupPublicAddress } });
 
@@ -82,7 +81,7 @@ function parseHttpUrl(raw: string): URL {
 /** Validate the url and host, follow redirects re-guarding each hop, and read at most maxBytes. */
 export async function fetchPublicBytes(
   rawUrl: string,
-  { maxBytes, signal }: { maxBytes: number; signal?: AbortSignal },
+  { maxBytes, timeoutMs, signal }: { maxBytes: number; timeoutMs: number; signal?: AbortSignal },
 ): Promise<Uint8Array> {
   let target = rawUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -93,8 +92,8 @@ export async function fetchPublicBytes(
       dispatcher: directDispatcher,
       redirect: "manual",
       signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)])
-        : AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     }).catch((err: unknown) => {
       // undici reports every connection failure as a bare "fetch failed" with the reason as `cause`;
       // surface the reason, which is what names a blocked host.

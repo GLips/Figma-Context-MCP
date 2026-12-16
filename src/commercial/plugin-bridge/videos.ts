@@ -13,10 +13,15 @@ import type { MediaPolicy, MediaSourceFetcher } from "./media-sources.js";
 import { MAX_CHANNEL_BYTES } from "./relay-listener.js";
 
 const MIB = 1024 * 1024;
-// A video crosses to the plugin as ONE base64 reply, which the channel caps at MAX_CHANNEL_BYTES, so
-// the cap is the most raw bytes whose base64 fits that with room for the envelope. Figma's own cap is
-// 100 MB; a clip between the two is refused here rather than cut off by the channel.
-export const MAX_VIDEO_BYTES = Math.floor((MAX_CHANNEL_BYTES * 3) / 4 / MIB - 1) * MIB;
+// Figma documents 100 MB, but createVideoAsync is reported to run the file out of memory from about
+// 50 MB, crashing the user's tab, so the cap stays under that. A video also crosses to the plugin as
+// ONE base64 reply, so it must fit the channel's frame with room for the envelope.
+export const MAX_VIDEO_BYTES = Math.min(
+  48 * MIB,
+  Math.floor((MAX_CHANNEL_BYTES * 3) / 4 / MIB - 1) * MIB,
+);
+// A url clip is up to 48 MiB; the image fetch's 10 s would demand about 5 MB/s of the host.
+const VIDEO_FETCH_TIMEOUT_MS = 120_000;
 
 type VideoType = "video/mp4" | "video/quicktime" | "video/webm";
 
@@ -25,12 +30,32 @@ const ascii = (bytes: Uint8Array, from: number, to: number) =>
 
 // ISO base media files (MP4, MOV) open with a box: a 4-byte size, then its type. A modern file leads
 // with `ftyp`; an older QuickTime file can lead with its movie, media or padding box instead.
+// `ftyp` alone doesn't make a video: HEIC and AVIF photos and M4A audio are ISO base media too, so
+// its major brand must be a video one.
+const MP4_VIDEO_BRANDS = new Set([
+  "isom",
+  "iso2",
+  "iso3",
+  "iso4",
+  "iso5",
+  "iso6",
+  "mp41",
+  "mp42",
+  "avc1",
+  "M4V ",
+  "M4VH",
+  "M4VP",
+  "dash",
+  "f4v ",
+]);
 const LEADING_QUICKTIME_BOXES = new Set(["moov", "mdat", "wide", "free", "skip"]);
 
 /** The container a video's leading bytes declare, or null for anything Figma can't play. */
 export function detectVideoType(bytes: Uint8Array): VideoType | null {
   if (bytes.length >= 12 && ascii(bytes, 4, 8) === "ftyp") {
-    return ascii(bytes, 8, 12) === "qt  " ? "video/quicktime" : "video/mp4";
+    const brand = ascii(bytes, 8, 12);
+    if (brand === "qt  ") return "video/quicktime";
+    return MP4_VIDEO_BRANDS.has(brand) ? "video/mp4" : null;
   }
   if (bytes.length >= 8 && LEADING_QUICKTIME_BOXES.has(ascii(bytes, 4, 8)))
     return "video/quicktime";
@@ -67,6 +92,7 @@ export const VIDEO_MEDIA: MediaPolicy = {
   maxBytes: MAX_VIDEO_BYTES,
   process: processVideoBytes,
   accepts: "an MP4, MOV or WebM video",
+  fetchTimeoutMs: VIDEO_FETCH_TIMEOUT_MS,
 };
 
 /**

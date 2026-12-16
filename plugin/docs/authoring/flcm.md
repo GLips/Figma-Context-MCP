@@ -667,7 +667,7 @@ await flcm.edit(heroId, { fill: flcm.video("clips/demo.mp4", { scaleMode: "FIT" 
 ```
 
 - **Figma decides whether a file takes video.** It adds video only to files in a paid team (Professional, Organization or Education), never in a Starter team or drafts outside one. When Figma refuses, the verb fails quoting Figma's reason before it writes anything.
-- **A clip is at most 74 MB** on the way to the plugin (Figma's own limit is 100 MB). Shrink a bigger one first, for example with `ffmpeg -i in.mov -vf scale=-2:1080 -c:v libx264 -crf 26 -an out.mp4`.
+- **A clip is at most 48 MB.** Figma's limit is 100 MB, but Figma is reported to run out of memory placing clips over about 50 MB. Shrink a bigger one first, for example with `ffmpeg -i in.mov -vf scale=-2:1080 -c:v libx264 -crf 26 -an out.mp4`.
 - **A read shows no video fill.** `get` leaves video paints out, so check a placed video with a screenshot.
 - A paint style can't hold a video; put it on the layer.
 

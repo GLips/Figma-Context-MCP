@@ -60,3 +60,14 @@ test("a still passed as a video, or a clip passed as an image, is refused naming
     'the image "clip.mp4" could not be loaded: the file is a video, not an image. Place it with flcm.video instead.',
   );
 });
+
+test("an iPhone photo (HEIC) is no video, though it opens with ftyp like an MP4", async () => {
+  await writeFile(
+    join(root, "photo.heic"),
+    new Uint8Array([0, 0, 0, 0x18, ...ascii("ftypheic"), 0, 0, 0, 0, ...ascii("mif1heic")]),
+  );
+  const fetchVideo = createMediaSourceFetcher(VIDEO_MEDIA, { uploads: null });
+  const fetchImage = createMediaSourceFetcher(IMAGE_MEDIA, { uploads: null });
+  await expect(fetchVideo("photo.heic", run())).rejects.toThrow(/not an MP4, MOV or WebM video/);
+  await expect(fetchImage("photo.heic", run())).rejects.not.toThrow(/flcm\.video/);
+});
