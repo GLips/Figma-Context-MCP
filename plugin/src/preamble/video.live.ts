@@ -90,7 +90,7 @@ test("render uploads each distinct clip once and fills with a VIDEO paint", asyn
     async () => MP4_1S,
   );
   assert.deepEqual(sources, [clip]);
-  const [fitted, filled] = (out.children ?? []).map((c) => figma.getNodeById(c.id!) as RectangleNode);
+  const [fitted, filled] = (await Promise.all((out.children ?? []).map((c) => figma.getNodeByIdAsync(c.id!)))) as RectangleNode[];
   const paint = (fitted.fills as Paint[])[0] as VideoPaint;
   assert.equal(paint.type, "VIDEO");
   assert.equal(paint.scaleMode, "FIT");

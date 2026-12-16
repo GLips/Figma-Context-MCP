@@ -47,12 +47,21 @@ export async function loadMediaForTrees(trees: readonly (WriteProps | LiveRef)[]
       // The server answers every url it was asked for or fails the request, so a miss is its bug —
       // fail loud rather than paint a blank fill.
       if (typeof bytes[url] !== "string") throw new FlcmError("internal", 'the image at "' + url + '" was not downloaded before the call built this layer.');
-      hashes[mediaKey({ kind: "image", url })] = figma.createImage(figma.base64Decode(bytes[url])).hash;
+      hashes[mediaKey({ kind: "image", url })] = uploadImage(url, bytes[url]);
     }
   }
   const videoUrls = Array.from(new Set(paints.filter((p) => p.kind === "video").map((p) => p.url)));
   for (const url of videoUrls) hashes[mediaKey({ kind: "video", url })] = await uploadVideo(url, await requestHostVideo(url));
   return hashes;
+}
+
+// Figma's refusal names neither the source nor the spec, so each upload says which media it was.
+function uploadImage(url: string, base64: string): string {
+  try {
+    return figma.createImage(figma.base64Decode(base64)).hash;
+  } catch (err) {
+    throw new FlcmError("figma", describeFigmaRefusal(err, 'the image "' + url + '"'));
+  }
 }
 
 // Figma uploads the clip and makes its thumbnail here; its refusal names only the symptom, so the
