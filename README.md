@@ -106,7 +106,7 @@ Save JavaScript as an async function body in a `.js` file. The plugin provides `
 
 ```sh
 npx figma-developer-mcp execute workflow.js --intent "Build the pricing card" --output artifacts/result.json
-npx figma-developer-mcp execute workflow.js --intent "Build the pricing card" --screenshot artifacts/page.png --scale 2
+npx figma-developer-mcp screenshot --intent "Check the pricing card" --node-id 12:345 --scale 2
 ```
 
 Every run states its intent: one line of up to 80 characters saying what it is for. The plugin panel shows it in the file's activity list, with the session it ran in and how it ended, and on any Allow or pick prompt the run raises, so the person in Figma can see what each agent is doing. It is display text only and never picks the file. In MCP, `figma_execute_code` and `get_screenshot` take it as `intent`.
@@ -117,7 +117,7 @@ Each run executes in exactly one Figma file. The plugin marks each file it opens
 
 Each run gets a fresh `session` object, and its JSON names that session's handle (four words, like `maple-orbit-velvet-quarry`). Pass it to a later run as `--session <handle>` to keep what the script stored in `session`, including `session.last`. That run goes to the file the session is in, and is refused if `--document` names another. Sessions live only in the open plugin's memory: once the plugin closes, a handle from before is refused and nothing runs. In MCP, `figma_execute_code` works the same way through its `session` parameter, so agents sharing one Figma file keep separate sessions. A handle keeps cooperating agents apart; it is not a password, and two agents passing the same handle share one session.
 
-The execution reply is JSON on stdout; progress and errors go to stderr. `--output` also saves that JSON. `--screenshot` saves a PNG after a completed execution, including a script error; select a target with `--node-id` or `--key`, or omit both for the current page. `--context` also captures the canvas around a target, with `--margin` pixels on each side. Script and transport failures return a nonzero exit status. An interrupted or disconnected execution is never automatically resubmitted.
+The execution reply is JSON on stdout; progress and errors go to stderr. `--output` also saves that JSON. Each `flcm.screenshot` the script takes is saved as a PNG in `--screenshot-dir` (default a temp directory), including those taken before a script error, and the JSON's `screenshots` lists their paths. The `screenshot` command runs that verb alone, like MCP's `get_screenshot`: name a target with `--node-id` (a page's id captures the whole page) or `--key`, add `--scale`, and `--context` to also capture the canvas around it, with `--margin` pixels on each side. Script and transport failures return a nonzero exit status. An interrupted or disconnected execution is never automatically resubmitted.
 
 `--wait` is one deadline, counted from the start, for everything before the run: the plugin connecting, finding the file and Allow (60 seconds by default). The run itself has no time limit. `--asset-root` confines local image and video reads, defaulting to the working directory. `--env` selects an environment file; `FRAMELINK_ASSET_ROOT` and `FRAMELINK_API_URL` retain their server meanings.
 
