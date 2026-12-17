@@ -821,7 +821,7 @@ export interface UsedDesignTokens { variables: DesignTokenVariable[]; styles: De
 
 // A locate query: the declarative facets find/findOne match, AND-combined. `type` and `key` are exact;
 // `name` is a case-insensitive substring (layer names are fuzzy — findOne's cardinality guard catches an
-// over-broad match). `within` scopes the scan to a subtree (target-by-shape, default: current page).
+// over-broad match). `within` scopes the scan to a subtree (target-by-shape, default: the working page).
 export interface FindQuery { type?: string; name?: string | RegExp; key?: string; within?: Target; hasAnnotations?: boolean }
 
 // find's optional second arg: a caller closure over a candidate's FULL EXPANDED read shape — the same
