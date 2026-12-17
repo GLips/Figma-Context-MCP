@@ -790,7 +790,8 @@ Returns a PNG image.`,
                   intent: callIntent.intent,
                   document: targetDocument,
                   fileKey: targetFileKey,
-                  session: targetSession,
+                  // A node id needs no session (capturePluginScreenshot), so a cleared one mustn't block it.
+                  session: target.nodeId === undefined ? targetSession : null,
                 },
                 progress,
               );
