@@ -251,6 +251,27 @@ it("without a token: pairs, an unnamed call asks Allow in the one open file, the
   expect((await readdir(dir)).filter((name) => /approv|grant|session/i.test(name))).toEqual([]);
 });
 
+it("a probe's bridge drives only the plugin build it installed, refusing another before challenging it", async () => {
+  const credentials = new LinkCredentialStore(dir);
+  const challenged = vi.spyOn(credentials, "readOrCreate");
+  // The loopback plugin is built as build "test" (fixtures/loopback-plugin.ts).
+  const stale = new PluginBridge({ linkCredentials: credentials, expectedPluginBuild: "other" });
+  stale.start([ports[0]]);
+  cleanups.push(() => stale.stop());
+  startPlugin(ports[0]);
+  await settlesTo(stale, "incompatible");
+  const refused = await stale.resolveLink();
+  expect(JSON.stringify(refused)).toContain("still running build test, not other");
+  expect(challenged).not.toHaveBeenCalled();
+  stale.stop();
+
+  const current = new PluginBridge({ linkCredentials: credentials, expectedPluginBuild: "test" });
+  current.start([ports[0]]);
+  cleanups.push(() => current.stop());
+  await settlesTo(current, "unpaired");
+  expect(challenged).toHaveBeenCalled();
+}, 20_000);
+
 it("after one confirmation, a reconnect and a server restart authenticate without a prompt", async () => {
   const first = startRuntime();
   const plugin = startPlugin(ports[0]);
