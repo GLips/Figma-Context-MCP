@@ -118,6 +118,22 @@ export async function requestHostImages(urls: string[]): Promise<Record<string, 
   return images;
 }
 
+/**
+ * One video's bytes over the private server channel, base64. One clip per request, so a reply never
+ * carries more than the server's per-video cap. Absence is fatal, as for images.
+ */
+export async function requestHostVideo(source: string): Promise<string> {
+  const host = currentHost();
+  if (!host) {
+    throw new FlcmError("internal", "videos can only be loaded inside a run in the Figma plugin, and this one has no connection to it.");
+  }
+  const payload = await serverCall(host, "videos.fetch", source);
+  if (typeof payload !== "string") {
+    throw new FlcmError("internal", "the server's reply to the video load was malformed.");
+  }
+  return payload;
+}
+
 /** One unresolved comment thread's pin: the frame Figma anchored it to, and the offset inside it. */
 export interface HostCommentPin {
   nodeId: string;

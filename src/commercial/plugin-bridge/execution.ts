@@ -20,7 +20,7 @@ import type { CallIntent } from "./call-intent.js";
 import { flcmSandboxPreamble } from "./sandbox-preamble.js";
 import { FigmaPausedError } from "./figma-paused.js";
 import { mintSessionHandle, type SessionHandle } from "./session-handle.js";
-import { uploadHandlesNamedIn } from "./image-intake.js";
+import { uploadHandlesNamedIn } from "./media-intake.js";
 import { writeRefusalText, type WriteRefusal } from "../entitlement/write-authorization.js";
 
 // A script executes exactly once — images arrive mid-run (PluginBridge.serveChannelRequest) — and
@@ -92,8 +92,8 @@ export async function executePluginCode(
   {
     bridge,
     writeMeter,
-    readLocalImage,
-  }: Pick<PluginBridgeRuntime, "bridge" | "writeMeter" | "readLocalImage">,
+    readAssetFile,
+  }: Pick<PluginBridgeRuntime, "bridge" | "writeMeter" | "readAssetFile">,
   { executionId, intent, link, document, session: namedSession }: PluginCallTarget,
   code: string,
   // The caller's waiting policy (what to do behind a blocker) rides through untouched.
@@ -107,7 +107,7 @@ export async function executePluginCode(
     figma,
     fileKey: document.fileKey,
     uploadHandles: uploadHandlesNamedIn(code),
-    readLocalImage,
+    readAssetFile,
   };
   const admission = await writeMeter.authorize(link, executionId);
   if (admission.kind === "refused")

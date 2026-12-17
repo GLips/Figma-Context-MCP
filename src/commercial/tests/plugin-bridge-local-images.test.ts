@@ -15,8 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJimp } from "@jimp/core";
 import png from "@jimp/js-png";
-import { createLocalImageReader } from "~/commercial/plugin-bridge/images.js";
-import { imageSourceKind } from "~/commercial/plugin-bridge/image-intake.js";
+import { IMAGE_MEDIA } from "~/commercial/plugin-bridge/images.js";
+import { MediaUploadStore, mediaSourceKind } from "~/commercial/plugin-bridge/media-intake.js";
+import { createMediaSourceFetcher } from "~/commercial/plugin-bridge/media-sources.js";
+import { NO_RUN_CONTEXT } from "~/commercial/plugin-bridge/run-ledger.js";
 import { createContainedFileReader } from "~/commercial/plugin-bridge/contained-file.js";
 
 const Jimp = createJimp({ formats: [png] });
@@ -38,8 +40,14 @@ async function withRoot(body: (root: string, outer: string) => Promise<void>): P
   }
 }
 
-const imageReaderFor = (root: string) =>
-  createLocalImageReader(createContainedFileReader(root), { uploadsAccepted: true });
+// A server that takes uploads, reading paths under `root`, as one run's image source.
+const imageReaderFor = (root: string) => {
+  const fetchImage = createMediaSourceFetcher(IMAGE_MEDIA, {
+    uploads: { store: new MediaUploadStore(), port: () => null },
+  });
+  const run = { ...NO_RUN_CONTEXT, readAssetFile: createContainedFileReader(root) };
+  return (source: string, signal?: AbortSignal) => fetchImage(source, run, signal);
+};
 
 // The remedy brings the file to the root, naming it, and leaves the user's --asset-root alone.
 const refusesOutsideRoot = (root: string) => (err: Error) =>
@@ -49,13 +57,13 @@ const refusesOutsideRoot = (root: string) => (err: Error) =>
   ) &&
   err.message.includes("user's own setting");
 
-test("imageSourceKind: http(s) urls are remote, upload handles are uploads, the rest are paths", () => {
-  assert.equal(imageSourceKind("https://cdn.example.com/a.png"), "url");
-  assert.equal(imageSourceKind("HTTP://cdn.example.com/a.png"), "url");
-  assert.equal(imageSourceKind("flcm-upload:abc"), "upload");
-  assert.equal(imageSourceKind("assets/logo.png"), "path");
-  assert.equal(imageSourceKind("./logo.png"), "path");
-  assert.equal(imageSourceKind("/abs/path/logo.png"), "path");
+test("mediaSourceKind: http(s) urls are remote, upload handles are uploads, the rest are paths", () => {
+  assert.equal(mediaSourceKind("https://cdn.example.com/a.png"), "url");
+  assert.equal(mediaSourceKind("HTTP://cdn.example.com/a.png"), "url");
+  assert.equal(mediaSourceKind("flcm-upload:abc"), "upload");
+  assert.equal(mediaSourceKind("assets/logo.png"), "path");
+  assert.equal(mediaSourceKind("./logo.png"), "path");
+  assert.equal(mediaSourceKind("/abs/path/logo.png"), "path");
 });
 
 test("a real png inside the root round-trips to base64", async () => {

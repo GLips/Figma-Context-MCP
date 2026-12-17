@@ -125,11 +125,16 @@ function canonicalPaints(paints: readonly ScenePaint[] | symbol | undefined, has
 interface AskedPaints { paints: readonly ScenePaint[]; hashKnown: readonly boolean[]; box: PaintBox }
 
 // The authored stack as Figma would store it on a node of `box`, through the conversion the write
-// used. A url image's hash is minted by the write that fetches it, so the request can't name it. A
-// hidden paint is left out: neither side's printed form shows one.
+// used. A url image's or video's hash is minted by the write that uploads it, so the request can't
+// name it. A hidden paint is left out: neither side's printed form shows one.
 function askedPaints(paints: readonly ObligedPaint[], box: PaintBox): AskedPaints {
   const asked = paints.flatMap((paint): { paint: ScenePaint; hashKnown: boolean }[] => {
     if (paint.kind === "hidden") return [];
+    if (paint.kind === "video") {
+      const hash = "hash" in paint ? paint.hash : null;
+      const tile = "hash" in paint && paint.scalingFactor != null ? { scalingFactor: paint.scalingFactor } : {};
+      return [{ paint: { type: "VIDEO", scaleMode: paint.scaleMode, videoHash: hash, ...tile, ...imagePaintAdjustments(paint) } as ScenePaint, hashKnown: hash !== null }];
+    }
     if (paint.kind === "image") {
       const hash = "hash" in paint ? paint.hash : null;
       const tile = "hash" in paint && paint.scalingFactor != null ? { scalingFactor: paint.scalingFactor } : {};
@@ -151,8 +156,8 @@ function paintsMatch(live: readonly ScenePaint[] | symbol | undefined, request: 
   const held = canonicalPaints(live, hasChildren, request.box);
   if (asked.length !== held.length) return false;
   return asked.every((paint, i) => {
-    // The hash of a fetched image is minted by the write, so the request can only name the rest.
-    const strip = (p: Record<string, unknown>) => (request.hashKnown[i] ? p : { ...p, imageRef: undefined });
+    // The hash of an uploaded image or clip is minted by the write, so the request can only name the rest.
+    const strip = (p: Record<string, unknown>) => (request.hashKnown[i] ? p : { ...p, imageRef: undefined, videoRef: undefined });
     return stableStringify(strip(paint)) === stableStringify(strip(held[i]));
   });
 }

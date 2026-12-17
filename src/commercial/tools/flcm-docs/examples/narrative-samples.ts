@@ -182,6 +182,12 @@ export function imageSamples(flcm: Flcm) {
   return [avatar, logo, muted];
 }
 
+export async function videoSamples(flcm: Flcm, heroId: string) {
+  // sample:start videoFill
+  await flcm.edit(heroId, { fill: flcm.video("clips/demo.mp4", { scaleMode: "FIT" }) });
+  // sample:end
+}
+
 export function effectsSamples() {
   // sample:start effectForms
   const frosted: NodeSpec = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", backdropFilter: "blur(16px)" } };

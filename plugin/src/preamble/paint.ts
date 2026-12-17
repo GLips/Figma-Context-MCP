@@ -10,7 +10,7 @@ import {
   dispatchByKind, figmaBlendModeFromCss, resolveCssPaint,
   type CssBlendMode, type CssBox, type CssPaint, type KindHandlerTable,
 } from "@framelink/core";
-import type { WriteBoundSolid, WriteImage } from "./ir.js";
+import type { WriteBoundSolid, WriteImageAdjustments } from "./ir.js";
 import { gradientTransformFromHandles } from "./gradient-transform.js";
 
 /** The box a paint lands on: its node's settled width and height (a text range's, its text node's). */
@@ -52,9 +52,10 @@ export function toFigmaPaint(paint: FigmaPaintSource, box: PaintBox): Paint {
   return dispatchByKind(FIGMA_PAINT_WRITERS, paint, box);
 }
 
-// An image paint's adjustments as plugin ImagePaint fields — shared by both image sources the bridge
-// resolves (fetched bytes and an existing hash). Absent fields stay absent so Figma keeps its defaults.
-export function imagePaintAdjustments(paint: WriteImage): Partial<ImagePaint> {
+// An image or video paint's adjustments as plugin paint fields — the two take the same ones, from
+// either image source the bridge resolves (uploaded bytes and an existing hash). Absent fields stay
+// absent so Figma keeps its defaults.
+export function imagePaintAdjustments(paint: WriteImageAdjustments): Pick<ImagePaint, "blendMode" | "opacity" | "rotation" | "filters"> {
   return {
     ...(paint.blendMode ? { blendMode: paint.blendMode } : {}),
     ...(paint.opacity != null ? { opacity: paint.opacity } : {}),

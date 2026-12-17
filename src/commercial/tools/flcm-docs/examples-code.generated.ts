@@ -365,6 +365,7 @@ return variables.filter((v) => v.collection === "semantic colors");`,
   imageFills: `const avatar = { type: "ELLIPSE", width: 48, height: 48, fill: flcm.image("https://example.com/face.jpg") };
 const logo = { type: "RECTANGLE", width: 120, height: 40, fill: flcm.image("public/logo.png", { scaleMode: "FIT" }) };
 const muted = flcm.image("https://example.com/hero.jpg", { opacity: 0.4, rotation: 90, filters: { saturation: -1 } });`,
+  videoFill: `await flcm.edit(heroId, { fill: flcm.video("clips/demo.mp4", { scaleMode: "FIT" }) });`,
   effectForms: `const frosted = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", backdropFilter: "blur(16px)" } };
 const glass = { type: "FRAME", effects: { boxShadow: "0 12px 32px rgba(0,0,0,0.18)", glass: { refraction: 0.4 } } };`,
   rawFigma: `const out = await flcm.render(screen);                     // author with flcm

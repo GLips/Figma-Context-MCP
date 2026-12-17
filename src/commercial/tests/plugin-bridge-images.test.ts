@@ -13,11 +13,10 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createJimp } from "@jimp/core";
 import png from "@jimp/js-png";
-import {
-  fetchAndProcessImage,
-  isBlockedAddress,
-  processImageBytes,
-} from "~/commercial/plugin-bridge/images.js";
+import { IMAGE_MEDIA, processImageBytes } from "~/commercial/plugin-bridge/images.js";
+import { isBlockedAddress } from "~/commercial/plugin-bridge/guarded-fetch.js";
+import { createMediaSourceFetcher } from "~/commercial/plugin-bridge/media-sources.js";
+import { NO_RUN_CONTEXT } from "~/commercial/plugin-bridge/run-ledger.js";
 
 const Jimp = createJimp({ formats: [png] });
 
@@ -71,6 +70,36 @@ test("processImageBytes passes an in-bounds image through byte-for-byte", async 
   );
 });
 
+// A GIF with `frames` 1×1 images on a width×height screen: a tiny file with a big screen.
+function makeAnimatedGif(width: number, height: number, frames: number): Uint8Array {
+  const u16 = (n: number) => [n & 0xff, n >> 8];
+  const frame = [
+    ...[0x21, 0xf9, 0x04, 0x00, 0x0a, 0x00, 0x00, 0x00], // graphic control: 100 ms delay
+    ...[0x2c, 0, 0, 0, 0, ...u16(1), ...u16(1), 0x00], // a 1×1 image at the origin
+    ...[0x02, 0x02, 0x44, 0x01, 0x00], // its LZW data
+  ];
+  return new Uint8Array([
+    ...new TextEncoder().encode("GIF89a"),
+    ...u16(width),
+    ...u16(height),
+    ...[0x80, 0x00, 0x00, 0, 0, 0, 0xff, 0xff, 0xff], // two-colour global table
+    ...Array.from({ length: frames }, () => frame).flat(),
+    0x3b,
+  ]);
+}
+
+test("processImageBytes passes an animated GIF through untouched, however many frames it has", async () => {
+  const gif = makeAnimatedGif(1000, 1000, 300);
+  assert.deepEqual(Buffer.from(await processImageBytes(gif), "base64"), Buffer.from(gif));
+});
+
+test("processImageBytes refuses an animated GIF a downscale would flatten to its first frame", async () => {
+  await assert.rejects(
+    () => processImageBytes(makeAnimatedGif(5000, 10, 2)),
+    /animated and 5000×10, over the 4096px .* keep only its first frame/,
+  );
+});
+
 test("processImageBytes downscales an oversize image's longest side to the 4096 cap", async () => {
   // 5000x2000 → longest side clamped to 4096, aspect ratio preserved.
   const b64 = await processImageBytes(await makePng(5000, 2000));
@@ -101,7 +130,7 @@ test("processImageBytes sizes a JPEG past fill bytes, and refuses one whose head
   await assert.rejects(() => processImageBytes(unsized), /could not read the image's dimensions/);
 });
 
-test("fetchAndProcessImage refuses a host that resolves to loopback without dialing it", async () => {
+test("an image url refuses a host that resolves to loopback without dialing it", async () => {
   let dialed = false;
   const server = createServer((_req, res) => {
     dialed = true;
@@ -113,7 +142,11 @@ test("fetchAndProcessImage refuses a host that resolves to loopback without dial
   try {
     // "localhost" is not a literal, so only the connect-time lookup can catch it.
     await assert.rejects(
-      () => fetchAndProcessImage(`http://localhost:${port}/x.png`),
+      () =>
+        createMediaSourceFetcher(IMAGE_MEDIA, { uploads: null })(
+          `http://localhost:${port}/x.png`,
+          NO_RUN_CONTEXT,
+        ),
       /resolves to a blocked .* address/,
     );
     assert.equal(dialed, false);

@@ -182,7 +182,7 @@ To orient in a large or unfamiliar file, list the pages (`flcm.page.current()` r
 
 `readOnlySource` records what the producer decoded before converting to CSS: exact measurements, disabled paints and effects, paint stacks, resolved text runs, the literal values behind token references, constraints, blend modes, clipping and component metadata. The ordinary fields stay the authoring vocabulary; writing `readOnlySource` changes nothing, and `clone` is how to keep live state a spec can't express.
 
-Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. Vector networks, video paints, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Prototype links are read with `flcm.flow` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
+Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. A video fill reads as an image fill naming its clip in `videoRef`, with no `imageRef`; data that came over REST shows only its poster frame, as an ordinary image fill. Vector networks, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Prototype links are read with `flcm.flow` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
 
 ### Warnings
 
@@ -242,6 +242,7 @@ The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`
 | `await flcm.designTokens(from?)` | { variables, styles, used, libraries }, { variables, styles } or { variables } | With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles. |
 | `await flcm.defineDesignTokens(definition)` | { collections, variables, styles, removed } | Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles. |
 | `flcm.image(url, options?)` | a paint value | Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb. |
+| `flcm.video(src, options?)` | a paint value | Video fill from an MP4, MOV or WebM: a path under the asset root, an upload handle, or an https url. Options: scaleMode, opacity, rotation, filters, blendMode. The mutation verb uploads it to Figma before it writes. |
 | `await flcm.page.current()` | { fileName, page, viewing?, pages } | The session's working page (null once deleted), the page the person is viewing when it is another, and every page. |
 | `await flcm.page.target(nameOrId)` | { fileName, page, viewing?, pages } | Work on an existing page. The person's view does not move. |
 | `await flcm.page.use(nameOrId)` | { fileName, page, viewing?, pages } | Show the person an existing page and work on it. Moves their view: only when they asked to go there. |
@@ -540,7 +541,7 @@ if (done) {
 } // not there any more: leave the node alone and say so in chat
 ```
 
-## Values — colors, gradients, images, effects, tokens, vector art
+## Values — colors, gradients, images, video, effects, tokens, vector art
 
 ### The CSS subset
 
@@ -647,6 +648,7 @@ const muted = flcm.image("https://example.com/hero.jpg", { opacity: 0.4, rotatio
 - **The server loads the bytes** — your code never touches the network or the filesystem. Any public http(s) url works.
 - **Local paths are confined to the server's asset root** (`--asset-root`, default: the directory the server started in). A path outside it is refused, naming the root.
 - **For a file outside the root**, copy it into the root (for example into a scratch folder under it) and pass its new path; the root is the user's setting, so leave it as it is. Or run `npx figma-developer-mcp upload <file>` from a shell. It reads the file on your side and prints a handle (`flcm-upload:…`) to pass as `src`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts 30 minutes and works only on the MCP server that issued it, not in a CLI `execute` run, which reads files under its own `--asset-root` instead.
+- An **animated GIF stays animated**: its bytes reach Figma untouched. One over 4096px on a side is refused, since scaling it down would keep only its first frame.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.
 
 An `imageRef` identifies an existing image in this file and can be reused, for example `{ type: "RECTANGLE", fill: { type: "IMAGE", imageRef } }`. The read's `opacity`, `rotation`, `filters` and `blendMode` on that leaf are authored back as they read — the same words `flcm.image` takes as options.
@@ -661,6 +663,30 @@ An `imageRef` identifies an existing image in this file and can be reused, for e
 | `rotation` | 0 \| 90 \| 180 \| 270 | Turns the image inside the node in quarter turns. Default 0. |
 | `filters` | { exposure?, contrast?, saturation?, temperature?, tint?, highlights?, shadows? } | Figma's image adjustments, each -1 to 1 (0 is untouched). Unnamed ones stay 0. |
 | `blendMode` | "multiply" \| "screen" \| "overlay" \| … (CSS blend name) | How this paint blends with the paints beneath it — a CSS blend name, as in mixBlendMode. Default "normal". |
+
+### Video
+
+`flcm.video(src, opts?)` is a paint value like `flcm.image`: an MP4, MOV or WebM clip that plays as the fill of any shape. `src` takes the same three forms as an image's (an https url, a path under the asset root, an `upload` handle), and the server loads it the same way, so the clip's bytes never pass through your script.
+
+```js
+await flcm.edit(heroId, { fill: flcm.video("clips/demo.mp4", { scaleMode: "FIT" }) });
+```
+
+- **Figma decides whether a file takes video.** It adds video only to files in a paid team (Professional, Organization or Education), never in a Starter team or drafts outside one. When Figma refuses, the verb fails quoting Figma's reason before it writes anything.
+- **A clip is at most 48 MB.** Figma's limit is 100 MB, but Figma is reported to run out of memory placing clips over about 50 MB. Shrink a bigger one first, for example with `ffmpeg -i in.mov -vf scale=-2:1080 -c:v libx264 -crf 26 -an out.mp4`.
+- **"Unable to generate a thumbnail for video" is Figma's own failure, not the clip's.** A clip that failed this way in a file loaded fine there later, so retry with the file's window in front before re-encoding it.
+- **A read shows it as an image fill naming the clip**: `{ type: "IMAGE", videoRef, scaleMode, … }`, and pasting that back places the same clip. A clip pasted into the file or from a library can't be reused by a plugin; that paste-back is refused, and `flcm.clone` keeps it. No API serves a clip's bytes; to save what it shows, render the node to PNG.
+- A paint style can't hold a video; put it on the layer.
+
+#### flcm.video opts
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `opacity` | number (0–1) | Paint opacity, 0–1, independent of the node's own opacity. Default 1. |
+| `filters` | { exposure?, contrast?, saturation?, temperature?, tint?, highlights?, shadows? } | Figma's image adjustments, each -1 to 1 (0 is untouched). Unnamed ones stay 0. |
+| `blendMode` | "multiply" \| "screen" \| "overlay" \| … (CSS blend name) | How this paint blends with the paints beneath it — a CSS blend name, as in mixBlendMode. Default "normal". |
+| `scaleMode` | "FILL" \| "FIT" \| "CROP" \| "TILE" | How the video maps into the node box. Default "FILL" (cover). "FIT" contains it, "CROP" uses the crop transform, "TILE" repeats it. |
+| `rotation` | 0 \| 90 \| 180 \| 270 | Turns the video inside the node in quarter turns. Default 0. |
 
 ### Effects
 

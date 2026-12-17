@@ -29,6 +29,12 @@ export type SimplifiedImageFill = {
    * snapshot frame.
    */
   gifRef?: string;
+  /**
+   * Present when the fill is a video: the clip's hash, which a write can paste back. No API serves
+   * the clip itself, and the fill has no imageRef, so download_figma_images renders the node (its
+   * current frame) by nodeId.
+   */
+  videoRef?: string;
   scaleMode: "FILL" | "FIT" | "TILE" | "STRETCH";
   /**
    * For TILE mode, the scaling factor relative to original image size

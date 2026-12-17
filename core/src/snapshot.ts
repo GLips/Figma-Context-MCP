@@ -110,6 +110,11 @@ export interface SnapshotImagePaint {
   ref?: string;
   /** Animated-GIF ref (REST `gifRef`). */
   gifRef?: string;
+  /**
+   * A video fill's clip hash. Only the plugin sees one: REST and Figma's export show a video fill as
+   * an image of its poster frame, and no API serves the clip, so a video paint carries no `ref`.
+   */
+  videoRef?: string;
   scaleMode: "FILL" | "FIT" | "TILE" | "STRETCH";
   scalingFactor?: number;
   /** Crop transform matrix (REST `imageTransform`), present when the image is cropped. */

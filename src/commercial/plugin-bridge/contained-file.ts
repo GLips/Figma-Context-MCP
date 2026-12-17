@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // The asset root is the one directory the server reads local files from on a caller's say-so:
-// flcm.image paths (named by the untrusted plugin) and figma_execute_code's scriptPath (named by the
+// flcm media paths (named by the untrusted plugin) and figma_execute_code's scriptPath (named by the
 // MCP client). Both go through one reader per process, so they share a single pinned root.
 import { realpath, stat, open } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";

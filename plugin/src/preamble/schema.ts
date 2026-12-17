@@ -36,7 +36,7 @@ import {
 } from "./vocabulary.js";
 export { INPUT_ALIASES };
 import type {
-  FillInput, WriteImageUrl, Handle,
+  FillInput, WriteImageUrl, WriteVideoUrl, Handle,
   ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetOptions, GetResult, ReadNode,
   PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput, VariantAddEntryInput,
   ComponentPropertyDefinitionEdits, ComponentPropertyBindingEdit,
@@ -734,6 +734,25 @@ const IMAGE_FIELDS = fieldsFor(WORD_GROUPS.image)({
 const ImageSchema = z.object(IMAGE_FIELDS);
 export type ImageOpts = z.infer<typeof ImageSchema>;
 
+// A video paint takes the image paint's adjustments. It has no placeholder: a stand-in clip is no
+// case anyone builds, and its provenance isn't recorded.
+const VIDEO_FIELDS = fieldsFor(WORD_GROUPS.video)({
+  opacity: IMAGE_FIELDS.opacity,
+  filters: IMAGE_FIELDS.filters,
+  blendMode: IMAGE_FIELDS.blendMode,
+  scaleMode: prop(
+    z.enum(WORD_VALUES.scaleMode),
+    'How the video maps into the node box. Default "FILL" (cover). "FIT" contains it, "CROP" uses the crop transform, "TILE" repeats it.',
+  ),
+  rotation: prop(
+    z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+    "Turns the video inside the node in quarter turns. Default 0.",
+    "0 | 90 | 180 | 270",
+  ),
+});
+const VideoSchema = z.object(VIDEO_FIELDS);
+export type VideoOpts = z.infer<typeof VideoSchema>;
+
 // ---- The effects bag, documented as its own field table: exactly what a read prints, so every
 // key here is the canonical spelling. Top first, as CSS stacks. ----
 const EFFECTS_FIELDS = fieldsFor(WORD_GROUPS.effects)({
@@ -820,6 +839,9 @@ export interface Flcm {
   // A raster image fill value — a paint you pass to any node's `fill`. The bytes are fetched
   // server-side (the sandbox reaches nothing); an unfetchable/blocked/invalid url fails loud.
   image(url: string, opts?: ImageOpts): WriteImageUrl;
+  // A video fill value, the same way: the server loads the MP4, MOV or WebM, and the mutation verb
+  // uploads it to Figma before writing anything.
+  video(src: string, opts?: VideoOpts): WriteVideoUrl;
   render(tree: NodeSpec): Promise<AuthoredTree>;
   // Nudge an existing node: apply a partial delta (same vocabulary as create — node-local props in
   // this slice) to the resolved target and return its updated Handle with fresh geometry. Atomic per
@@ -930,7 +952,8 @@ export const VERBS: VerbDoc[] = [
   {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height, lines?, oneLineWidth? }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line."},
   {"category": "tokens", "signature": "await flcm.designTokens(from?)", "builds": "{ variables, styles, used, libraries }, { variables, styles } or { variables }", "args": "With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles."},
   {"category": "tokens", "signature": "await flcm.defineDesignTokens(definition)", "builds": "{ collections, variables, styles, removed }", "args": "Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles."},
-  {"category": "value", "signature": "flcm.image(url, options?)", "builds": "a paint value", "args": "Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb."},
+  {"category": "value", "signature": "flcm.image(url, options?)", "quickStart": "flcm.image/video(src, opts?)", "builds": "a paint value", "args": "Raster fill from an https url, a path under the asset root, or an upload handle. Options: scaleMode, placeholder, opacity, rotation, filters, blendMode. Bytes are fetched through the host at the mutation verb."},
+  {"category": "value", "signature": "flcm.video(src, options?)", "quickStart": null, "builds": "a paint value", "args": "Video fill from an MP4, MOV or WebM: a path under the asset root, an upload handle, or an https url. Options: scaleMode, opacity, rotation, filters, blendMode. The mutation verb uploads it to Figma before it writes."},
   {"category": "page", "signature": "await flcm.page.current()", "builds": "{ fileName, page, viewing?, pages }", "args": "The session's working page (null once deleted), the page the person is viewing when it is another, and every page."},
   {"category": "page", "signature": "await flcm.page.target(nameOrId)", "quickStart": "await flcm.page.target(page)", "builds": "{ fileName, page, viewing?, pages }", "args": "Work on an existing page. The person's view does not move."},
   {"category": "page", "signature": "await flcm.page.use(nameOrId)", "quickStart": null, "builds": "{ fileName, page, viewing?, pages }", "args": "Show the person an existing page and work on it. Moves their view: only when they asked to go there."},
@@ -987,6 +1010,7 @@ export const FIELD_GROUPS = {
   variantsOptions: VARIANTS_FIELDS,
   variantAddEntry: VARIANT_ADD_ENTRY_FIELDS,
   image: IMAGE_FIELDS,
+  video: VIDEO_FIELDS,
   effects: EFFECTS_FIELDS,
 } as const satisfies Record<WordGroup | "edit", Record<string, z.ZodType>>;
 

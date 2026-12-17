@@ -31,7 +31,7 @@ const CHILD_LAYOUT = [...CHILD_ALIASES, "gridColumn", "gridRow", "justifySelf", 
 const CONTAINER_LAYOUT = [...CONTAINER_ALIASES, "mode", "gridTemplateColumns", "gridTemplateRows", "gap", "wrap", "padding", "justifyContent", "alignItems"] as const;
 
 // The word groups. A node type's vocabulary is a row of these (TYPE_WORD_GROUPS); the bags a verb
-// takes beside a node (flcm.image opts, flcm.component options, …) are groups of their own.
+// takes beside a node (flcm.image and flcm.video opts, flcm.component options, …) are groups of their own.
 export const WORD_GROUPS = {
   annotation: ["annotations"],
   shared: ["name", "key", "opacity", "mixBlendMode", "visible", "locked", "exportSettings"],
@@ -67,6 +67,7 @@ export const WORD_GROUPS = {
   variantsOptions: ["name", "description"],
   variantAddEntry: ["from", "variant"],
   image: ["scaleMode", "placeholder", "opacity", "rotation", "filters", "blendMode"],
+  video: ["scaleMode", "opacity", "rotation", "filters", "blendMode"],
   // The bag a read prints, as the core codec lists it: CSS text, then the effects CSS has no word for.
   effects: CSS_EFFECTS_BAG_KEYS,
 } as const;

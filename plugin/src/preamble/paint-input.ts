@@ -11,7 +11,7 @@ import {
   CSS_GRADIENT_LEAF_KEYS, CSS_SOLID_LEAF_KEYS, cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
   type GradientType,
 } from "@framelink/core";
-import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint } from "./ir.js";
+import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint, WriteVideoHash, WriteVideoUrl } from "./ir.js";
 import { isVariableInput, isStyleInput, compileVariableRef } from "./tokens.js";
 import { rejectUnknownKeys } from "./validate.js";
 import { NESTED_WORDS } from "./vocabulary.js";
@@ -35,6 +35,7 @@ export function parseFill(value: unknown, field: string): WritePaint {
   if (!isPlainObject(value)) throw badFill(field, value);
   if (isNativePaint(value)) return nativePaint(value, field);
   if (isAuthoredImage(value)) return value;
+  if (isAuthoredVideo(value)) return value;
   if (isImageFill(value)) return readImagePaint(value, field);
   if (isVariableInput(value)) return boundSolid(compileVariableRef(value, field, "COLOR"), 1);
   if (isStyleInput(value)) {
@@ -61,9 +62,13 @@ const SOLID_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_SOLID_LEAF_KEYS);
 const GRADIENT_LEAF_KEYS: ReadonlySet<string> = new Set(CSS_GRADIENT_LEAF_KEYS);
 const BOUND_SOLID_KEYS: ReadonlySet<string> = new Set(["type", "color", "opacity", "blendMode"]);
 
-// What flcm.image() returns. Its fields were checked there; only the shape is recognised here.
+// What flcm.image() and flcm.video() return. Their fields were checked there; only the shape is
+// recognised here.
 function isAuthoredImage(value: Record<string, unknown>): value is WriteImageUrl & Record<string, unknown> {
   return value.kind === "image" && typeof value.url === "string";
+}
+function isAuthoredVideo(value: Record<string, unknown>): value is WriteVideoUrl & Record<string, unknown> {
+  return value.kind === "video" && typeof value.url === "string";
 }
 
 function boundSolid(colorVariable: VariableRef, opacity: number, blendMode?: WriteBlendMode): WriteBoundSolid {
@@ -71,7 +76,7 @@ function boundSolid(colorVariable: VariableRef, opacity: number, blendMode?: Wri
 }
 
 function badFill(field: string, value: unknown): FlcmError {
-  return new FlcmError("authoring", 'must be a CSS color or gradient string (linear-gradient(…), radial-gradient(…), conic-gradient(…)), a gradient leaf { type, gradient, blendMode? }, a blended solid { type: "SOLID", color, blendMode }, a color variable { variable }, a bound solid { type: "SOLID", color: { variable }, opacity?, blendMode? }, a read image fill, or flcm.image(…). Got ' + JSON.stringify(value) + ".", { path: field });
+  return new FlcmError("authoring", 'must be a CSS color or gradient string (linear-gradient(…), radial-gradient(…), conic-gradient(…)), a gradient leaf { type, gradient, blendMode? }, a blended solid { type: "SOLID", color, blendMode }, a color variable { variable }, a bound solid { type: "SOLID", color: { variable }, opacity?, blendMode? }, a read image fill, flcm.image(…) or flcm.video(…). Got ' + JSON.stringify(value) + ".", { path: field });
 }
 
 // ---- Image paint adjustments: the read's image-fill words, and flcm.image's matching options. ----
@@ -122,7 +127,7 @@ function parseImageFilters(input: unknown, where: string): WriteImageFilters {
 // null imageRef for an asset that lives in a file you don't own), and THAT case still has nothing to
 // point at.
 function isImageFill(value: Record<string, unknown>): boolean {
-  return value.type === "IMAGE" || typeof value.imageRef === "string" || typeof value.gifRef === "string";
+  return value.type === "IMAGE" || typeof value.imageRef === "string" || typeof value.gifRef === "string" || typeof value.videoRef === "string";
 }
 
 // The read shape's scale-mode words → the plugin's. "STRETCH" is REST's spelling of the plugin's CROP
@@ -131,8 +136,20 @@ function isImageFill(value: Record<string, unknown>): boolean {
 // would silently un-crop the image. Refused by name below rather than reproduced wrong.
 const READ_SCALE_MODES: Record<string, ImageScaleMode> = { FILL: "FILL", FIT: "FIT", TILE: "TILE" };
 
-function readImagePaint(value: object, field: string): WriteImageHash {
+function readImagePaint(value: object, field: string): WriteImageHash | WriteVideoHash {
   const o = value as ReadImageFill;
+  // A video reads as an image fill naming its clip; pasted back, it is that clip again.
+  if (typeof o.videoRef === "string" && o.videoRef) {
+    // flcm has no hidden video, and landing it visible would show what the source hid.
+    if ((value as { visible?: unknown }).visible === false) {
+      throw new FlcmError("authoring", "this video fill is hidden, and flcm can't place a hidden video. Leave it out of the stack, or duplicate the node with flcm.clone to keep it.", { path: field });
+    }
+    const scaleMode = ownEntry(READ_SCALE_MODES, String(o.scaleMode));
+    if (!scaleMode) throw croppedImage(field, o.scaleMode, "video");
+    const paint: WriteVideoHash = { kind: "video", hash: o.videoRef, scaleMode, ...parseImageAdjustments(o, field) };
+    if (scaleMode === "TILE" && typeof o.scalingFactor === "number") paint.scalingFactor = o.scalingFactor;
+    return paint;
+  }
   // An animated GIF carries BOTH refs, and its `imageRef` points at the static snapshot frame — so the
   // one path that looks like it works is exactly the one that silently strips the animation.
   if (typeof o.gifRef === "string" && o.gifRef) {
@@ -156,9 +173,9 @@ function readImagePaint(value: object, field: string): WriteImageHash {
   return paint;
 }
 
-function croppedImage(field: string, scaleMode: unknown): FlcmError {
+function croppedImage(field: string, scaleMode: unknown, media: "image" | "video" = "image"): FlcmError {
   return new FlcmError("authoring",
-    "this is a cropped image fill (scaleMode " + JSON.stringify(scaleMode) + "). The crop lives in the paint's transform matrix, which flcm has no property to author, so rebuilding it would silently un-crop the image. Duplicate the node with flcm.clone to keep the crop.",
+    "this is a cropped " + media + " fill (scaleMode " + JSON.stringify(scaleMode) + "). The crop lives in the paint's transform matrix, which flcm has no property to author, so rebuilding it would silently un-crop the " + media + ". Duplicate the node with flcm.clone to keep the crop.",
     { path: field },
   );
 }

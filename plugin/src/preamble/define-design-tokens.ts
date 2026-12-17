@@ -431,8 +431,9 @@ function planStyle(def: StyleDefinition, local: readonly BaseStyle[]): StylePlan
   if (def.value === undefined) return plan;
   const at = def.at + ".value";
   if (type === "PAINT") {
-    plan.paints = compilePaintWord(def.value as never, at);
+    plan.paints = compilePaintWord(def.value as never, at, true);
     if (plan.paints.some((p) => p.kind === "image" && "url" in p)) throw refuse("a paint style can't fetch an image. Give a colour or gradient, or an image fill a read gave (its hash).", at);
+    if (plan.paints.some((p) => p.kind === "video")) throw refuse("a paint style can't load a video. Put the flcm.video fill on the layer itself.", at);
   } else if (type === "EFFECT") {
     if (isStyleInput(def.value) || isVariableInput(def.value)) throw refuse("an effect style's value is the effects themselves, not a token.", at);
     plan.effects = def.value === "none" ? [] : normalizeEffects(def.value, at, "FRAME");
@@ -698,7 +699,7 @@ function writeStyle(plan: StylePlan, all: DefinitionPlan): void {
   const unmet: string[] = [];
   if (style.name !== plan.name) unmet.push("its name reads " + JSON.stringify(style.name));
   if (plan.paints) {
-    const paints = toFigmaPaints(plan.paints, UNIT_CSS_BOX, { images: {}, tokens: all.tokens });
+    const paints = toFigmaPaints(plan.paints, UNIT_CSS_BOX, { media: {}, tokens: all.tokens });
     // A bound paint's placeholder colour never matches what Figma reads back, and rewriting it reads
     // black until Figma resolves the binding again (live), so solids compare as samePaintStack does.
     const kept = (style as PaintStyle).paints;

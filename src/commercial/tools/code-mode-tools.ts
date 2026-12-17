@@ -109,7 +109,7 @@ const EXECUTE_CODE_DESCRIPTION = buildQuickStart(MCP_DOCS_CHANNEL);
 /** The caller context the write path reads: the read grants plus the operator's plugin. */
 export interface CodeModeCallerContext extends CallerContext {
   /**
-   * The operator's plugin relay, with the asset root it reads scripts and images under. Null
+   * The operator's plugin relay, with the asset root it reads scripts and media under. Null
    * refuses figma_execute_code and get_screenshot when called.
    */
   plugin: PluginBridgeRuntime | null;

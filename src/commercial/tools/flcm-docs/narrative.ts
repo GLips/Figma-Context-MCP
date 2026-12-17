@@ -14,7 +14,8 @@
 // container stretch per-child, so it just works). What stays documented is the fail-loud boundary: what
 // we reject rather than approximate, and the few departures that render anyway (FIDELITY_AND_SCOPE).
 import { FIND_MATERIALIZE_CAP, MAX_SCREENSHOT_SCALE } from "@framelink/plugin/protocol";
-import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/image-intake.js";
+import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/media-intake.js";
+import { MAX_VIDEO_BYTES } from "~/commercial/plugin-bridge/videos.js";
 import { CLI_NAME } from "~/utils/cli-help.js";
 import { NARRATIVE_SAMPLES } from "./examples-code.generated.js";
 
@@ -90,7 +91,7 @@ To orient in a large or unfamiliar file, list the pages (\`flcm.page.current()\`
 
 \`readOnlySource\` records what the producer decoded before converting to CSS: exact measurements, disabled paints and effects, paint stacks, resolved text runs, the literal values behind token references, constraints, blend modes, clipping and component metadata. The ordinary fields stay the authoring vocabulary; writing \`readOnlySource\` changes nothing, and \`clone\` is how to keep live state a spec can't express.
 
-Data that came over REST has no VECTOR paths; read live with \`flcm.get\` for them. Vector networks, video paints, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw \`figma.*\`. Prototype links are read with \`flcm.flow\` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
+Data that came over REST has no VECTOR paths; read live with \`flcm.get\` for them. A video fill reads as an image fill naming its clip in \`videoRef\`, with no \`imageRef\`; data that came over REST shows only its poster frame, as an ordinary image fill. Vector networks, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw \`figma.*\`. Prototype links are read with \`flcm.flow\` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
 
 ### Warnings
 
@@ -249,7 +250,18 @@ ${sample("imageFills")}
 - **The server loads the bytes** — your code never touches the network or the filesystem. Any public http(s) url works.
 - **Local paths are confined to the server's asset root** (\`--asset-root\`, default: the directory the server started in). A path outside it is refused, naming the root.
 - **For a file outside the root**, copy it into the root (for example into a scratch folder under it) and pass its new path; the root is the user's setting, so leave it as it is. Or run \`npx ${CLI_NAME} upload <file>\` from a shell. It reads the file on your side and prints a handle (\`flcm-upload:…\`) to pass as \`src\`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts ${UPLOAD_TTL_MS / 60_000} minutes and works only on the MCP server that issued it, not in a CLI \`execute\` run, which reads files under its own \`--asset-root\` instead.
+- An **animated GIF stays animated**: its bytes reach Figma untouched. One over 4096px on a side is refused, since scaling it down would keep only its first frame.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.`;
+
+export const VIDEO_INTRO = `\`flcm.video(src, opts?)\` is a paint value like \`flcm.image\`: an MP4, MOV or WebM clip that plays as the fill of any shape. \`src\` takes the same three forms as an image's (an https url, a path under the asset root, an \`upload\` handle), and the server loads it the same way, so the clip's bytes never pass through your script.
+
+${sample("videoFill")}
+
+- **Figma decides whether a file takes video.** It adds video only to files in a paid team (Professional, Organization or Education), never in a Starter team or drafts outside one. When Figma refuses, the verb fails quoting Figma's reason before it writes anything.
+- **A clip is at most ${MAX_VIDEO_BYTES / 2 ** 20} MB.** Figma's limit is 100 MB, but Figma is reported to run out of memory placing clips over about 50 MB. Shrink a bigger one first, for example with \`ffmpeg -i in.mov -vf scale=-2:1080 -c:v libx264 -crf 26 -an out.mp4\`.
+- **"Unable to generate a thumbnail for video" is Figma's own failure, not the clip's.** A clip that failed this way in a file loaded fine there later, so retry with the file's window in front before re-encoding it.
+- **A read shows it as an image fill naming the clip**: \`{ type: "IMAGE", videoRef, scaleMode, … }\`, and pasting that back places the same clip. A clip pasted into the file or from a library can't be reused by a plugin; that paste-back is refused, and \`flcm.clone\` keeps it. No API serves a clip's bytes; to save what it shows, render the node to PNG.
+- A paint style can't hold a video; put it on the layer.`;
 
 export const EFFECTS_INTRO = `\`effects\` is one bag, the same one \`get\` prints: CSS strings for what CSS can say (\`boxShadow\`, \`textShadow\`, \`filter\`, \`backdropFilter\`), and an object for each Figma effect CSS has no word for (\`glass\`, \`noise\`, \`texture\`, \`progressiveBlur\`, \`progressiveBackgroundBlur\`). Both kinds mix in one bag, and a read pastes straight back.
 

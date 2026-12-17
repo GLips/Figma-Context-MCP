@@ -18,7 +18,7 @@ const RUN = {
   figma: null,
   fileKey: figmaFileKey("FAKEfile1"),
   uploadHandles: new Set<string>(),
-  readLocalImage: null,
+  readAssetFile: null,
 };
 
 test("cache: a repeated url is served without a second fetch", async () => {

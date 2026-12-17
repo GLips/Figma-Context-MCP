@@ -40,7 +40,8 @@ import { warnBackgroundBlurWithoutFill } from "./background-blur-diagnostics.js"
 // noise without safety.
 
 import { applyAnnotations } from "./annotation-categories.js";
-import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns, overflowDirectionFor, type PathVectorSource } from "./ir.js";
+import { WriteType, WriteNode, BuiltNode, LiveRef, WriteProps, WriteLayout, TextAlign, TextDecoration, Sizing, Identity, Handle, WritePaint, WritePaintStack, PaintSite, WriteImage, WriteImageUrl, WriteVideoUrl, paintSitesOf, ComponentPropertyBinding, CornerRadii, Edges, Bindable, VariableRef, namesFontIdentity, isTokenRef, textOfRuns, overflowDirectionFor, type PathVectorSource } from "./ir.js";
+import { mediaKey, type MediaHashes } from "./media-prefetch.js";
 import { writeBindable, unbindField, variableFor, variableLiteral, styleFor, variableModeFor, type ResolvedTokens } from "./tokens.js";
 import { applyVariableModes } from "./variable-modes.js";
 import { queueStyleLink, queuePaintWrite, settlePivot, type ApplySpan } from "./apply-span.js";
@@ -59,14 +60,13 @@ import { FlcmError, describeFailure } from "./flcm-error.js";
 import { unrotatedCornerOf } from "./pivot.js";
 
 // The resource half of the walk context — what an applier resolves against, split out so an exported
-// applier demands only what it reads: `fonts` is the preloaded FontMap, `images` the url → base64 map
-// of bytes the server fetched+validated (an image WritePaint resolves to a plugin ImagePaint against
-// it). An edit caller supplies these for a live target without fabricating walk state. The verb's
+// applier demands only what it reads: `fonts` is the preloaded FontMap, `media` the Figma hash each
+// image or video paint's source was uploaded as (media-prefetch.ts). An edit caller supplies these for a live target without fabricating walk state. The verb's
 // gate builds it; apply adds the lock's span (ApplyResources).
 export interface RenderResources {
   live: ReadonlyMap<LiveRef, LiveTreeNode>;
   fonts: FontMap;
-  images: Record<string, string>;
+  media: MediaHashes;
   // Every token the verb's IR names, resolved in prepare — the apply span binds from here, never looks up.
   tokens: ResolvedTokens;
   // Instance plans are keyed by the private IR node that the build walk consumes.
@@ -215,11 +215,16 @@ function stampKey(node: any, wn: BuiltNode, ctx: RenderCtx): void {
   ctx.keys.add(wn.key);
 }
 
-// Resolve one WritePaint to a plugin Paint. An image paint needs raster BYTES (prefetched from the
-// server into ctx.images, keyed by url) turned into an imageHash via figma.createImage — a figma.*
-// call, so it lives HERE in the bridge, not in the figma-free paint.ts. Every other paint maps purely.
+// Resolve one WritePaint to a plugin Paint. An image or video paint names the hash its source was
+// uploaded as before the verb wrote (ctx.media), so it lives HERE in the bridge, not in the
+// figma-free paint.ts. Every other paint maps purely.
 function paintOf(paint: WritePaint, box: PaintBox, ctx: PaintResources): Paint {
   if (paint.kind === "image") return imagePaint(paint, ctx);
+  if (paint.kind === "video") {
+    const videoHash = "url" in paint ? uploadedHash(paint, ctx) : paint.hash;
+    const tile = "scalingFactor" in paint && paint.scalingFactor !== undefined ? { scalingFactor: paint.scalingFactor } : {};
+    return { type: "VIDEO", scaleMode: paint.scaleMode, videoHash, ...tile, ...imagePaintAdjustments(paint) };
+  }
   if (paint.kind === "hidden") return { ...paintOf(paint.paint, box, ctx), visible: false };
   // A bound solid is bound on the PAINT, before the stack is assigned: a literal paint written over a
   // bound one drops the binding, so the bound paint has to be the one that lands.
@@ -233,13 +238,13 @@ function paintOf(paint: WritePaint, box: PaintBox, ctx: PaintResources): Paint {
 // order, and the order a read emits); Figma stores a node's `fills`/`strokes` bottom first, so the last
 // element is what you see on top. Walking backwards is that reversal. An empty stack maps to `[]` — the
 // compiled removal word — with no branch of its own. It takes a SITE, never a bare stack: only a
-// stack paintSitesOf yields was image-prefetched.
+// stack paintSitesOf yields had its media uploaded.
 function toFigmaPaintStack({ stack }: PaintSite, box: PaintBox, ctx: RenderResources): Paint[] {
   return toFigmaPaints(stack, box, ctx);
 }
 
-/** What a paint stack resolves against: prefetched image bytes, and the tokens its bound solids name. */
-export type PaintResources = Pick<RenderResources, "images" | "tokens">;
+/** What a paint stack resolves against: uploaded media hashes, and the tokens its bound solids name. */
+export type PaintResources = Pick<RenderResources, "media" | "tokens">;
 
 /**
  * A stack as Figma stores it, for a holder that is not a node site: a paint style, whose stack names
@@ -258,14 +263,17 @@ function imagePaint(paint: WriteImage, ctx: PaintResources): Paint {
     const tile = paint.scalingFactor != null ? { scalingFactor: paint.scalingFactor } : {};
     return { type: "IMAGE", scaleMode: paint.scaleMode, imageHash: paint.hash, ...tile, ...imagePaintAdjustments(paint) };
   }
-  const b64 = ctx.images[paint.url];
-  if (typeof b64 !== "string") {
-    // Every url on a paint site (paintSitesOf) is prefetched before any node is built, so a miss is
+  return { type: "IMAGE", scaleMode: paint.scaleMode, imageHash: uploadedHash(paint, ctx), ...imagePaintAdjustments(paint) };
+}
+
+function uploadedHash(paint: WriteImageUrl | WriteVideoUrl, ctx: PaintResources): string {
+  const hash = ctx.media[mediaKey(paint)];
+  if (typeof hash !== "string") {
+    // Every source on a paint site (paintSitesOf) is uploaded before any node is built, so a miss is
     // a paint that reached here some other way — fail loud rather than paint a blank fill.
-    throw new FlcmError("internal", 'the image at "' + paint.url + '" was not downloaded before the call built this layer.');
+    throw new FlcmError("internal", "the " + paint.kind + ' at "' + paint.url + '" was not uploaded before the call built this layer.');
   }
-  const img = figma.createImage(figma.base64Decode(b64));
-  return { type: "IMAGE", scaleMode: paint.scaleMode, imageHash: img.hash, ...imagePaintAdjustments(paint) };
+  return hash;
 }
 
 // Persist an image fill's source + placeholder flag on the node (pluginData) so a later read/codegen pass
@@ -292,6 +300,19 @@ function stampImageData(node: any, wn: WriteProps): void {
   node.setPluginData("flcm/image", JSON.stringify({ url: fill.url, placeholder: fill.placeholder }));
 }
 
+// Figma refuses a pasted-back clip whose hash a plugin can't reuse (one pasted in, or from a library)
+// with only "Invalid SHA1 hash"; nothing tells such a hash apart beforehand, so the refusal is named here.
+function writeSitePaints(node: any, site: PaintSite, paints: Paint[]): void {
+  try {
+    node[site.at] = paints;
+  } catch (err) {
+    if (!site.stack.some((paint) => paint.kind === "video" && "hash" in paint) || !/Invalid SHA1 hash/.test(describeFailure(err))) throw err;
+    throw new FlcmError("figma",
+      "Figma won't let a plugin reuse this video's clip (videoRef): it came into the file some other way, such as a paste or a library. Duplicate the node with flcm.clone to keep the video, or place the clip again from its file with flcm.video(src).",
+    );
+  }
+}
+
 /**
  * Write the node's own fill and stroke stacks, its text runs' fills, and the image provenance they
  * carry, against the box it has now. Run it only once that box is final: applyPaint queues it on the
@@ -304,7 +325,7 @@ export function writeNodePaintStacks(node: any, wn: WriteProps, ctx: ApplyResour
   // A PRESENT-but-empty stack is the compiled removal word ("none") — write the clear; skipping
   // empties would make removal an unspeakable intent (the ADR-0003 silent no-op).
   for (const site of paintSitesOf(wn)) {
-    if (site.at !== "runFills") node[site.at] = toFigmaPaintStack(site, box, ctx);
+    if (site.at !== "runFills") writeSitePaints(node, site, toFigmaPaintStack(site, box, ctx));
     // Figma refuses a zero-width range, and an empty run has no characters to paint.
     else if (runRanges[site.run][1] > runRanges[site.run][0]) node.setRangeFills(...runRanges[site.run], toFigmaPaintStack(site, box, ctx));
   }

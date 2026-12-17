@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The HTTP front door to image intake: `POST /uploads` with raw image bytes, answered with a handle.
+// The HTTP front door to media intake: `POST /uploads` with raw image or video bytes, answered with a handle.
 // It listens on its own ephemeral loopback port, not the WS relay's: the relay admits `Origin: null`
 // for the plugin iframe, and this route must refuse every browser, so the two don't share a policy.
 //
@@ -26,15 +26,19 @@ import {
 } from "~/utils/local-listener.js";
 import { resolveStateDir, writePrivateFileAtomic } from "~/commercial/state-dir.js";
 import { canonicalProjectPath } from "./project.js";
-import { ImageIntakeError, tooLarge, type ImageUploadStore } from "./image-intake.js";
-import { MAX_IMAGE_BYTES } from "./images.js";
+import {
+  MAX_UPLOAD_BYTES,
+  UploadIntakeError,
+  tooLarge,
+  type MediaUploadStore,
+} from "./media-intake.js";
 
 export const UPLOAD_PATH = "/uploads";
 const CAPABILITY_TTL_MS = 10 * 60 * 1000;
 // Rotating at half the life means the published capability always has at least half its life left,
 // so a reader of the record never picks up one about to die mid-upload.
 const CAPABILITY_ROTATE_MS = CAPABILITY_TTL_MS / 2;
-// A slow sender can hold an intake slot (image-intake.ts caps those) for at most this long.
+// A slow sender can hold an intake slot (media-intake.ts caps those) for at most this long.
 const REQUEST_TIMEOUT_MS = 30_000;
 
 const UPLOAD_LISTENER_POLICY: LocalListenerPolicy = {
@@ -68,7 +72,7 @@ export async function startUploadEndpoint({
   stateDir = resolveStateDir(),
   now = Date.now,
 }: {
-  store: ImageUploadStore;
+  store: MediaUploadStore;
   stateDir?: string;
   now?: () => number;
 }): Promise<UploadEndpoint> {
@@ -123,7 +127,7 @@ export async function startUploadEndpoint({
   server.unref();
   const removeRecord = (): void => rmSync(recordFile, { force: true });
   process.once("exit", removeRecord);
-  Logger.log(`Image upload endpoint listening on http://127.0.0.1:${port}${UPLOAD_PATH}`);
+  Logger.log(`Upload endpoint listening on http://127.0.0.1:${port}${UPLOAD_PATH}`);
 
   return {
     port,
@@ -168,7 +172,7 @@ class CapabilitySet {
 async function serveUpload(
   req: IncomingMessage,
   res: ServerResponse,
-  { store, capabilities }: { store: ImageUploadStore; capabilities: CapabilitySet },
+  { store, capabilities }: { store: MediaUploadStore; capabilities: CapabilitySet },
 ): Promise<void> {
   const { headers } = req;
   if (req.method !== "POST" || req.url !== UPLOAD_PATH) {
@@ -185,7 +189,7 @@ async function serveUpload(
   }
   // An early refusal for an honest oversized declaration; the streamed cap is what actually binds.
   const declared = Number(headers["content-length"]);
-  if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
+  if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
     const { message, status } = tooLarge();
     return refuse(req, res, status, message);
   }
@@ -195,10 +199,10 @@ async function serveUpload(
     const issued = await store.intake(req.iterator({ destroyOnReturn: false }));
     send(res, 201, issued);
   } catch (err) {
-    if (err instanceof ImageIntakeError) return refuse(req, res, err.status, err.message);
+    if (err instanceof UploadIntakeError) return refuse(req, res, err.status, err.message);
     // The sender hung up mid-body: nobody is left to answer.
     if (req.destroyed) return;
-    Logger.log(`Image upload failed: ${err instanceof Error ? err.message : String(err)}`);
+    Logger.log(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
     refuse(req, res, 500, "the upload failed on the server");
   }
 }
@@ -273,7 +277,7 @@ function isProcessAlive(pid: number): boolean {
     return true;
   } catch {
     // EPERM included: the record is this user's, so a pid owned by someone else was reused after
-    // our server died, and its listener is not ours to send images to.
+    // our server died, and its listener is not ours to send files to.
     return false;
   }
 }

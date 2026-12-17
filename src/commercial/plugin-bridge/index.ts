@@ -5,16 +5,14 @@
 import { Logger } from "~/utils/logger.js";
 import { PluginBridge, type PluginLink } from "./bridge.js";
 import { pluginSeenRecently, recordPluginSighting } from "./plugin-sighting.js";
-import { createLocalImageReader, type LocalImageReader } from "./images.js";
-import { ImageUploadStore } from "./image-intake.js";
+import { MediaUploadStore } from "./media-intake.js";
 import { startUploadEndpoint, type UploadEndpoint } from "./upload-endpoint.js";
-import { createContainedFileReader } from "./contained-file.js";
+import { createContainedFileReader, type ContainedFileReader } from "./contained-file.js";
+import { IMAGE_MEDIA } from "./images.js";
+import { createMediaSourceFetcher } from "./media-sources.js";
+import { createVideosCapability, VIDEO_MEDIA } from "./videos.js";
 import { createSavedScriptReader } from "./saved-script.js";
-import {
-  ImageByteCache,
-  createImagesCapability,
-  createImageSourceFetcher,
-} from "./image-requests.js";
+import { ImageByteCache, createImagesCapability } from "./image-requests.js";
 import { createCommentPinsCapability } from "./comment-pins.js";
 import { WS_PORT_BLOCK, type WriteAccessNotice } from "@framelink/plugin/protocol";
 import { resolveStateDir } from "~/commercial/state-dir.js";
@@ -59,8 +57,8 @@ export interface PluginBridgeRuntime {
   writeMeter: WriteMeter;
   /** Read figma_execute_code's scriptPath, contained under the asset root. */
   readSavedScript(scriptPath: string): Promise<string>;
-  /** Read flcm.image's local paths, contained under the asset root; granted to each run it submits. */
-  readLocalImage: LocalImageReader;
+  /** Read flcm media's local paths, contained under the asset root; granted to each run it submits. */
+  readAssetFile: ContainedFileReader;
   pluginPresence(): PluginPresence;
   /** Run cb on the first plugin connection; runs immediately if one already happened. */
   onFirstConnect(cb: () => void): void;
@@ -99,21 +97,20 @@ export function startPluginBridge({
   assetRoot: string;
   framelinkApiUrl: string;
   /**
-   * Open the image upload endpoint. Only a long-lived server wants it: an upload outlives the command
+   * Open the media upload endpoint. Only a long-lived server wants it: an upload outlives the command
    * that made it, so a CLI run's own short-lived runtime has nothing to hold handles for.
    */
   acceptUploads?: boolean;
 }): PluginBridgeRuntime & Required<Pick<PluginBridgeRuntime, "stop">> {
-  // The images handler answers the plugin's mid-run image requests (protocol 2). Sources split by
-  // scheme: https urls go through the guarded fetch plus a session-lifetime URL→bytes cache, local
-  // paths through the run's grant of the asset-root-contained file read (uncached — see
-  // image-requests.ts).
-  // One contained reader per process, shared by flcm.image paths and saved scripts: it pins the
+  // The images and videos handlers answer the plugin's mid-run media requests. Sources split by
+  // scheme: https urls go through the guarded fetch, local paths through the run's grant of the
+  // asset-root-contained file read. Only image urls are cached, for the session (image-requests.ts);
+  // a clip is large and a run asks for it once.
+  // One contained reader per process, shared by flcm media paths and saved scripts: it pins the
   // canonical asset root on first use, so the authorization boundary can't shift under a retargeted
   // root symlink mid-session.
   const readContained = createContainedFileReader(assetRoot);
-  const readLocalImage = createLocalImageReader(readContained, { uploadsAccepted: acceptUploads });
-  const uploads = new ImageUploadStore();
+  const uploads = new MediaUploadStore();
   let uploadEndpoint: UploadEndpoint | null = null;
   let stopped = false;
   if (acceptUploads) {
@@ -142,6 +139,9 @@ export function startPluginBridge({
   const syncOwnerWriteAccess = (link: PluginLink, options?: { force: boolean }) => {
     if (link.owner) inBackground(writeAccess.syncWriteAccess(link.owner, options));
   };
+  const uploadSource = acceptUploads
+    ? { store: uploads, port: () => uploadEndpoint?.port ?? null }
+    : null;
   const bridge: PluginBridge = new PluginBridge({
     framelinkOrigin,
     events: {
@@ -162,13 +162,13 @@ export function startPluginBridge({
       [
         "images.fetch",
         createImagesCapability({
-          fetchImage: createImageSourceFetcher({
-            uploads: acceptUploads
-              ? { store: uploads, port: () => uploadEndpoint?.port ?? null }
-              : null,
-          }),
+          fetchImage: createMediaSourceFetcher(IMAGE_MEDIA, { uploads: uploadSource }),
           cache: new ImageByteCache(),
         }),
+      ],
+      [
+        "videos.fetch",
+        createVideosCapability(createMediaSourceFetcher(VIDEO_MEDIA, { uploads: uploadSource })),
       ],
       ["comments.pins", createCommentPinsCapability()],
     ]),
@@ -198,7 +198,7 @@ export function startPluginBridge({
     bridge,
     writeMeter,
     readSavedScript: createSavedScriptReader(readContained),
-    readLocalImage,
+    readAssetFile: readContained,
     stop: () => {
       stopped = true;
       uploadEndpoint?.stop();

@@ -262,6 +262,7 @@ export function parsePaint(
       type: "IMAGE",
       ...(raw.ref ? { imageRef: raw.ref } : {}),
       ...(raw.gifRef ? { gifRef: raw.gifRef } : {}),
+      ...(raw.videoRef ? { videoRef: raw.videoRef } : {}),
       scaleMode: raw.scaleMode,
       scalingFactor: raw.scalingFactor,
       ...paintBlend(raw.blendMode),

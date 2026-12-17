@@ -45,7 +45,7 @@ behind the execution suspended on the call, and both wait forever; gather eviden
 do follow-up `figma.*` work after the reply.
 
 The server's explicit allowlist is the `capabilities` map in `src/commercial/plugin-bridge/index.ts`:
-`images.fetch` (a source array in, a source-to-base64 record out) and `comments.pins`. Image parsing and policy live in the server and preamble adapters.
+`images.fetch` (a source array in, a source-to-base64 record out), `videos.fetch` (one source in, its base64 out, so a reply carries one clip) and `comments.pins`. Media parsing and policy live in the server (`media-sources.ts`, `images.ts`, `videos.ts`); the preamble uploads the bytes to Figma before a verb writes (`media-prefetch.ts`).
 The channel owns correlation, connection ownership, dead-run refusal, the four-service concurrency
 cap, and the 100 MiB frame limit. A run has no time limit: it ends at its reply, a cancel, or
 its link closing, and a run whose status goes quiet is Figma busy, never a reason to end it. An MCP

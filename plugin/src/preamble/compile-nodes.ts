@@ -367,7 +367,7 @@ export function base(wn: WriteProps, props: BaseProps & { annotations?: unknown 
 export function compileNodeLocalProps(wn: WriteProps, props: AppearanceProps, opts: { type: string; at: string; radius?: boolean; clip?: boolean; variableModes?: boolean }): void {
   const { at } = opts;
   base(wn, props, at);
-  if (props.fill != null) compilePaintSlot(wn, props.fill, "fill", at);
+  if (props.fill != null) compilePaintSlot(wn, props.fill, "fill", at, opts.type !== "TEXT");
   if (props.stroke != null) compilePaintSlot(wn, props.stroke, "stroke", at);
   if (props.strokeWidth != null) wn.strokeWeight = compileStrokeWidth(props.strokeWidth, opts.type, at + ".strokeWidth");
   if (props.strokeAlign != null) wn.strokeAlign = compileStrokeAlign(props.strokeAlign, at + ".strokeAlign");
@@ -443,14 +443,14 @@ function compileBorderRadius(value: unknown, at: string): CornerRadii<Bindable> 
 
 // A `{ style }` is the WHOLE slot — a paint style is a stack of its own — so it lands on the node's
 // style slot, never as one entry of a stack.
-export function compilePaintSlot(wn: WriteProps, value: unknown, slot: "fill" | "stroke", at: string): void {
+export function compilePaintSlot(wn: WriteProps, value: unknown, slot: "fill" | "stroke", at: string, videoAllowed = false): void {
   const path = at + "." + slot;
   if (isStyleInput(value)) {
     rejectUnknownKeys(value, STYLE_INPUT_KEYS, path, { reference: "values" });
     wn.styles = { ...wn.styles, [slot]: compileStyleRef(value.style, path, "PAINT") };
     return;
   }
-  wn[slot === "fill" ? "fills" : "strokes"] = compilePaintWord(value as NonNullable<AppearanceProps["fill"]>, path);
+  wn[slot === "fill" ? "fills" : "strokes"] = compilePaintWord(value as NonNullable<AppearanceProps["fill"]>, path, videoAllowed);
 }
 
 // Negative space: an effect's own fields (a shadow's color or radius) don't bind variables — only a
@@ -520,7 +520,17 @@ function compileStrokeAlign(value: unknown, at: string): "INSIDE" | "OUTSIDE" | 
 // An array is classified whole first: one made only of Figma-native paint objects is a pasted Figma
 // `fills` array, stored bottom first, so it is reversed into top-first order. Mixing the two kinds
 // leaves no order to trust, so it is refused.
-export function compilePaintWord(value: NonNullable<AppearanceProps["fill"]>, at: string): WritePaintStack {
+// Figma plays a video only as the fill of a frame or shape; anywhere else (a stroke, text, an SVG's
+// art) it would fail mid-write, after the clip uploaded, so it is refused here before anything is.
+export function compilePaintWord(value: NonNullable<AppearanceProps["fill"]>, at: string, videoAllowed = false): WritePaintStack {
+  const stack = compilePaintStack(value, at);
+  if (!videoAllowed && stack.some((paint) => paint.kind === "video")) {
+    throw new FlcmError("authoring", "a video plays only as the fill of a frame or shape, not a stroke, text or vector art. Put flcm.video in a RECTANGLE's or FRAME's fill.", { path: at });
+  }
+  return stack;
+}
+
+function compilePaintStack(value: NonNullable<AppearanceProps["fill"]>, at: string): WritePaintStack {
   if (value === "none") return [];
   if (isStyleInput(value)) {
     throw new FlcmError("authoring", "a paint style is a node's whole fill or stroke — write it as the node's `fill: { style }` / `stroke: { style }`, never as a run's color or an imported SVG's paint.", { path: at });
