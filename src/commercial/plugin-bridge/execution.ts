@@ -178,7 +178,8 @@ export async function executePluginCode(
 /**
  * A capture by node id needs no session. A key, or the whole page, is resolved on a session's working
  * page: the call's own, or a fresh one minted here, which starts on the page the person is viewing
- * and which the outcome names so the agent can keep working there.
+ * and which the outcome names so the agent can keep working there. A reply lost after sending drops a
+ * fresh handle unnamed; that session holds only its working page, so nothing of the agent's is lost.
  */
 export async function capturePluginScreenshot(
   bridge: PluginBridgeRuntime["bridge"],
@@ -191,7 +192,7 @@ export async function capturePluginScreenshot(
   watch: { signal?: AbortSignal } & RunWatch = {},
 ): Promise<
   | { kind: "captured"; reply: ScreenshotResult; session: SessionHandle | null }
-  | { kind: "not-granted"; reason: NotGrantedReason }
+  | { kind: "not-granted"; reason: NotGrantedReason; session: SessionHandle | null }
   | { kind: "session-not-found"; session: SessionHandle }
 > {
   // A taken fresh handle is refused before the plugin queues the capture, so retrying is safe.
@@ -214,9 +215,16 @@ export async function capturePluginScreenshot(
     if (reply.type === "SESSION_HANDLE_TAKEN" && attempt < SESSION_MINT_ATTEMPTS) continue;
     if (reply.type === "FIGMA_PAUSED")
       throw new FigmaPausedError(reply.pausedMs, document.fileName);
-    if (reply.type === "SESSION_NOT_FOUND")
-      return { kind: "session-not-found", session: session!.handle };
-    if (reply.type === "NOT_GRANTED") return { kind: "not-granted", reason: reply.reason };
+    if (reply.type === "SESSION_NOT_FOUND") {
+      if (!session)
+        throw new Error(
+          "The Figma plugin answered a screenshot by node id as if it named a session, so nothing was captured. Retry; if it repeats, reopen the Framelink plugin.",
+        );
+      return { kind: "session-not-found", session: session.handle };
+    }
+    // Refused at dequeue, a fresh session was already created: named, so the agent can still use it.
+    if (reply.type === "NOT_GRANTED")
+      return { kind: "not-granted", reason: reply.reason, session: session?.handle ?? null };
     if (reply.type === "SESSION_HANDLE_TAKEN")
       throw new Error(
         `The Figma plugin refused ${SESSION_MINT_ATTEMPTS} fresh session handles in a row as already taken, so no screenshot was taken. Reopen the Framelink plugin, then retry.`,

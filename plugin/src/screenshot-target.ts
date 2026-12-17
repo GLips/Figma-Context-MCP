@@ -50,7 +50,7 @@ export async function resolveScreenshotTarget(target: ScreenshotTarget): Promise
     throw new FlcmError(
       "authoring",
       `no node on ${described} carries the key ${JSON.stringify(key)}. A key comes from a node's \`key\` prop ` +
-        `when it is rendered: check the spelling, or screenshot by nodeId instead.`,
+        `when it is rendered: check the spelling, pass the session you rendered in, or screenshot by nodeId instead.`,
     );
   }
   if (matches.length > 1) {

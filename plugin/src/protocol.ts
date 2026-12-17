@@ -540,10 +540,6 @@ export function isSessionHandle(value: unknown): value is string {
 }
 
 /**
- * Which session a run uses. `create`: a handle the server just minted, refused as taken if this
- * plugin already holds it. Otherwise the plugin must already hold it, or the run is refused.
- */
-/**
  * What a screenshot captures. A node id names its node on any page, so it needs no session, and a
  * cleared one can't refuse it. A key, or no key for the whole page, is looked up on the session's
  * working page, where its runs render, never on the page the person happens to be viewing.
@@ -559,6 +555,10 @@ function parseScreenshotCapture(value: unknown): ScreenshotCapture | null {
   return typeof value.key === "string" ? { session, key: value.key } : null;
 }
 
+/**
+ * Which session a run uses. `create`: a handle the server just minted, refused as taken if this
+ * plugin already holds it. Otherwise the plugin must already hold it, or the run is refused.
+ */
 export interface SessionRequest {
   handle: string;
   create: boolean;

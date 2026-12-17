@@ -429,13 +429,16 @@ function registerCodeModeTools(
     facts: CodeModeFacts,
     target: PluginCallTarget,
     reason: "no-grant" | "other-document",
+    // A screenshot's fresh session, created before the refusal at dequeue.
+    session: SessionHandle | null = null,
   ): PluginRunEnd<CodeModeFacts> {
+    const text = notGrantedText(reason, target.document.fileName);
     return {
       reply: {
         isError: true,
-        content: [{ type: "text", text: notGrantedText(reason, target.document.fileName) }],
+        content: [{ type: "text", text: session ? `${text}\n${usedSession(session)}` : text }],
       },
-      session: null,
+      session,
       facts: { ...facts, outcome: "refused", failure: `not_granted_${reason.replace("-", "_")}` },
     };
   }
@@ -811,7 +814,7 @@ Returns a PNG image.`,
                     ...WITHDRAW_BEHIND_CANCELLED_RUN,
                   });
                   if (outcome.kind === "not-granted")
-                    return notGrantedEnd(owned, located, outcome.reason);
+                    return notGrantedEnd(owned, located, outcome.reason, outcome.session);
                   if (outcome.kind === "session-not-found")
                     return {
                       reply: {
