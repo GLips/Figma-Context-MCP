@@ -13,6 +13,7 @@ import { image } from "./value-sugar.js";
 import { get } from "./read.js";
 import { render } from "./structure.js";
 import type { FlcmError } from "./flcm-error.js";
+import { testFlcmHost } from "./test-support/test-host.js";
 
 // A 1×1 PNG: figma.createImage refuses bytes that aren't an image.
 const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
@@ -28,12 +29,10 @@ async function renderWithImages(
 ): Promise<{ out: Awaited<ReturnType<typeof render>>; batches: string[][] }> {
   const batches: string[][] = [];
   const g = globalThis as { __flcmHost?: unknown };
-  g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (_capability: string, urls: string[]) => {
+  g.__flcmHost = testFlcmHost({ callServer: async (_capability: string, urls: string[]) => {
       batches.push(urls);
       return respond(urls);
-    },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
-  };
+    } });
   try {
     return { out: await render(tree), batches };
   } finally {

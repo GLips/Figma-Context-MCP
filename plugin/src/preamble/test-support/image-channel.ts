@@ -4,6 +4,7 @@
  */
 // A host whose image channel answers every url with real image bytes, for a verb that fetches an
 // image fill. The bytes must be a real image: Figma's createImage refuses anything else.
+import { testFlcmHost } from "./test-host.js";
 
 /** A 1×1 RGBA PNG. */
 export const ONE_PIXEL_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -14,14 +15,12 @@ export const ONE_PIXEL_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
  */
 export function installImageChannelHost(whileFetching: () => unknown = () => {}): () => void {
   const g = globalThis as { __flcmHost?: unknown };
-  g.__flcmHost = {
-    callStarted: () => 0, callSettled: () => {},
+  g.__flcmHost = testFlcmHost({
     callServer: async (_capability: string, urls: string[]) => {
       await whileFetching();
       return Object.fromEntries(urls.map((url) => [url, ONE_PIXEL_PNG_BASE64]));
     },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
-  };
+  });
   return () => {
     delete g.__flcmHost;
   };

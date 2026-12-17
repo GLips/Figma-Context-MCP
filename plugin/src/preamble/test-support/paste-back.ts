@@ -6,10 +6,11 @@
 // the read as an earlier call's output carried it, and the words a paste restates.
 import { createThreadPacer } from "../../thread-pacer.js";
 import { resultForEgress } from "../egress.js";
+import { installTestFlcmHost } from "./test-host.js";
 
 /** The host hooks a verb calls, answering as one run that is never cancelled or finished. */
 export function installIdleFlcmHost(): void {
-  (globalThis as any).__flcmHost = { callStarted: () => 0, callSettled: () => {}, runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)) };
+  installTestFlcmHost();
 }
 
 /** `value` as the agent holds it after a call returned it: projected, sent over the wire and parsed. */

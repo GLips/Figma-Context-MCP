@@ -3,6 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import type { FlcmHost } from "../src/preamble/host.js";
+import { testFlcmHost } from "../src/preamble/test-support/test-host.js";
 
 /**
  * Run `body` as its own flcm run, the way a later agent call would. Tests import the preamble
@@ -12,14 +13,7 @@ import type { FlcmHost } from "../src/preamble/host.js";
 export async function inNextRun<T>(body: () => Promise<T>, host: Partial<FlcmHost> = {}): Promise<T> {
   const g = globalThis as { __flcmHost?: FlcmHost };
   const outer = g.__flcmHost;
-  g.__flcmHost = {
-    getSession: (initialize) => initialize(),
-    callStarted: () => 0, callSettled: () => {},
-    callServer: async () => ({}), runCancellation: () => null, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {},
-    isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
-    onCancelled: () => () => {},
-    ...host,
-  };
+  g.__flcmHost = testFlcmHost(host);
   try {
     return await body();
   } finally {
