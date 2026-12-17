@@ -73,6 +73,8 @@ async function uploadVideo(url: string, base64: string): Promise<string> {
   try {
     return (await figma.createVideoAsync(figma.base64Decode(base64))).hash;
   } catch (err) {
+    // A cancel abandons the upload (sceneFigma); that is the run ending, not Figma refusing the clip.
+    if (err instanceof FlcmError && err.kind === "run-ended") throw err;
     throw new FlcmError(
       "figma",
       describeFigmaRefusal(err, 'the video "' + url + '"') + " " +

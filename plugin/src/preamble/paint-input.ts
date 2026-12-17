@@ -140,8 +140,12 @@ function readImagePaint(value: object, field: string): WriteImageHash | WriteVid
   const o = value as ReadImageFill;
   // A video reads as an image fill naming its clip; pasted back, it is that clip again.
   if (typeof o.videoRef === "string" && o.videoRef) {
+    // flcm has no hidden video, and landing it visible would show what the source hid.
+    if ((value as { visible?: unknown }).visible === false) {
+      throw new FlcmError("authoring", "this video fill is hidden, and flcm can't place a hidden video. Leave it out of the stack, or duplicate the node with flcm.clone to keep it.", { path: field });
+    }
     const scaleMode = ownEntry(READ_SCALE_MODES, String(o.scaleMode));
-    if (!scaleMode) throw croppedImage(field, o.scaleMode);
+    if (!scaleMode) throw croppedImage(field, o.scaleMode, "video");
     const paint: WriteVideoHash = { kind: "video", hash: o.videoRef, scaleMode, ...parseImageAdjustments(o, field) };
     if (scaleMode === "TILE" && typeof o.scalingFactor === "number") paint.scalingFactor = o.scalingFactor;
     return paint;
@@ -169,9 +173,9 @@ function readImagePaint(value: object, field: string): WriteImageHash | WriteVid
   return paint;
 }
 
-function croppedImage(field: string, scaleMode: unknown): FlcmError {
+function croppedImage(field: string, scaleMode: unknown, media: "image" | "video" = "image"): FlcmError {
   return new FlcmError("authoring",
-    "this is a cropped image fill (scaleMode " + JSON.stringify(scaleMode) + "). The crop lives in the paint's transform matrix, which flcm has no property to author, so rebuilding it would silently un-crop the image. Duplicate the node with flcm.clone to keep the crop.",
+    "this is a cropped " + media + " fill (scaleMode " + JSON.stringify(scaleMode) + "). The crop lives in the paint's transform matrix, which flcm has no property to author, so rebuilding it would silently un-crop the " + media + ". Duplicate the node with flcm.clone to keep the crop.",
     { path: field },
   );
 }
