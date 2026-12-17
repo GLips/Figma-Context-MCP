@@ -11,7 +11,7 @@ import {
   CSS_GRADIENT_LEAF_KEYS, CSS_SOLID_LEAF_KEYS, cssBlendModeDeviation, cssBlendModeFromFigma, cssPaintFromNativeAlias, figmaBlendModeFromCss, parseCssBlendMode, parseCssPaint, parseCssPaintLeaf,
   type GradientType,
 } from "@framelink/core";
-import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint, WriteVideo } from "./ir.js";
+import type { ImageScaleMode, ReadImageFill, VariableRef, WriteBlendMode, WriteBoundSolid, WriteHiddenPaint, WriteImageAdjustments, WriteImageFilters, WriteImageHash, WriteImageUrl, WritePaint, WriteVideoHash, WriteVideoUrl } from "./ir.js";
 import { isVariableInput, isStyleInput, compileVariableRef } from "./tokens.js";
 import { rejectUnknownKeys } from "./validate.js";
 import { NESTED_WORDS } from "./vocabulary.js";
@@ -67,7 +67,7 @@ const BOUND_SOLID_KEYS: ReadonlySet<string> = new Set(["type", "color", "opacity
 function isAuthoredImage(value: Record<string, unknown>): value is WriteImageUrl & Record<string, unknown> {
   return value.kind === "image" && typeof value.url === "string";
 }
-function isAuthoredVideo(value: Record<string, unknown>): value is WriteVideo & Record<string, unknown> {
+function isAuthoredVideo(value: Record<string, unknown>): value is WriteVideoUrl & Record<string, unknown> {
   return value.kind === "video" && typeof value.url === "string";
 }
 
@@ -127,7 +127,7 @@ function parseImageFilters(input: unknown, where: string): WriteImageFilters {
 // null imageRef for an asset that lives in a file you don't own), and THAT case still has nothing to
 // point at.
 function isImageFill(value: Record<string, unknown>): boolean {
-  return value.type === "IMAGE" || typeof value.imageRef === "string" || typeof value.gifRef === "string";
+  return value.type === "IMAGE" || typeof value.imageRef === "string" || typeof value.gifRef === "string" || typeof value.videoRef === "string";
 }
 
 // The read shape's scale-mode words → the plugin's. "STRETCH" is REST's spelling of the plugin's CROP
@@ -136,8 +136,16 @@ function isImageFill(value: Record<string, unknown>): boolean {
 // would silently un-crop the image. Refused by name below rather than reproduced wrong.
 const READ_SCALE_MODES: Record<string, ImageScaleMode> = { FILL: "FILL", FIT: "FIT", TILE: "TILE" };
 
-function readImagePaint(value: object, field: string): WriteImageHash {
+function readImagePaint(value: object, field: string): WriteImageHash | WriteVideoHash {
   const o = value as ReadImageFill;
+  // A video reads as an image fill naming its clip; pasted back, it is that clip again.
+  if (typeof o.videoRef === "string" && o.videoRef) {
+    const scaleMode = ownEntry(READ_SCALE_MODES, String(o.scaleMode));
+    if (!scaleMode) throw croppedImage(field, o.scaleMode);
+    const paint: WriteVideoHash = { kind: "video", hash: o.videoRef, scaleMode, ...parseImageAdjustments(o, field) };
+    if (scaleMode === "TILE" && typeof o.scalingFactor === "number") paint.scalingFactor = o.scalingFactor;
+    return paint;
+  }
   // An animated GIF carries BOTH refs, and its `imageRef` points at the static snapshot frame — so the
   // one path that looks like it works is exactly the one that silently strips the animation.
   if (typeof o.gifRef === "string" && o.gifRef) {

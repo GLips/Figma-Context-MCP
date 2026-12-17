@@ -161,10 +161,17 @@ export interface WriteImageHash extends WriteImageAdjustments {
   scalingFactor?: number;
 }
 export type WriteImage = WriteImageUrl | WriteImageHash;
-// ---- Video paint currency: an image's twin, whose bytes Figma uploads with createVideoAsync before
-// the verb writes (media-prefetch.ts), so by paint time it names a videoHash. Only a source url, never
-// a hash: no read prints a video fill to paste back. ----
-export interface WriteVideo extends WriteImageAdjustments { kind: "video"; url: string; scaleMode: ImageScaleMode }
+// ---- Video paint currency: an image's twin. A url-backed clip is uploaded with createVideoAsync
+// before the verb writes (media-prefetch.ts); a hash-backed one is a read's `videoRef` pasted back,
+// already in the document. Split as the image sources are, for the same reason. ----
+export interface WriteVideoUrl extends WriteImageAdjustments { kind: "video"; url: string; scaleMode: ImageScaleMode }
+export interface WriteVideoHash extends WriteImageAdjustments {
+  kind: "video";
+  hash: string;
+  scaleMode: ImageScaleMode;
+  scalingFactor?: number;
+}
+export type WriteVideo = WriteVideoUrl | WriteVideoHash;
 /**
  * A Figma-native paint pasted with `visible: false`. It lands hidden, so it stays editable in Figma.
  * Only a native paint spells one, so it never names a url image (nothing to prefetch).
@@ -209,12 +216,12 @@ type ReadSolidFill = Omit<PrintedCssSolidLeaf, "blendMode"> & { blendMode?: CssB
 // normalizer can type what it hands back; the extra read-only keys it carries (css hints,
 // imageDownloadArguments) are irrelevant to the parse and deliberately unnamed.
 export interface ReadImageFill {
-  type: "IMAGE"; imageRef?: string; gifRef?: string; scaleMode?: string; scalingFactor?: number;
+  type: "IMAGE"; imageRef?: string; gifRef?: string; videoRef?: string; scaleMode?: string; scalingFactor?: number;
   blendMode?: string; opacity?: number; rotation?: number; filters?: WriteImageFilters;
 }
 // A solid whose color is a variable — the read's spelling when a bound solid carries its own opacity or blend.
 interface BoundSolidFill { type: "SOLID"; color: VariableInput; opacity?: number; blendMode?: string }
-export type FillLeaf = string | WriteGradientFill | ReadSolidFill | BoundSolidFill | ReadImageFill | VariableInput | WriteImageUrl | WriteVideo;
+export type FillLeaf = string | WriteGradientFill | ReadSolidFill | BoundSolidFill | ReadImageFill | VariableInput | WriteImageUrl | WriteVideoUrl;
 // A paint slot takes one leaf, or an ARRAY of them — a paint stack, top first, the same order a read
 // emits (WritePaintStack). The composite this exists for is a photograph under a legibility scrim:
 // `fill: ["linear-gradient(…)", flcm.image(url)]`.

@@ -6,7 +6,7 @@
 // author passes as a fill.
 
 import { wordsOf, WORD_VALUES } from "./vocabulary.js";
-import type { ImageScaleMode, WriteImageUrl, WriteVideo } from "./ir.js";
+import type { ImageScaleMode, WriteImageUrl, WriteVideoUrl } from "./ir.js";
 import { parseImageAdjustments } from "./paint-input.js";
 import { rejectUnknownKeys, words } from "./validate.js";
 import { FlcmError } from "./flcm-error.js";
@@ -58,7 +58,7 @@ function image(url: unknown, opts: ImageOpts = {}): WriteImageUrl {
   };
 }
 
-function video(source: unknown, opts: VideoOpts = {}): WriteVideo {
+function video(source: unknown, opts: VideoOpts = {}): WriteVideoUrl {
   const src = mediaSource(source, "a video", 'flcm.video("assets/demo.mp4")');
   opts = opts ?? {};
   rejectUnknownKeys(opts, VIDEO_KEYS, "opts", { reference: "values" });

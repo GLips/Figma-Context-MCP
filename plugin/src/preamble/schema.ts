@@ -36,7 +36,7 @@ import {
 } from "./vocabulary.js";
 export { INPUT_ALIASES };
 import type {
-  FillInput, WriteImageUrl, WriteVideo, Handle,
+  FillInput, WriteImageUrl, WriteVideoUrl, Handle,
   ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetOptions, GetResult, ReadNode,
   PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput, VariantAddEntryInput,
   ComponentPropertyDefinitionEdits, ComponentPropertyBindingEdit,
@@ -841,7 +841,7 @@ export interface Flcm {
   image(url: string, opts?: ImageOpts): WriteImageUrl;
   // A video fill value, the same way: the server loads the MP4, MOV or WebM, and the mutation verb
   // uploads it to Figma before writing anything.
-  video(src: string, opts?: VideoOpts): WriteVideo;
+  video(src: string, opts?: VideoOpts): WriteVideoUrl;
   render(tree: NodeSpec): Promise<AuthoredTree>;
   // Nudge an existing node: apply a partial delta (same vocabulary as create — node-local props in
   // this slice) to the resolved target and return its updated Handle with fresh geometry. Atomic per

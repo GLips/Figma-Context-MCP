@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import { paintSitesOf, type LiveRef, type WriteImageUrl, type WriteProps, type WriteVideo } from "./ir.js";
+import { paintSitesOf, type LiveRef, type WriteImageUrl, type WriteProps, type WriteVideoUrl } from "./ir.js";
 import { describeFigmaRefusal, FlcmError } from "./flcm-error.js";
 import { requestHostImages, requestHostVideo } from "./host.js";
 // Through scene access, so a cancelled run abandons a createVideoAsync that never settles instead of
@@ -17,13 +17,13 @@ import { sceneFigma as figma } from "./scene-access.js";
 export type MediaHashes = Readonly<Record<string, string>>;
 
 /** A media paint's key in MediaHashes: the same source can be loaded as an image and as a video. */
-export function mediaKey({ kind, url }: Pick<WriteImageUrl | WriteVideo, "kind" | "url">): string {
+export function mediaKey({ kind, url }: Pick<WriteImageUrl | WriteVideoUrl, "kind" | "url">): string {
   return kind + ":" + url;
 }
 
 // Every url-backed media paint in a tree, over the same sites the bridge paints (paintSitesOf).
-// A hash-backed image already names bytes in the document, so it is no source to load.
-function mediaPaintsOf(tree: WriteProps | LiveRef, out: (WriteImageUrl | WriteVideo)[]): void {
+// A hash-backed image or video already names bytes in the document, so it is no source to load.
+function mediaPaintsOf(tree: WriteProps | LiveRef, out: (WriteImageUrl | WriteVideoUrl)[]): void {
   // A live node's paints are its edit delta's, loaded with the live tree (live-tree.ts); its
   // children are this tree's.
   if (!("liveId" in tree)) {
@@ -40,7 +40,7 @@ function mediaPaintsOf(tree: WriteProps | LiveRef, out: (WriteImageUrl | WriteVi
 // another, so a run holds one clip's bytes at a time. The awaits are the run's suspension points; a
 // cancelled or disconnected run dies here when the host rejects its pending request.
 export async function loadMediaForTrees(trees: readonly (WriteProps | LiveRef)[]): Promise<MediaHashes> {
-  const paints: (WriteImageUrl | WriteVideo)[] = [];
+  const paints: (WriteImageUrl | WriteVideoUrl)[] = [];
   for (const tree of trees) mediaPaintsOf(tree, paints);
   const hashes: Record<string, string> = Object.create(null);
   const imageUrls = Array.from(new Set(paints.filter((p) => p.kind === "image").map((p) => p.url)));

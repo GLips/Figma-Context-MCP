@@ -180,7 +180,7 @@ To orient in a large or unfamiliar file, list the pages (`flcm.page.current()` r
 
 `readOnlySource` records what the producer decoded before converting to CSS: exact measurements, disabled paints and effects, paint stacks, resolved text runs, the literal values behind token references, constraints, blend modes, clipping and component metadata. The ordinary fields stay the authoring vocabulary; writing `readOnlySource` changes nothing, and `clone` is how to keep live state a spec can't express.
 
-Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. Vector networks, video paints, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Prototype links are read with `flcm.flow` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
+Data that came over REST has no VECTOR paths; read live with `flcm.get` for them. A video fill reads as an image fill naming its clip in `videoRef`, with no `imageRef`; data that came over REST shows only its poster frame, as an ordinary image fill. Vector networks, mask and boolean-operation settings and plugin data are outside the vocabulary entirely — use raw `figma.*`. Prototype links are read with `flcm.flow` (below) and written raw. Being able to read a node type doesn't mean a verb can create it.
 
 ### Warnings
 
@@ -669,7 +669,7 @@ await flcm.edit(heroId, { fill: flcm.video("clips/demo.mp4", { scaleMode: "FIT" 
 - **Figma decides whether a file takes video.** It adds video only to files in a paid team (Professional, Organization or Education), never in a Starter team or drafts outside one. When Figma refuses, the verb fails quoting Figma's reason before it writes anything.
 - **A clip is at most 48 MB.** Figma's limit is 100 MB, but Figma is reported to run out of memory placing clips over about 50 MB. Shrink a bigger one first, for example with `ffmpeg -i in.mov -vf scale=-2:1080 -c:v libx264 -crf 26 -an out.mp4`.
 - **"Unable to generate a thumbnail for video" is Figma's own failure, not the clip's.** A clip that failed this way in a file loaded fine there later, so retry with the file's window in front before re-encoding it.
-- **A read shows no video fill.** `get` leaves video paints out, so check a placed video with a screenshot.
+- **A read shows it as an image fill naming the clip**: `{ type: "IMAGE", videoRef, scaleMode, … }`, and pasting that back places the same clip. A clip pasted into the file or from a library can't be reused by a plugin; that paste-back is refused, and `flcm.clone` keeps it. No API serves a clip's bytes; to save what it shows, render the node to PNG.
 - A paint style can't hold a video; put it on the layer.
 
 #### flcm.video opts

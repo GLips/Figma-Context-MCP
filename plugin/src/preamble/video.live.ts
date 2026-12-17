@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { video } from "./value-sugar.js";
 import { render } from "./structure.js";
+import { get } from "./read.js";
 import type { FlcmError } from "./flcm-error.js";
 
 // A 1 s, 64 px H.264 baseline mp4 with no audio:
@@ -118,4 +119,24 @@ test("a video in an instance override uploads before the write and lands on that
   assert.deepEqual(sources, ["clips/override.mp4"]);
   const sublayer = (await figma.getNodeByIdAsync("I" + out.id + ";" + screen.id)) as RectangleNode;
   assert.equal((sublayer.fills as Paint[])[0].type, "VIDEO");
+});
+
+test("a read shows a video fill as an image fill naming its clip, and pasting it back places the clip", async () => {
+  const { out } = await renderWithVideos(
+    { type: "RECTANGLE", width: 160, height: 90, fill: video("clips/read.mp4", { scaleMode: "FIT", opacity: 0.5 }) },
+    async () => MP4_1S,
+  );
+  const hash = (((await figma.getNodeByIdAsync(out.id)) as RectangleNode).fills as VideoPaint[])[0].videoHash;
+  const { node: read } = await get(out.id);
+  const fill = JSON.parse(JSON.stringify(read.fill));
+  assert.equal(fill.type, "IMAGE");
+  assert.equal(fill.videoRef, hash);
+  assert.equal(fill.imageRef, undefined, "no API serves the clip, so a download renders the node instead");
+  assert.equal(fill.scaleMode, "FIT");
+  assert.equal(fill.opacity, 0.5);
+
+  delete read.id;
+  const copy = await render(read);
+  const pasted = (((await figma.getNodeByIdAsync(copy.id)) as RectangleNode).fills as VideoPaint[])[0];
+  assert.deepEqual([pasted.type, pasted.videoHash, pasted.scaleMode, pasted.opacity], ["VIDEO", hash, "FIT", 0.5]);
 });
