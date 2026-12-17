@@ -8,12 +8,16 @@ import { captureScreenshot, contextualBounds } from "./screenshot-capture.js";
 import type { FlcmError } from "./preamble/flcm-error.js";
 
 function fixture(exporter: () => Promise<Uint8Array> = async () => new Uint8Array([1])) {
-  const page = { type: "PAGE", parent: null };
+  // The layer sits on a page the person isn't viewing: the slice must land on the layer's page.
+  const page = { type: "PAGE", parent: null, loaded: false, children: [] as unknown[],
+    async loadAsync() { this.loaded = true; },
+    appendChild(child: unknown) { assert.ok(this.loaded, "appended before the page loaded"); this.children.push(child); } };
+  const viewing = { type: "PAGE", parent: null };
   let created = 0;
   const slice = { removed: false, name: "", x: 0, y: 0, width: 0, height: 0,
     resize(w: number, h: number) { this.width = w; this.height = h; },
     remove() { this.removed = true; }, exportAsync: exporter };
-  Object.assign(globalThis, { figma: { currentPage: page, createSlice() { created++; return slice; } } });
+  Object.assign(globalThis, { figma: { currentPage: viewing, createSlice() { created++; return slice; } } });
   const node = { type: "FRAME", id: "1", parent: page, absoluteBoundingBox: { x: 100, y: 200, width: 300, height: 100 }, exportAsync: exporter } as unknown as BaseNode;
   return { node, page, slice, count: () => created };
 }
@@ -34,6 +38,7 @@ test("isolated export remains unchanged; contextual capture cleans its region", 
   const bytes = await captureScreenshot(f.node, { context: true, margin: 20 });
   assert.deepEqual(bytes, new Uint8Array([1]));
   assert.deepEqual([f.slice.x, f.slice.y, f.slice.width, f.slice.height], [80, 180, 340, 140]);
+  assert.deepEqual(f.page.children, [f.slice]);
   assert.equal(f.slice.removed, true);
 });
 
