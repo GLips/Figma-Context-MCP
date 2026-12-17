@@ -112,13 +112,25 @@ function figmaEndpoint(
   return search ? `${path}?${search}` : path;
 }
 
+/** Figma's REST API, where every call goes unless `--figma-api-base-url` names a gateway in front of it. */
+export const DEFAULT_FIGMA_API_BASE_URL = "https://api.figma.com/v1";
+
+// Process-wide, like the proxy dispatcher: the server and each CLI command install it once at
+// startup, so no FigmaService construction site can forget it. Embedders that never install it
+// (the hosted read entry) keep Figma's own API.
+let figmaApiBaseUrl = DEFAULT_FIGMA_API_BASE_URL;
+
+/** Send every Figma REST call this process makes to `baseUrl`, already validated by config. */
+export function installFigmaApiBaseUrl(baseUrl: string): void {
+  figmaApiBaseUrl = baseUrl;
+}
+
 /** A request that changes the file: its method, and the JSON body if it sends one. */
 type FigmaWrite = { method: "POST" | "DELETE"; body?: Record<string, string> };
 
 export class FigmaService {
   private readonly credentials: FigmaCredentialSource;
   private readonly options: FigmaServiceOptions;
-  private readonly baseUrl = "https://api.figma.com/v1";
 
   constructor(credentials: FigmaCredentialSource, options: FigmaServiceOptions = {}) {
     this.credentials = credentials;
@@ -181,13 +193,13 @@ export class FigmaService {
     write?: FigmaWrite,
   ): Promise<{ data: T; rawSize: number }> {
     try {
-      Logger.log(`Calling ${write?.method ?? "GET"} ${this.baseUrl}${endpoint}`);
+      Logger.log(`Calling ${write?.method ?? "GET"} ${figmaApiBaseUrl}${endpoint}`);
       const { signal } = this.options;
       const credential = await this.credentials.resolve({
         signal: signal ?? new AbortController().signal,
       });
 
-      return await fetchJSON<T>(`${this.baseUrl}${endpoint}`, {
+      return await fetchJSON<T>(`${figmaApiBaseUrl}${endpoint}`, {
         headers: {
           ...this.getAuthHeaders(credential),
           ...(write?.body ? { "Content-Type": "application/json" } : {}),

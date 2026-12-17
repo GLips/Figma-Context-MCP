@@ -19,7 +19,7 @@ import {
 } from "./commercial/tools/code-mode-tools.js";
 import { commentReplyExtension } from "./commercial/tools/reply-to-figma-comment-tool.js";
 import { requireGlobalCredential, type ServerConfig } from "./config.js";
-import type { FigmaCredential } from "./services/figma.js";
+import { installFigmaApiBaseUrl, type FigmaCredential } from "./services/figma.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import * as telemetry from "./telemetry/index.js";
@@ -48,6 +48,7 @@ export async function startServer(config: ServerConfig): Promise<void> {
     : config.credential;
 
   installFigmaProxyDispatcher(config.proxy);
+  installFigmaApiBaseUrl(config.figmaApiBaseUrl);
 
   const telemetryEnabled = telemetry.initTelemetry({
     enabled: config.telemetryEnabled,

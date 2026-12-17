@@ -1,9 +1,15 @@
 // The one owner of a CLI command's process: it prepares the environment and telemetry, turns
 // signals and closed output into the command's stop signal, maps how the command ended to an exit
 // code, and ends the process (process-exit.ts). Commands only do their job and answer a code.
-import { loadEnvFile, resolveCredential, resolveProxy, resolveTelemetryEnabled } from "~/config.js";
+import {
+  loadEnvFile,
+  resolveCredential,
+  resolveFigmaApiBaseUrl,
+  resolveProxy,
+  resolveTelemetryEnabled,
+} from "~/config.js";
 import { exitProcessAfterFlush } from "~/process-exit.js";
-import type { FigmaCredential } from "~/services/figma.js";
+import { installFigmaApiBaseUrl, type FigmaCredential } from "~/services/figma.js";
 import { initTelemetry } from "~/telemetry/index.js";
 import { installFigmaProxyDispatcher } from "~/utils/figma-proxy-dispatcher.js";
 import { createCliCommandContext, printCliFailure, type CliCommandContext } from "./cli-context.js";
@@ -15,6 +21,7 @@ export type CliProcessFlags = {
   figmaApiKey?: string;
   figmaOauthToken?: string;
   proxy?: string;
+  figmaApiBaseUrl?: string;
 };
 
 /** Why a command was told to stop, and the exit code that reports it when it didn't succeed. */
@@ -39,12 +46,13 @@ function outputFailureExitCode(error: NodeJS.ErrnoException): number {
 
 /**
  * Everything a command's process needs before the command runs: the env file, the proxy every
- * outbound request takes (telemetry's too), the Figma credential, and telemetry, which is told the
+ * outbound request takes (telemetry's too), where Figma REST calls go, the Figma credential, and telemetry, which is told the
  * credential before anything can be captured.
  */
 export function prepareCliProcess(flags: CliProcessFlags): FigmaCredential | undefined {
   loadEnvFile(flags.env);
   installFigmaProxyDispatcher(resolveProxy(flags).value);
+  installFigmaApiBaseUrl(resolveFigmaApiBaseUrl(flags).value);
   const credential = resolveCredential(flags);
   initTelemetry({
     enabled: resolveTelemetryEnabled(flags.noTelemetry),

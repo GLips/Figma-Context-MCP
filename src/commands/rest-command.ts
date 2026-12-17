@@ -16,9 +16,15 @@ export const FIGMA_REST_CREDENTIAL_FLAGS = {
   },
   proxy: {
     type: String,
-    placeholder: "<url>",
+    placeholder: "<url|none>",
     description:
       "Proxy for Figma API calls, e.g. http://proxy:8080; 'none' ignores HTTP(S)_PROXY (env FIGMA_PROXY)",
+  },
+  figmaApiBaseUrl: {
+    type: String,
+    placeholder: "<url>",
+    description:
+      "Send Figma REST calls to this gateway instead of https://api.figma.com/v1 (env FIGMA_API_BASE_URL)",
   },
 } as const;
 

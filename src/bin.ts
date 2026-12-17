@@ -5,6 +5,7 @@ import { DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, getServerConfig, UsageError } fro
 import { CLI_NAME } from "./utils/cli-help.js";
 import { startServer } from "./server.js";
 import { CLI_COMMANDS } from "./commands/index.js";
+import { FIGMA_REST_CREDENTIAL_FLAGS } from "./commands/rest-command.js";
 import { enableLogging } from "./utils/logger.js";
 import { exitProcessAfterFlush } from "./process-exit.js";
 
@@ -36,17 +37,7 @@ const argv = cli({
       type: Boolean,
       description: "Serve MCP over stdin/stdout instead of HTTP",
     },
-    figmaApiKey: {
-      type: String,
-      placeholder: "<token>",
-      description: "Figma personal access token (env FIGMA_API_KEY)",
-    },
-    figmaOauthToken: {
-      type: String,
-      placeholder: "<token>",
-      description:
-        "Figma OAuth bearer token; used instead of the API key when set (env FIGMA_OAUTH_TOKEN)",
-    },
+    ...FIGMA_REST_CREDENTIAL_FLAGS,
     env: {
       type: String,
       placeholder: "<file>",
@@ -81,12 +72,6 @@ const argv = cli({
       placeholder: "<dir>",
       description:
         "download_figma_images may only write inside this directory (default cwd; env IMAGE_DIR)",
-    },
-    proxy: {
-      type: String,
-      placeholder: "<url|none>",
-      description:
-        "Proxy for Figma API calls, e.g. http://proxy:8080; 'none' ignores HTTP(S)_PROXY (env FIGMA_PROXY)",
     },
     assetRoot: {
       type: String,

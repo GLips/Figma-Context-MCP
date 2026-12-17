@@ -1,6 +1,6 @@
 import { config as loadEnv } from "dotenv";
 import { resolve as resolvePath } from "path";
-import type { FigmaCredential } from "./services/figma.js";
+import { DEFAULT_FIGMA_API_BASE_URL, type FigmaCredential } from "./services/figma.js";
 import { Logger } from "./utils/logger.js";
 import { VALID_OUTPUT_FORMATS, isOutputFormat, type OutputFormat } from "./utils/serialize.js";
 
@@ -26,6 +26,7 @@ export interface ServerFlags {
   skipImageDownloads?: boolean;
   imageDir?: string;
   proxy?: string;
+  figmaApiBaseUrl?: string;
   stdio?: boolean;
   noTelemetry?: boolean;
   codeMode?: boolean;
@@ -38,6 +39,7 @@ export interface ServerConfig {
   port: number;
   host: string;
   proxy: string | undefined;
+  figmaApiBaseUrl: string;
   outputFormat: OutputFormat;
   skipImageDownloads: boolean;
   imageDir: string;
@@ -133,6 +135,33 @@ export function resolveProxy(flags: { proxy?: string }) {
 }
 
 /**
+ * Where Figma REST calls go: Figma's API, or a gateway in front of it (a reverse proxy that adds
+ * the real token, so this process holds only a placeholder). Unlike --proxy, the gateway sees each
+ * request in the clear. Endpoints are appended as paths, so a query or fragment is refused.
+ */
+export function resolveFigmaApiBaseUrl(flags: { figmaApiBaseUrl?: string }): Resolved<string> {
+  const resolved = resolve(
+    flags.figmaApiBaseUrl,
+    envStr("FIGMA_API_BASE_URL"),
+    DEFAULT_FIGMA_API_BASE_URL,
+  );
+  const label = resolved.source === "cli" ? "--figma-api-base-url" : "FIGMA_API_BASE_URL";
+  let url: URL;
+  try {
+    url = new URL(resolved.value);
+  } catch {
+    throw new UsageError(`${label} must be an http(s) URL, got '${resolved.value}'`);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new UsageError(`${label} must be an http(s) URL, got '${resolved.value}'`);
+  }
+  if (url.search || url.hash) {
+    throw new UsageError(`${label} can't carry a query or fragment, got '${resolved.value}'`);
+  }
+  return { ...resolved, value: url.href.replace(/\/+$/, "") };
+}
+
+/**
  * Telemetry is enabled by default. Any single opt-out signal disables it —
  * the `--no-telemetry` flag, FRAMELINK_TELEMETRY=off, or a truthy DO_NOT_TRACK.
  * Signals are OR'd, not prioritized, so users can't accidentally re-enable
@@ -199,6 +228,7 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
   );
 
   const proxy = resolveProxy(flags);
+  const figmaApiBaseUrl = resolveFigmaApiBaseUrl(flags);
 
   // --format wins; --json is a back-compat alias for --format=json. Invalid
   // user-supplied values fail loudly at startup rather than silently coercing.
@@ -233,6 +263,7 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
     port: port.source,
     host: host.source,
     proxy: proxy.source,
+    figmaApiBaseUrl: figmaApiBaseUrl.source,
     outputFormat: outputFormat.source,
     skipImageDownloads: skipImageDownloads.source,
     imageDir: imageDir.source,
@@ -261,6 +292,9 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
     console.log(`- FRAMELINK_PORT: ${port.value} (source: ${configSources.port})`);
     console.log(`- FRAMELINK_HOST: ${host.value} (source: ${configSources.host})`);
     console.log(`- PROXY: ${proxy.value ? "configured" : "none"} (source: ${configSources.proxy})`);
+    console.log(
+      `- FIGMA_API_BASE_URL: ${figmaApiBaseUrl.value} (source: ${configSources.figmaApiBaseUrl})`,
+    );
     console.log(`- OUTPUT_FORMAT: ${outputFormat.value} (source: ${configSources.outputFormat})`);
     console.log(
       `- SKIP_IMAGE_DOWNLOADS: ${skipImageDownloads.value} (source: ${configSources.skipImageDownloads})`,
@@ -282,6 +316,7 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
     port: port.value,
     host: host.value,
     proxy: proxy.value,
+    figmaApiBaseUrl: figmaApiBaseUrl.value,
     outputFormat: outputFormat.value,
     skipImageDownloads: skipImageDownloads.value,
     imageDir: imageDir.value,
