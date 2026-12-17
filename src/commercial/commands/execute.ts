@@ -3,7 +3,7 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { command } from "cleye";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { resolvePluginConfig, UsageError } from "~/config.js";
@@ -47,7 +47,8 @@ import {
 export const SCREENSHOT_DIR_FLAG = {
   type: String,
   placeholder: "<dir>",
-  description: `Save the run's screenshots as PNGs in this directory (default ${join(tmpdir(), "framelink-screenshots")})`,
+  description:
+    "Save the run's screenshots as PNGs in this directory (default a new private temp directory per run)",
 } as const;
 
 /** The flags that place and wait for a run, shared by `execute` and `screenshot`. */
@@ -201,7 +202,10 @@ export async function runPluginScriptCommand(
       "--session must be the four-word handle an earlier run's reply named, e.g. maple-orbit-velvet-quarry.",
     );
   if (flags.output !== undefined) await mkdir(dirname(resolve(flags.output)), { recursive: true });
-  const screenshotDir = resolve(flags.screenshotDir ?? join(tmpdir(), "framelink-screenshots"));
+  // Made before the run, so a directory that can't be written is refused before the script's writes
+  // land rather than costing the reply (and the session handle) after them.
+  const screenshotDir = flags.screenshotDir === undefined ? null : resolve(flags.screenshotDir);
+  if (screenshotDir !== null) await mkdir(screenshotDir, { recursive: true });
   // Optional, unlike the REST commands: it pays only for a run's mid-run Figma reads (comment pins).
   const figma = credential ? new FigmaService(staticCredentialSource(credential)) : null;
 
@@ -289,11 +293,15 @@ export async function runPluginScriptCommand(
             script_errored: outcome.reply.errors !== null,
             screenshots: outcome.images.length,
           });
-          const screenshots = await writeScreenshotFiles(
-            outcome.images,
-            screenshotDir,
-            bound.executionId,
-          );
+          // The default is a fresh 0700 directory, made only for a run that took screenshots: a
+          // shared fixed path under /tmp would let other local users read the PNGs.
+          const screenshots = outcome.images.length
+            ? await writeScreenshotFiles(
+                outcome.images,
+                screenshotDir ?? (await mkdtemp(join(tmpdir(), "framelink-screenshots-"))),
+                bound.executionId,
+              )
+            : [];
           const reply = {
             file: target,
             session: outcome.session,

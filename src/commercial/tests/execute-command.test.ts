@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { reserveFreeLoopbackPort } from "~/tests/fixtures/free-ports.js";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -232,7 +232,7 @@ describe("saved-script CLI using production plugin services", () => {
   });
 
   it("returns failure status while preserving script errors and the screenshots taken before them", async () => {
-    const finished = run({ screenshotDir: dir });
+    const finished = run();
     const { closed } = await plugin((frame, socket) => {
       if (frame.type === "EXECUTE_CODE")
         reply(socket, frame, { console: ["before throw"], errors: "boom", images: ["cG5n"] });
@@ -247,7 +247,10 @@ describe("saved-script CLI using production plugin services", () => {
       errors: `boom\n${FAILED_RUN_KEPT_CHANGES}`,
       screenshots: [expect.stringMatching(/-1\.png$/)],
     });
-    expect(await readFile(JSON.parse(stdout).screenshots[0], "utf8")).toBe("png");
+    // With no --screenshot-dir, each run gets its own temp directory.
+    const shot: string = JSON.parse(stdout).screenshots[0];
+    expect(await readFile(shot, "utf8")).toBe("png");
+    await rm(dirname(shot), { recursive: true });
   });
 
   it("says nothing of kept changes when the plugin saw the failed run change nothing", async () => {

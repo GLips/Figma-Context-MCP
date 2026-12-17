@@ -38,7 +38,7 @@ export const MCP_DOCS_CHANNEL: DocsChannel = {
 
 export const CLI_DOCS_CHANNEL: DocsChannel = {
   referenceCall: (ids) => `${CLI_NAME} reference ${ids.join(" ")}`,
-  screenshotHowTo: `Each PNG is saved in \`--screenshot-dir\` (default a temp dir), and the reply's \`screenshots\` lists the paths. To look again without rerunning the build, use \`screenshot\`, which runs the same verb:
+  screenshotHowTo: `Each PNG is saved in \`--screenshot-dir\` (default a new temp dir), and the reply's \`screenshots\` lists the paths. To look again without rerunning the build, use \`screenshot\`, which runs the same verb:
 
 \`\`\`sh
 ${CLI_NAME} execute card.js --intent "Build the pricing card" --screenshot-dir out

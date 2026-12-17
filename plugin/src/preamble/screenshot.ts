@@ -146,6 +146,11 @@ export function contextualBounds(bounds: Rect, margin?: number): Rect {
 }
 
 function contextArea(node: SceneNode | PageNode, margin: number | undefined): Rect {
+  // The context capture places a temporary slice, a write Dev Mode refuses with a message naming
+  // only Figma's setter.
+  if (figma.editorType === "dev") {
+    throw new FlcmError("figma", "context: true places a temporary slice on the canvas, which Figma refuses in Dev Mode. Screenshot without context, or switch the file back to Design mode.", { path: "context" });
+  }
   if (node.type === "PAGE") {
     throw new FlcmError("authoring", "context: true frames a layer among its neighbours, and a page has none around it. Drop context to capture the page.", { path: "context" });
   }
@@ -156,7 +161,7 @@ function contextArea(node: SceneNode | PageNode, margin: number | undefined): Re
 
 /** What Figma exports for a node at scale 1: what it renders, shadows and strokes included; for a page, all of its layers. */
 function exportedBounds(node: SceneNode | PageNode): Rect {
-  const boxes = node.type === "PAGE" ? node.children.map(renderedBox) : [renderedBox(node)];
+  const boxes = node.type === "PAGE" ? node.children.filter((child) => child.visible).map(renderedBox) : [renderedBox(node)];
   const drawn = boxes.filter((box): box is Rect => box !== null && box.width > 0 && box.height > 0);
   if (!drawn.length) {
     throw new FlcmError(
@@ -170,8 +175,10 @@ function exportedBounds(node: SceneNode | PageNode): Rect {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+// No fallback to the bounding box: Figma gives a hidden layer no render bounds, and it exports none of
+// it, so counting its box would shrink the fitted scale for pixels the PNG never holds.
 function renderedBox(node: SceneNode): Rect | null {
-  return ("absoluteRenderBounds" in node ? node.absoluteRenderBounds : null) ?? ("absoluteBoundingBox" in node ? node.absoluteBoundingBox : null);
+  return "absoluteRenderBounds" in node ? node.absoluteRenderBounds : null;
 }
 
 /**
