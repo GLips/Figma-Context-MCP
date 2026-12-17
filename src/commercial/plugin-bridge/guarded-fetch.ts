@@ -83,6 +83,10 @@ export async function fetchPublicBytes(
   rawUrl: string,
   { maxBytes, timeoutMs, signal }: { maxBytes: number; timeoutMs: number; signal?: AbortSignal },
 ): Promise<Uint8Array> {
+  // One deadline for the whole download, every redirect hop and the body included.
+  const deadline = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+    : AbortSignal.timeout(timeoutMs);
   let target = rawUrl;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     signal?.throwIfAborted();
@@ -91,9 +95,7 @@ export async function fetchPublicBytes(
     const res = await fetch(url, {
       dispatcher: directDispatcher,
       redirect: "manual",
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        : AbortSignal.timeout(timeoutMs),
+      signal: deadline,
     }).catch((err: unknown) => {
       // undici reports every connection failure as a bare "fetch failed" with the reason as `cause`;
       // surface the reason, which is what names a blocked host.
