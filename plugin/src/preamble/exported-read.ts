@@ -377,8 +377,8 @@ async function placeLayerLive(layer: NodeSnapshot, parent: NodeSnapshot, source:
 const hasImagePaint = (paints: NodeSnapshot["fills"]): boolean => !!paints?.some((paint) => paint.type === "IMAGE");
 
 /**
- * The export spells a video paint as an image, which the walk leaves out; so a layer showing an
- * image has its paints read live. A text's mixed fills were read with its runs.
+ * The export spells a video paint as an image of its poster frame, where the walk reads an image naming
+ * the clip (videoRef); so a layer showing an image has its paints read live. A text's mixed fills were read with its runs.
  */
 async function readPaintsLive(layer: NodeSnapshot, liveLayer: SceneNodeLike | undefined, source: SceneExportSource): Promise<void> {
   const node = liveLayer ?? (await source.nodeById(layer.id));

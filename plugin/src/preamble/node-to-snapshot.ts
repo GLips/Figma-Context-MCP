@@ -123,9 +123,22 @@ interface ScenePatternPaint {
   visible?: boolean;
 }
 
+interface SceneVideoPaint {
+  type: "VIDEO";
+  videoHash: string | null;
+  scaleMode: "FILL" | "FIT" | "CROP" | "TILE";
+  scalingFactor?: number | null;
+  videoTransform?: SceneTransform;
+  opacity?: number;
+  blendMode?: string;
+  rotation?: number;
+  filters?: SnapshotImageFilters;
+  visible?: boolean;
+}
+
 /** A paint the snapshot has no kind for. Named so the typings check sees it; the decoder drops it. */
 interface SceneUndecodedPaint {
-  type: "VIDEO" | "SHADER";
+  type: "SHADER";
   visible?: boolean;
 }
 
@@ -133,6 +146,7 @@ export type ScenePaint =
   | SceneSolidPaint
   | SceneGradientPaint
   | SceneImagePaint
+  | SceneVideoPaint
   | ScenePatternPaint
   | SceneUndecodedPaint;
 
@@ -794,25 +808,10 @@ export function decodeScenePaint(paint: ScenePaint): SnapshotPaint | undefined {
         visible: paint.visible,
       };
     case "IMAGE":
-      return {
-        type: "IMAGE",
-        ref: paint.imageHash ?? undefined,
-        // The plugin's CROP is REST's STRETCH — same rendering, two wire words.
-        scaleMode: paint.scaleMode === "CROP" ? "STRETCH" : paint.scaleMode,
-        // The plugin stamps `scalingFactor: 1` and an identity `imageTransform` on every image
-        // paint; REST carries each only for the mode it applies to (TILE, STRETCH). Passing the
-        // stamps through would emit a scale and a crop the paint doesn't have.
-        scalingFactor: paint.scaleMode === "TILE" ? (paint.scalingFactor ?? undefined) : undefined,
-        crop:
-          paint.scaleMode === "CROP" && paint.imageTransform
-            ? toSnapshotTransform(paint.imageTransform)
-            : undefined,
-        opacity: paint.opacity,
-        blendMode: paint.blendMode,
-        rotation: paint.rotation,
-        filters: paint.filters,
-        visible: paint.visible,
-      };
+      return { type: "IMAGE", ref: paint.imageHash ?? undefined, ...mediaPaintFields(paint, paint.imageTransform) };
+    // A video reads as an image fill naming its clip: the same box, crop and adjustments.
+    case "VIDEO":
+      return { type: "IMAGE", videoRef: paint.videoHash ?? undefined, ...mediaPaintFields(paint, paint.videoTransform) };
     case "PATTERN":
       return {
         type: "PATTERN",
@@ -822,12 +821,28 @@ export function decodeScenePaint(paint: ScenePaint): SnapshotPaint | undefined {
         verticalAlignment: paint.verticalAlignment,
         visible: paint.visible,
       };
-    case "VIDEO":
     case "SHADER":
       return undefined;
     default:
       return undefined;
   }
+}
+
+function mediaPaintFields(paint: SceneImagePaint | SceneVideoPaint, transform: SceneTransform | undefined) {
+  return {
+    // The plugin's CROP is REST's STRETCH — same rendering, two wire words.
+    scaleMode: paint.scaleMode === "CROP" ? "STRETCH" : paint.scaleMode,
+    // The plugin stamps `scalingFactor: 1` and an identity transform on every image or video paint;
+    // REST carries each only for the mode it applies to (TILE, STRETCH). Passing the stamps through
+    // would emit a scale and a crop the paint doesn't have.
+    scalingFactor: paint.scaleMode === "TILE" ? (paint.scalingFactor ?? undefined) : undefined,
+    crop: paint.scaleMode === "CROP" && transform ? toSnapshotTransform(transform) : undefined,
+    opacity: paint.opacity,
+    blendMode: paint.blendMode,
+    rotation: paint.rotation,
+    filters: paint.filters,
+    visible: paint.visible,
+  } as const;
 }
 
 function toSnapshotTransform(transform: SceneTransform): SnapshotTransform {
