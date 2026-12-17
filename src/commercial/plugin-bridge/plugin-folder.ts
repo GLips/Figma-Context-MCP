@@ -83,7 +83,7 @@ const describePluginBuild = (build: FigmaPluginBuild) =>
   `v${build.version} (protocol v${build.protocol}, build ${build.build})`;
 
 // Running from source ships nothing to install, so that says nothing.
-function describeFigmaPluginInstall(install: FigmaPluginInstall): string | null {
+export function describeFigmaPluginInstall(install: FigmaPluginInstall): string | null {
   const dir = figmaPluginDir();
   switch (install.kind) {
     case "installed":

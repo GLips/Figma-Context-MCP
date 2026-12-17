@@ -11,10 +11,10 @@
 // __flcmReadPhases. Without pausing, a read takes its time less the time it spent paused: the before.
 //
 // Runbook: run it on a plugin of its own, so a protocol bump here never locks out the shared one.
-//   1. `pnpm build:plugin`, then copy plugin/dist/{code.js,ui.html} into <dir>/dist beside a copy of
-//      plugin/manifest.json with its own `id` and `name`; import that manifest in Figma once.
-//   2. Open that plugin in the file, then run, with a state dir of its own for pairing:
-//      FRAMELINK_STATE_DIR=<dir> PROBE_PAGE=Website pnpm probe:read-pacing
+//   1. Run it once with a state dir of its own, which installs this checkout's plugin in
+//      <dir>/figma-plugin: FRAMELINK_STATE_DIR=<dir> PROBE_PAGE=Website pnpm probe:read-pacing.
+//      Give that folder's manifest.json its own `id` and `name`, import it in Figma once, open
+//      it in the file and run again. A plugin rebuild rewrites the manifest: rename it again.
 //   3. Nothing more by hand. For the background read the probe hides Figma's app for that one read
 //      (macOS, through System Events), and shows it again; elsewhere that read is skipped.
 

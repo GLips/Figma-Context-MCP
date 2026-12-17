@@ -17,10 +17,17 @@
 // FRAMELINK_STATE_DIR keeps the probe's pairing apart from your normal server's.
 
 import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { WS_PORT_BLOCK, type ExecuteCodeResult } from "../../plugin/src/protocol.js";
 import { buildSandboxPreamble } from "../../plugin/src/preamble/index.mjs";
 import { PluginBridge } from "../../src/commercial/plugin-bridge/bridge.js";
+import {
+  describeFigmaPluginInstall,
+  figmaPluginDir,
+  installFigmaPlugin,
+} from "../../src/commercial/plugin-bridge/plugin-folder.js";
+import { buildShippedFigmaPlugin } from "../../plugin/build.mjs";
 import { parseCallIntent } from "../../src/commercial/plugin-bridge/call-intent.js";
 import { callWaitLine } from "../../src/commercial/plugin-bridge/call-wait.js";
 import {
@@ -168,12 +175,7 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
           return async () => {};
         },
       });
-      if (targeted.kind === "blocked")
-        return fail(
-          targeted.block === "incompatible"
-            ? `${targeted.text} Run \`pnpm build:plugin\` in THIS worktree, then close and reopen the plugin.`
-            : targeted.text,
-        );
+      if (targeted.kind === "blocked") return fail(targeted.text);
       if (!probeDocument)
         log(
           `granted on "${targeted.document.fileName}" (document ${targeted.document.documentId})`,
@@ -317,8 +319,22 @@ return removed;`,
     void exitProcessAfterFlush(130);
   });
 
+  await installThisCheckoutsPlugin(log);
   console.log(
     `${definition.banner}\nWaiting for the Framelink plugin to connect… (Ctrl-C to abort)\n`,
   );
   bridge.start(WS_PORT_BLOCK, () => void begin());
+}
+
+/**
+ * Build this checkout's plugin and install it where Figma loads it, as a server start does. Run from
+ * source, the bridge has no built plugin beside it to install, so without this a probe would meet
+ * whatever build the folder last got. Figma loads a new build when the plugin is next opened.
+ */
+async function installThisCheckoutsPlugin(log: (message: string) => void): Promise<void> {
+  const shippedDir = fileURLToPath(new URL("../../dist/figma-plugin/", import.meta.url));
+  await buildShippedFigmaPlugin(shippedDir);
+  const install = await installFigmaPlugin({ shippedDir, pluginDir: figmaPluginDir() });
+  const line = describeFigmaPluginInstall(install);
+  if (line) log(line);
 }

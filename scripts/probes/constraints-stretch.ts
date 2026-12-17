@@ -15,9 +15,9 @@
 // its provisional creation size and Figma then reflowed the child by the frame's growth.
 //
 // Runbook (minutes, not a rebuild):
-//   1. Only when plugin/src/code.ts or the plugin shell changed: `pnpm build:plugin` in the checkout
-//      under test, then close and reopen the plugin. The preamble is built from source and shipped
-//      with each run, so a preamble-side fix needs neither.
+//   1. Only when the probe says it updated the Figma plugin (plugin/src/code.ts or the plugin shell
+//      changed): close and reopen the plugin. The preamble is built from source and shipped with each
+//      run, so a preamble-side fix needs no reopen.
 //   2. Open the Framelink plugin in any (scratch) file.
 //   3. pnpm probe:constraints-stretch        (this script)
 //   4. When the plugin asks, click Allow (live-probe.ts names the env that picks the file).
