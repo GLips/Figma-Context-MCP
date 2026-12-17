@@ -177,7 +177,7 @@ export async function executePluginCode(
 
 /**
  * A screenshot naming the call's session resolves a key and the whole-page capture on that session's
- * working page; without one, on the page the person is viewing.
+ * working page; without one, on the page the person is viewing. Session-not-found only without a nodeId.
  */
 export async function capturePluginScreenshot(
   bridge: PluginBridgeRuntime["bridge"],
@@ -195,7 +195,8 @@ export async function capturePluginScreenshot(
       type: "SCREENSHOT",
       intent,
       documentId: document.documentId,
-      ...(session ? { session } : {}),
+      // A node id names its node on any page, so it needs no session, and a cleared one mustn't refuse it.
+      ...(session && target.nodeId === undefined ? { session } : {}),
       ...target,
     },
     executionId,

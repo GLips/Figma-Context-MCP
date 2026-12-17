@@ -783,12 +783,14 @@ export function parseServerFrame(value: unknown): ServerFrame | null {
     case "SCREENSHOT": {
       const intent = wireIntent(f.intent);
       if (!isDocumentId(f.documentId) || intent === null) return null;
+      // A malformed handle refuses the frame: dropping it would capture the person's page instead.
+      if (f.session !== undefined && !isSessionHandle(f.session)) return null;
       return {
         type: "SCREENSHOT",
         id,
         intent,
         documentId: f.documentId,
-        session: isSessionHandle(f.session) ? f.session : undefined,
+        session: f.session,
         nodeId: typeof f.nodeId === "string" ? f.nodeId : undefined,
         key: typeof f.key === "string" ? f.key : undefined,
         scale: typeof f.scale === "number" ? f.scale : undefined,

@@ -426,7 +426,7 @@ export function createRunExecutor({
   ): Promise<void> {
     const admitted = await admitAtDequeue(to, documentId, (reason) => screenshotNotTaken(to, reason));
     if (!admitted) {
-      if (session) void sessions.release(session);
+      if (session) sessions.unpin(session);
       return;
     }
     beginRun(to);
@@ -439,7 +439,7 @@ export function createRunExecutor({
       activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : "failed");
       reply(to, { type: "SCREENSHOT_RESULT", errors: formatFailureForAgent(err) });
     } finally {
-      if (session) void sessions.release(session);
+      if (session) sessions.unpin(session);
       runs.settle(to);
     }
   }
@@ -473,7 +473,7 @@ export function createRunExecutor({
       enqueueWrite(to, {
         start: () => screenshot(to, documentId, session, target, options),
         withdraw: () => {
-          if (session) void sessions.release(session);
+          if (session) sessions.unpin(session);
           return () => screenshotNotTaken(to, WITHDRAWN_WHILE_QUEUED);
         },
       });

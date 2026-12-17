@@ -375,7 +375,7 @@ export async function runExecute(
             return printCliFailure(
               `The script ran (its reply is above), but its session ${captured.session} was gone ` +
                 "before the screenshot (cleared to stay within its memory budget, or the plugin " +
-                "closed), so no PNG was saved. Take it by node id in a new command rather than " +
+                "closed), so no PNG was saved. Take it by --node-id in a new command rather than " +
                 "re-running the script, which would repeat its writes.",
             );
           }

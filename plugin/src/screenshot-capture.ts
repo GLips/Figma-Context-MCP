@@ -35,11 +35,11 @@ export async function captureScreenshot(node: BaseNode, options: CaptureOptions,
   if (!("absoluteBoundingBox" in node) || !node.absoluteBoundingBox) throw new FlcmError("authoring", "context: true needs a layer on the canvas to frame, and this has no position there. Pass the nodeId or key of a layer on the page.", { node: identityOf(node) });
   let page: BaseNode | null = node;
   while (page && page.type !== "PAGE") page = page.parent;
-  if (!page) throw new FlcmError("authoring", "context: true needs a layer on a page, and this one isn't on any. Screenshot it without context.", { node: identityOf(node) });
+  if (!page || page.type !== "PAGE") throw new FlcmError("authoring", "context: true needs a layer on a page, and this one isn't on any. Screenshot it without context.", { node: identityOf(node) });
   const bounds = contextualBounds(node.absoluteBoundingBox, options.margin);
   // The slice goes on the layer's own page, whichever page the person is viewing: an agent checks its
   // work on its working page without moving their view. Under dynamic-page access appending needs the page loaded.
-  const onPage = page as PageNode;
+  const onPage = page;
   await onPage.loadAsync();
   const slice = figma.createSlice();
   try {

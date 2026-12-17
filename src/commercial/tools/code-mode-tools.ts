@@ -769,7 +769,8 @@ Returns a PNG image.`,
           const targetFileKey = fileKeyParam(fileKey);
           if (targetFileKey === "invalid") return fileKeyReply();
           const targetSession = sessionParam(session);
-          if (targetSession === "invalid") return sessionReply();
+          if (targetSession === "invalid")
+            return sessionReply("omit session to capture on the page the person is viewing");
           const inputError = screenshotInputError(target);
           if (inputError) {
             call.reject({ field: "(root)", rule: "screenshot_target" });
@@ -1175,9 +1176,9 @@ function sessionParam(session: string | undefined): SessionHandle | null | "inva
   return parseSessionHandle(session) ?? "invalid";
 }
 
-function sessionReply(): CallToolResult {
+function sessionReply(omitted = "omit session to start a fresh one"): CallToolResult {
   return retryableToolReply(
-    "session must be the four-word handle a figma_execute_code reply named (e.g. maple-orbit-velvet-quarry), so this call did not run. This is NOT a failure: copy the handle exactly, or omit session to start a fresh one, and retry.",
+    `session must be the four-word handle a figma_execute_code reply named (e.g. maple-orbit-velvet-quarry), so this call did not run. This is NOT a failure: copy the handle exactly, or ${omitted}, and retry.`,
   );
 }
 

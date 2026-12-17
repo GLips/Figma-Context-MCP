@@ -94,6 +94,14 @@ export function createAgentSessions({
     },
 
     /**
+     * A screenshot admitted with `session` settled. It never changes the store, so there is no budget
+     * to enforce: a session over budget is cleared at a run's release, which can tell the agent.
+     */
+    unpin(session: AgentSession): void {
+      session.pins--;
+    },
+
+    /**
      * One execution admitted with `session` settled, ran or not. Enforces the budgets now that the
      * session's size can't change under a run, and returns what the agent must be told, if anything.
      * `last` was copied in only if it fit (preamble/session.ts storeLast), so measuring stops at the
