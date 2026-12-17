@@ -61,6 +61,13 @@ describe("envInt", () => {
   it("returns undefined when none of the names are set", () => {
     expect(envInt("NOPE_A", "NOPE_B")).toBeUndefined();
   });
+
+  it("skips a non-numeric value and falls through to the next name", () => {
+    vi.stubEnv("TEST_INT_A", "abc");
+    vi.stubEnv("TEST_INT_B", "8080");
+    expect(envInt("TEST_INT_A", "TEST_INT_B")).toBe(8080);
+    expect(envInt("TEST_INT_A")).toBeUndefined();
+  });
 });
 
 describe("envBool", () => {

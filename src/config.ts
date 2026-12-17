@@ -1,6 +1,7 @@
 import { config as loadEnv } from "dotenv";
 import { resolve as resolvePath } from "path";
 import type { FigmaCredential } from "./services/figma.js";
+import { Logger } from "./utils/logger.js";
 import { VALID_OUTPUT_FORMATS, isOutputFormat, type OutputFormat } from "./utils/serialize.js";
 
 export type Source = "cli" | "env" | "default";
@@ -59,10 +60,15 @@ export function envStr(name: string): string | undefined {
   return process.env[name] || undefined;
 }
 
+// Warns and falls through rather than throwing: stdio mode never uses the port, so an
+// unrelated non-numeric PORT set by the host environment must not stop the server.
 export function envInt(...names: string[]): number | undefined {
   for (const name of names) {
     const val = process.env[name];
-    if (val) return parseInt(val, 10);
+    if (!val) continue;
+    const parsed = Number(val);
+    if (Number.isInteger(parsed)) return parsed;
+    Logger.error(`Ignoring ${name}='${val}': expected an integer.`);
   }
   return undefined;
 }
