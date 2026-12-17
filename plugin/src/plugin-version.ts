@@ -9,3 +9,10 @@
 declare const FRAMELINK_PLUGIN_VERSION: string;
 
 export const PLUGIN_VERSION: string = FRAMELINK_PLUGIN_VERSION;
+
+// The build this plugin runs: the hash its folder's version.json records, written into code.js by
+// build.mjs. Answered to HELLO, so a live probe can tell a plugin still running an older build of the
+// same protocol from the one it just installed.
+declare const FRAMELINK_PLUGIN_BUILD: string;
+
+export const PLUGIN_BUILD: string = FRAMELINK_PLUGIN_BUILD;

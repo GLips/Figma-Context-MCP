@@ -20,7 +20,7 @@ import { createRunExecutor } from "./run-executor.js";
 import { createUiYield } from "./ui-yield.js";
 import { createGrantPanel } from "./grant-panel.js";
 import { reply, toServer, type ReplyTo } from "./outbound.js";
-import { PLUGIN_VERSION } from "./plugin-version.js";
+import { PLUGIN_BUILD, PLUGIN_VERSION } from "./plugin-version.js";
 import {
   LINK_SETUP_REQUEST_TYPES,
   MAX_SELECTION_NAMES,
@@ -307,7 +307,12 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
       // linked server can drive this plugin.
       serverSkew.hello(key, msg.serverProtocol);
       panel.render();
-      reply(to, { type: "HELLO_RESULT", pluginVersion: PLUGIN_VERSION, protocolVersion: PROTOCOL_VERSION });
+      reply(to, {
+        type: "HELLO_RESULT",
+        pluginVersion: PLUGIN_VERSION,
+        pluginBuild: PLUGIN_BUILD,
+        protocolVersion: PROTOCOL_VERSION,
+      });
       return;
     case "AUTHENTICATE":
       void linkAuth.authenticate(to, msg.credentialId, msg.nonce);

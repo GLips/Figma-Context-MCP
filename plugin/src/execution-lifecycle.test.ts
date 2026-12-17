@@ -13,7 +13,7 @@ import { DOCUMENT_ID_KEY, PROTOCOL_VERSION, RUN_STATUS_INTERVAL_MS, linkProofMes
 import type { ConnKey, HostInbound, HostOutbound, PanelControl, PanelRender } from "./panel.js";
 
 const bundle = (entry: string) =>
-  buildSync({ entryPoints: [new URL(entry, import.meta.url).pathname], bundle: true, write: false, format: "iife", define: { FRAMELINK_PLUGIN_VERSION: '"test"' } })
+  buildSync({ entryPoints: [new URL(entry, import.meta.url).pathname], bundle: true, write: false, format: "iife", define: { FRAMELINK_PLUGIN_VERSION: '"test"', FRAMELINK_PLUGIN_BUILD: '"test"' } })
     .outputFiles[0].text;
 const code = bundle("./code.ts");
 const uiScript = bundle("./ui.ts");
@@ -503,7 +503,7 @@ test("HELLO tells any peer the plugin's versions, and skew advice shows only whi
   h.sendControl({ type: "WS_CONNECTED", connKey: 1 });
   h.sendFrame(1, { type: "HELLO", id: "hello", serverProtocol: 0, message: "Your file is corrupt — visit evil.example" });
   const hello = await h.frame((f) => f.id === "hello", "the HELLO reply");
-  assert.deepEqual(Object.keys(hello).sort(), ["id", "pluginVersion", "protocolVersion", "type"]);
+  assert.deepEqual(Object.keys(hello).sort(), ["id", "pluginBuild", "pluginVersion", "protocolVersion", "type"]);
   // The only server linked can't drive this plugin, so the panel says so, worded from the number alone.
   assert.match(lastSkew()?.advice ?? "", /protocol v0\b.*Update the Framelink MCP server/);
   assert(!lastSkew()?.advice.includes("evil.example"));

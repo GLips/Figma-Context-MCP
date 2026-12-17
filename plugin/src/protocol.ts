@@ -119,6 +119,7 @@ export const PROTOCOL_VERSION = 31;
  *     either a node id, which needs no session, or a session request with an optional key, created
  *     like EXECUTE_CODE's when the server minted it and answered SESSION_HANDLE_TAKEN or
  *     SESSION_NOT_FOUND as EXECUTE_CODE is. The person's page is never a screenshot's fallback.
+ *     HELLO_RESULT also names the plugin's build hash, `pluginBuild`.
  */
 
 // ---- Transport ----
@@ -895,7 +896,9 @@ export type AnnotationChangesResult = {
 };
 
 /** FROZEN, like HELLO. Both optional: a plugin that can't name them reads as the protocol floor. */
-export type HelloReply = { type: "HELLO_RESULT"; pluginVersion?: string; protocolVersion?: number };
+// pluginBuild is the hash of the build the plugin runs (plugin-version.ts): informational, never a gate
+// for a server, only for a live probe checking the plugin reloaded the build it just installed.
+export type HelloReply = { type: "HELLO_RESULT"; pluginVersion?: string; pluginBuild?: string; protocolVersion?: number };
 
 /** The answer to AUTHENTICATE: a proof under the named credential, or that this plugin holds none. */
 export type AuthenticateReply =
@@ -955,6 +958,7 @@ function parseAnyReply(requestType: ServerRequestType, value: unknown): PluginRe
       return {
         type: "HELLO_RESULT",
         pluginVersion: typeof f.pluginVersion === "string" ? f.pluginVersion : undefined,
+        pluginBuild: typeof f.pluginBuild === "string" ? f.pluginBuild : undefined,
         protocolVersion: typeof f.protocolVersion === "number" ? f.protocolVersion : undefined,
       };
     case "AUTHENTICATE":

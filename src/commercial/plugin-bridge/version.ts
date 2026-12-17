@@ -52,3 +52,20 @@ export function refuseProtocolSkew(
     `${reported} ${fix}`
   );
 }
+
+/**
+ * The refusal for a plugin running another build than `expected`, the one a live probe just
+ * installed, or null when it runs that build or nothing is expected. Same protocol, so the skew check
+ * passed, but Figma loads a new build only when the plugin is opened again.
+ */
+export function refuseStalePluginBuild(
+  version: HelloReply | null,
+  expected: string | undefined,
+): string | null {
+  if (expected === undefined || version?.pluginBuild === expected) return null;
+  return (
+    `⚠️ The Framelink plugin is still running build ${version?.pluginBuild ?? "(unnamed)"}, not ` +
+    `${expected}, which this checkout just installed, so nothing was run. Close and reopen the ` +
+    `Framelink plugin in Figma, then rerun.`
+  );
+}

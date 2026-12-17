@@ -31,9 +31,13 @@ function figmaPluginProtocolVersion() {
   return Number(match[1]);
 }
 
+// Stands in for the build hash while the bundles are built and hashed; buildShippedFigmaPlugin
+// then writes the hash over it in code.js, so the plugin can report which build it is running.
+const PLUGIN_BUILD_PLACEHOLDER = "@@FRAMELINK_PLUGIN_BUILD@@";
+
 /**
  * A hash of every file in `dir` but version.json, which carries it, paths included, so any change to
- * what Figma loads changes it.
+ * what Figma loads changes it. Taken before the hash is stamped into code.js.
  */
 function hashPluginFolder(dir) {
   const hash = createHash("sha256");
@@ -48,7 +52,10 @@ function hashPluginFolder(dir) {
 
 /** Both bundles into `outDir` (code.js and ui.html) with the distribution's license documents. */
 async function buildFigmaPluginBundles(outDir) {
-  const define = { FRAMELINK_PLUGIN_VERSION: JSON.stringify(figmaPluginVersion()) };
+  const define = {
+    FRAMELINK_PLUGIN_VERSION: JSON.stringify(figmaPluginVersion()),
+    FRAMELINK_PLUGIN_BUILD: JSON.stringify(PLUGIN_BUILD_PLACEHOLDER),
+  };
   mkdirSync(outDir, { recursive: true });
   // Figma's plugin sandbox loads a single classic script as `main`. Bundle code.ts into an IIFE so it
   // runs there directly. Neither the agent's code NOR the flcm std-lib is bundled here — both travel
@@ -105,13 +112,16 @@ export async function buildShippedFigmaPlugin(outDir) {
   // plugin/manifest.json is this folder's manifest as written: its main and ui name the siblings
   // built above. It is the only plugin anyone imports, from where the server installs it.
   writeFileSync(join(outDir, "manifest.json"), readFileSync(join(pluginRoot, "manifest.json")));
+  const build = hashPluginFolder(outDir);
+  const codePath = join(outDir, "code.js");
+  const code = readFileSync(codePath, "utf8");
+  if (code.split(PLUGIN_BUILD_PLACEHOLDER).length !== 2)
+    throw new Error("code.js must carry the plugin build placeholder exactly once (plugin-version.ts)");
+  writeFileSync(codePath, code.replace(PLUGIN_BUILD_PLACEHOLDER, build));
   writeFileSync(
     join(outDir, "version.json"),
-    JSON.stringify({
-      version: figmaPluginVersion(),
-      protocol: figmaPluginProtocolVersion(),
-      build: hashPluginFolder(outDir),
-    }) + "\n",
+    JSON.stringify({ version: figmaPluginVersion(), protocol: figmaPluginProtocolVersion(), build }) +
+      "\n",
   );
 }
 
