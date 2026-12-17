@@ -825,14 +825,18 @@ Returns a PNG image.`,
                     };
                   const reply = outcome.reply;
                   const facts: CodeModeFacts = { ...owned, outcome: "captured" };
-                  if ("errors" in reply)
-                    return {
-                      reply: { content: [{ type: "text", text: reply.errors }], isError: true },
-                      session: null,
-                      facts: { ...facts, failure: "screenshot_failed" },
-                    };
+                  // Named on a failure too: a missed key leaves the session, and its working page, usable.
                   const ran = [ranIn(located.document)];
                   if (outcome.session) ran.push(usedSession(outcome.session));
+                  if ("errors" in reply)
+                    return {
+                      reply: {
+                        content: [{ type: "text", text: [...ran, reply.errors].join("\n") }],
+                        isError: true,
+                      },
+                      session: outcome.session,
+                      facts: { ...facts, failure: "screenshot_failed" },
+                    };
                   return {
                     reply: {
                       content: [
