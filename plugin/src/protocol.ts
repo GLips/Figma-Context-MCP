@@ -23,7 +23,7 @@
  * preamble (preamble/host.ts). Bump it on any change an installed plugin can't absorb; the server
  * refuses a plugin that reports any version but the one it was built with (version.ts).
  */
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 
 // The changelog. Nothing has ever shipped at any version, so there is deliberately no compat path:
 // the fix for skew is to close and reopen the plugin, which loads the files the newer server
@@ -111,6 +111,10 @@ export const PROTOCOL_VERSION = 29;
  *     (value, pace, isFigmaNode) replaces projectResultForEgress and returns that text, which
  *     EXECUTE_CODE_RESULT carries as resultJson; the server parses it once. The factory's storeLast
  *     keeps the return as session.last only while it fits the session's budget.
+ * v30: a session's working page. The plugin keeps it on the session, the page showing as the session
+ *     is created, and the preamble reads and points it through FlcmHost.workingPage/setWorkingPage.
+ *     SCREENSHOT may name a session it resolves a key or the whole-page capture against, and is
+ *     answered SESSION_NOT_FOUND when the plugin doesn't hold it.
  */
 
 // ---- Transport ----
@@ -636,6 +640,9 @@ export type ServerRequest =
       type: "SCREENSHOT";
       intent: string;
       documentId: string;
+      // A session handle the plugin must hold: a key and the whole-page capture use its working
+      // page. Without one, the page the person is viewing.
+      session?: string;
       nodeId?: string;
       key?: string;
       scale?: number;
@@ -781,6 +788,7 @@ export function parseServerFrame(value: unknown): ServerFrame | null {
         id,
         intent,
         documentId: f.documentId,
+        session: isSessionHandle(f.session) ? f.session : undefined,
         nodeId: typeof f.nodeId === "string" ? f.nodeId : undefined,
         key: typeof f.key === "string" ? f.key : undefined,
         scale: typeof f.scale === "number" ? f.scale : undefined,
@@ -896,7 +904,7 @@ export interface ReplyByRequest {
   // Runs pass the grant check first, on arrival and again at dequeue; the session check on arrival.
   EXECUTE_CODE: ExecuteCodeResult | NotGrantedReply | SessionRefusedReply | FigmaPausedReply;
   WRITE_ACCESS: { type: "WRITE_ACCESS_ACK" };
-  SCREENSHOT: ScreenshotResult | NotGrantedReply | FigmaPausedReply;
+  SCREENSHOT: ScreenshotResult | NotGrantedReply | { type: "SESSION_NOT_FOUND" } | FigmaPausedReply;
   ANNOTATION_CHANGES: AnnotationChangesResult | NotGrantedReply;
 }
 export type ReplyFor<T extends ServerRequestType> = ReplyByRequest[T];
@@ -969,6 +977,7 @@ function parseAnyReply(requestType: ServerRequestType, value: unknown): PluginRe
       if (f.type === "SESSION_NOT_FOUND" || f.type === "SESSION_HANDLE_TAKEN") return { type: f.type };
       return parseNotGranted(f) ?? parseFigmaPaused(f) ?? parseExecuteCodeResult(f);
     case "SCREENSHOT":
+      if (f.type === "SESSION_NOT_FOUND") return { type: f.type };
       if (f.type === "NOT_GRANTED") return parseNotGranted(f);
       if (f.type === "FIGMA_PAUSED") return parseFigmaPaused(f);
       if (f.type !== "SCREENSHOT_RESULT") return null;

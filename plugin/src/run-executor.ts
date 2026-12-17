@@ -282,6 +282,10 @@ export function createRunExecutor({
             agentSession.store ??= initialize();
             return agentSession.store;
           },
+          workingPage: () => agentSession.workingPage,
+          setWorkingPage: (page) => {
+            agentSession.workingPage = page;
+          },
           callStarted: (operation) => runs.callStarted(to, operation),
           callSettled: (token) => runs.callSettled(to, token),
           // A finished runtime is refused in the preamble, before it asks (refuseIfRunFinished).
@@ -406,7 +410,8 @@ export function createRunExecutor({
 
   /**
    * Exports a node as PNG and posts back exactly one of `{ id, image }` (a base64 string) or
-   * `{ id, errors }`. With no target, snapshots the whole current page.
+   * `{ id, errors }`. With no target, snapshots the whole page: `session`'s working page when the
+   * call named one, else the page the person is viewing.
    *
    * The base64 encoding MUST happen here, not on the server: the relay (ui.ts) JSON.stringifies every
    * outbound frame, which turns a raw Uint8Array into a useless `{"0":..}` blob. QuickJS has no
@@ -415,14 +420,18 @@ export function createRunExecutor({
   async function screenshot(
     to: ReplyTo,
     documentId: string,
+    session: AgentSession | null,
     target: ScreenshotTarget,
     options: CaptureOptions,
   ): Promise<void> {
     const admitted = await admitAtDequeue(to, documentId, (reason) => screenshotNotTaken(to, reason));
-    if (!admitted) return;
+    if (!admitted) {
+      if (session) void sessions.release(session);
+      return;
+    }
     beginRun(to);
     try {
-      const node = await resolveScreenshotTarget(target);
+      const node = await resolveScreenshotTarget(target, session?.workingPage ?? null);
       const bytes = await captureScreenshot(node, options, () => runs.cancellation(to) !== null);
       activity.advance(to.id, "done");
       reply(to, { type: "SCREENSHOT_RESULT", image: figma.base64Encode(bytes) });
@@ -430,6 +439,7 @@ export function createRunExecutor({
       activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : "failed");
       reply(to, { type: "SCREENSHOT_RESULT", errors: formatFailureForAgent(err) });
     } finally {
+      if (session) void sessions.release(session);
       runs.settle(to);
     }
   }
@@ -457,11 +467,15 @@ export function createRunExecutor({
       });
     },
 
-    runScreenshot(to: ReplyTo, documentId: string, intent: string, target: ScreenshotTarget, options: CaptureOptions): void {
-      acceptRun(to, { kind: "screenshot", intent, session: null });
+    /** Queue an admitted SCREENSHOT, pinning `session` (when the call named one) until it settles. */
+    runScreenshot(to: ReplyTo, documentId: string, intent: string, session: AgentSession | null, target: ScreenshotTarget, options: CaptureOptions): void {
+      acceptRun(to, { kind: "screenshot", intent, session: session?.handle ?? null });
       enqueueWrite(to, {
-        start: () => screenshot(to, documentId, target, options),
-        withdraw: () => () => screenshotNotTaken(to, WITHDRAWN_WHILE_QUEUED),
+        start: () => screenshot(to, documentId, session, target, options),
+        withdraw: () => {
+          if (session) void sessions.release(session);
+          return () => screenshotNotTaken(to, WITHDRAWN_WHILE_QUEUED);
+        },
       });
     },
 

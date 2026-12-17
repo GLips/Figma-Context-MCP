@@ -2,16 +2,14 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The session's working page: the page verbs without a parent or `within` act on. Kept on the session,
-// never read off `figma.currentPage`, because that is the page the PERSON is viewing and it moves
-// whenever they click another page (fig-214). The page verbs (page.ts) point it; everything else reads it.
+// The session's working page: the page verbs without a parent or `within` act on. The host keeps it
+// on the session, never read off `figma.currentPage`, because that is the page the PERSON is viewing
+// and it moves whenever they click another page (fig-214). The page verbs (page.ts) point it;
+// everything else reads it, and so does a screenshot naming the session (screenshot-target.ts).
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError } from "./flcm-error.js";
-import { runSession } from "./run-session.js";
-import { workingPageOf } from "./session.js";
+import { hostWorkingPage, setHostWorkingPage } from "./host.js";
 import type { PageSummary } from "./ir.js";
-
-const working = workingPageOf(runSession);
 
 // A page's identity as every page verb reports it — the same two fields a Figma page URL is built
 // from, so an agent can hand `id` back to `use` or quote `name` to the human.
@@ -33,9 +31,9 @@ export function nameList(): string {
 
 /** The working page, or null when it was deleted from the file. Only the page verbs ask: they still answer then. */
 export function workingPageIfPresent(): PageNode | null {
-  // Pinned when a host created the session (run-session.ts); only a hostless run gets here unpinned.
-  if (!working.page) setWorkingPage(figma.currentPage);
-  const page = pages().find((p) => p.id === working.page!.id) ?? null;
+  // A host pins it as it creates the session; only a hostless run gets here unpinned.
+  if (!hostWorkingPage()) setWorkingPage(figma.currentPage);
+  const page = pages().find((p) => p.id === hostWorkingPage()!.id) ?? null;
   if (page) setWorkingPage(page);
   return page;
 }
@@ -50,7 +48,7 @@ export function workingPageIfPresent(): PageNode | null {
 export function workingPage(): PageNode {
   const page = workingPageIfPresent();
   if (!page) {
-    const { id, name } = working.page!;
+    const { id, name } = hostWorkingPage()!;
     throw new FlcmError(
       "authoring",
       "this session's working page " + JSON.stringify(name) + " (id " + JSON.stringify(id) + ") is gone from the file. " +
@@ -69,5 +67,5 @@ export async function loadedWorkingPage(): Promise<PageNode> {
 
 /** Make `page` the session's working page. Never moves the person's view. */
 export function setWorkingPage(page: PageNode): void {
-  working.page = summarize(page);
+  setHostWorkingPage(summarize(page));
 }

@@ -175,21 +175,34 @@ export async function executePluginCode(
   }
 }
 
+/**
+ * A screenshot naming the call's session resolves a key and the whole-page capture on that session's
+ * working page; without one, on the page the person is viewing.
+ */
 export async function capturePluginScreenshot(
   bridge: PluginBridgeRuntime["bridge"],
-  { executionId, intent, link, document }: PluginCallTarget,
+  { executionId, intent, link, document, session }: PluginCallTarget,
   target: { nodeId?: string; key?: string; scale?: number; context?: boolean; margin?: number },
   options: { signal?: AbortSignal } & RunWatch = {},
 ): Promise<
-  { kind: "captured"; reply: ScreenshotResult } | { kind: "not-granted"; reason: NotGrantedReason }
+  | { kind: "captured"; reply: ScreenshotResult }
+  | { kind: "not-granted"; reason: NotGrantedReason }
+  | { kind: "session-not-found"; session: SessionHandle }
 > {
   const reply = await bridge.submitRun(
     link,
-    { type: "SCREENSHOT", intent, documentId: document.documentId, ...target },
+    {
+      type: "SCREENSHOT",
+      intent,
+      documentId: document.documentId,
+      ...(session ? { session } : {}),
+      ...target,
+    },
     executionId,
     options,
   );
   if (reply.type === "FIGMA_PAUSED") throw new FigmaPausedError(reply.pausedMs, document.fileName);
+  if (reply.type === "SESSION_NOT_FOUND") return { kind: "session-not-found", session: session! };
   return reply.type === "NOT_GRANTED"
     ? { kind: "not-granted", reason: reply.reason }
     : { kind: "captured", reply };

@@ -688,9 +688,11 @@ function registerCodeModeTools(
         output: PLUGIN_RUN_OUTPUT,
         description: `Capture a PNG of what you've built so you can see it and self-correct. Build → screenshot → look → fix.
 
-Target ONE node, or omit both targets to snapshot the whole page the person is viewing:
+Pass the session your figma_execute_code reply named: a key and the whole-page capture then use that session's working page, where your renders landed, whichever page the person is viewing. Without it they use the person's page.
+
+Target ONE node, or omit both targets to snapshot the whole page:
 - nodeId — a node's id. Copy it from a figma_execute_code result: \`(await flcm.render(tree)).id\`, or a child's \`.id\` in the returned tree.
-- key — a key you authored on a node (\`{ type: "FRAME", key: "card" }\`). An unknown key, or one matching several nodes (duplicating a node copies its key), fails loud rather than guessing.
+- key — a key you authored on a node (\`{ type: "FRAME", key: "card" }\`). An unknown key, or one matching several nodes on the page (duplicating a node copies its key), fails loud rather than guessing.
 
 Passing both nodeId and key is ambiguous and fails loud. A failed lookup NEVER falls back to the whole page.
 
@@ -704,7 +706,7 @@ Returns a PNG image.`,
             .string()
             .optional()
             .describe(
-              "Id of the node to screenshot (from a render handle's .id). Omit both nodeId and key to capture the whole page the person is viewing.",
+              "Id of the node to screenshot (from a render handle's .id), on any page. Omit both nodeId and key to capture the whole page.",
             ),
           key: z
             .string()
@@ -729,14 +731,26 @@ Returns a PNG image.`,
           intent: INTENT_PARAM,
           document: DOCUMENT_PARAM,
           fileKey: FILE_KEY_PARAM,
+          session: z
+            .string()
+            .optional()
+            .describe(
+              "The session handle your figma_execute_code reply named. A key and the whole-page capture use that session's working page; omit it for the page the person is viewing.",
+            ),
         },
         handler: async (
           {
             intent,
             document,
             fileKey,
+            session,
             ...target
-          }: ScreenshotOptions & { intent?: string; document?: string; fileKey?: string },
+          }: ScreenshotOptions & {
+            intent?: string;
+            document?: string;
+            fileKey?: string;
+            session?: string;
+          },
           call: FramelinkToolCall<CodeModeFacts>,
           extra: ToolExtra,
         ) => {
@@ -754,6 +768,8 @@ Returns a PNG image.`,
           if (targetDocument === "invalid") return documentReply();
           const targetFileKey = fileKeyParam(fileKey);
           if (targetFileKey === "invalid") return fileKeyReply();
+          const targetSession = sessionParam(session);
+          if (targetSession === "invalid") return sessionReply();
           const inputError = screenshotInputError(target);
           if (inputError) {
             call.reject({ field: "(root)", rule: "screenshot_target" });
@@ -773,7 +789,7 @@ Returns a PNG image.`,
                   intent: callIntent.intent,
                   document: targetDocument,
                   fileKey: targetFileKey,
-                  session: null,
+                  session: targetSession,
                 },
                 progress,
               );
@@ -794,6 +810,17 @@ Returns a PNG image.`,
                   });
                   if (outcome.kind === "not-granted")
                     return notGrantedEnd(owned, located, outcome.reason);
+                  if (outcome.kind === "session-not-found")
+                    return {
+                      reply: {
+                        isError: true,
+                        content: [
+                          { type: "text", text: sessionNotFoundText(outcome.session, "mcp") },
+                        ],
+                      },
+                      session: null,
+                      facts: { ...owned, outcome: "not_run", failure: "session_not_found" },
+                    };
                   const reply = outcome.reply;
                   const facts: CodeModeFacts = { ...owned, outcome: "captured" };
                   if ("errors" in reply)

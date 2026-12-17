@@ -97,6 +97,8 @@ export const MCP_TOOL_CLI_COUNTERPARTS: Record<string, CliCounterpart> = {
       intent: "--intent",
       document: "--document",
       fileKey: "--file-key",
+      // The screenshot runs in the run's session: the one --session names, or the fresh one it got.
+      session: "--session",
       nodeId: "--node-id",
       key: "--key",
       context: "--context",
