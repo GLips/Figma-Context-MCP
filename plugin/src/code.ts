@@ -14,6 +14,7 @@ import { createPluginPresence } from "./presence.js";
 import { createGrantGate } from "./grant-gate.js";
 import { createGrantStore, grantKey } from "./grant-store.js";
 import { createAgentSessions } from "./agent-sessions.js";
+import { personSelection, showingPage } from "./person-view.js";
 import { createLinkAuth, currentAuthorizingUser } from "./link-auth.js";
 import { createRunExecutor } from "./run-executor.js";
 import { createUiYield } from "./ui-yield.js";
@@ -123,8 +124,6 @@ const panel = createGrantPanel({
 });
 // One store per session handle, kept across socket generations and pages for this plugin run.
 const sessions = createAgentSessions();
-/** The page the person is viewing: where a session created now begins working. */
-const showingPage = () => ({ id: figma.currentPage.id, name: figma.currentPage.name });
 const figmaPause = watchForFigmaPause();
 const uiYield = createUiYield((id) => figma.ui.postMessage({ to: "yield", id } satisfies HostOutbound));
 const executor = createRunExecutor({
@@ -158,12 +157,12 @@ const presence = createPluginPresence({
   describe: () => {
     const report = identity.report();
     if (report.kind !== "identified" || identity.documentId === null) return null;
-    const selection = figma.currentPage.selection;
+    const selection = personSelection();
     return {
       documentId: report.documentId,
       fileName: report.fileName,
       ...(report.fileKey ? { fileKey: report.fileKey } : {}),
-      currentPage: figma.currentPage.name,
+      currentPage: showingPage().name,
       pageCount: figma.root.children.length,
       selection: { count: selection.length, names: selection.slice(0, MAX_SELECTION_NAMES).map((node) => node.name) },
       active: panelVisible,

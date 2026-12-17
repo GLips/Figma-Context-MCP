@@ -72,6 +72,20 @@ const CSS_VALUE_PRIVATE_IMPORTS = [
 // path.ts reads SVG path data, whose numbers and commands look like CSS to these bans but are not.
 const CSS_VALUE_PARSE_ALLOWLIST = ["plugin/src/preamble/path.ts"];
 
+// The page the person is viewing moves whenever they click another page, so code that reads it to
+// decide where to work lands on, or looks at, the wrong page. Only these two modules name their view.
+const PERSON_VIEW_ALLOWLIST = ["plugin/src/person-view.ts", "plugin/src/preamble/working-page.ts"];
+const PERSON_VIEW_MESSAGE =
+  "This is the page the person is viewing, not where a session works. Use the session's working page (workingPage() in the preamble, session.workingPage in the plugin host); if you really mean the person's view, go through working-page.ts (preamble) or person-view.ts (host).";
+// sceneFigma is the preamble's figma under its own name (scene-access.ts), usually imported as figma.
+const PERSON_VIEW_BANS = ["figma", "sceneFigma"].flatMap((object) =>
+  ["currentPage", "setCurrentPageAsync"].map((property) => ({
+    object,
+    property,
+    message: PERSON_VIEW_MESSAGE,
+  })),
+);
+
 // Each block below states its whole no-restricted-syntax list: in flat config a later block's list
 // replaces an earlier one's for the same file, so a ban not spread in here silently drops.
 const LOCAL_LISTENER_SYNTAX_BANS = [
@@ -250,6 +264,11 @@ export default [
         ...CSS_VALUE_PARSE_BANS,
       ],
     },
+  },
+  {
+    files: [PLUGIN_SOURCES],
+    ignores: PERSON_VIEW_ALLOWLIST,
+    rules: { "no-restricted-properties": ["error", ...PERSON_VIEW_BANS] },
   },
   {
     // The one module that reads a failure's text and builds the error type itself.

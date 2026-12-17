@@ -58,6 +58,7 @@ import { pixelRound, convertSizing } from "@framelink/core";
 import { locateBuiltNodeFailure } from "./verb-error.js";
 import { FlcmError, describeFailure } from "./flcm-error.js";
 import { unrotatedCornerOf } from "./pivot.js";
+import { viewingPage } from "./working-page.js";
 
 // The resource half of the walk context — what an applier resolves against, split out so an exported
 // applier demands only what it reads: `fonts` is the preloaded FontMap, `media` the Figma hash each
@@ -1269,7 +1270,7 @@ function authorizeBuiltChild(parent: any, wn: BuiltNode, child: ChildLayout, fac
 
 function buildFrame(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout, enclosingWidthBounded = false): any {
   const f = figma.createFrame();
-  figma.currentPage.appendChild(f); // enter the doc; reparented when appended to a parent frame
+  viewingPage().appendChild(f); // enter the doc; reparented when appended to a parent frame
   // CSS default overflow is VISIBLE; Figma's createFrame() defaults clipsContent = true. Default it off so
   // authored overflow (escaping shadows, a knob past its track, a badge past a corner) isn't silently
   // clipped — a silent divergence from the CSS mental model. applyPaint re-applies an explicit `clip`.
@@ -1318,7 +1319,7 @@ function buildInstance(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout):
   const plan = ctx.instances.get(wn);
   if (!plan) throw new FlcmError("internal", "this instance's component wasn't looked up before the call built it.");
   const inst = plan.component.createInstance();
-  figma.currentPage.appendChild(inst); // enter the doc; reparented when appended to a parent frame
+  viewingPage().appendChild(inst); // enter the doc; reparented when appended to a parent frame
   if (Object.keys(plan.properties).length) inst.setProperties(plan.properties);
   applyPaint(inst, wn, ctx, builtNodeFailure(wn));
   if (wn.layout) {
@@ -1484,7 +1485,7 @@ export function applyTextClamp(t: any, maxLines: WriteProps["maxLines"]): void {
 
 function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any {
   const t = figma.createText();
-  figma.currentPage.appendChild(t);
+  viewingPage().appendChild(t);
   // The creation default is the builder's: a fresh text ALWAYS ends up with a written base font —
   // applyTextProps's font write is presence-gated (edit's rule), so when the node names no identity
   // word, create writes the resolveFont fallback triple itself (loadFontsForTree preloaded it).
@@ -1501,7 +1502,7 @@ function buildText(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any
 
 
 function buildShape(node: any, wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any {
-  figma.currentPage.appendChild(node);
+  viewingPage().appendChild(node);
   if (!wn.fills) node.fills = []; // omitted fill -> transparent
   applyPaint(node, wn, ctx, builtNodeFailure(wn));
   applyBuiltOwnSizing(node, layout, ctx.tokens);
@@ -1510,7 +1511,7 @@ function buildShape(node: any, wn: BuiltNode, ctx: RenderCtx, layout: Authorized
 
 function buildLine(wn: BuiltNode, ctx: RenderCtx, layout: AuthorizedLayout): any {
   const l = figma.createLine();
-  figma.currentPage.appendChild(l);
+  viewingPage().appendChild(l);
   // An omitted stroke keeps createLine's seeded black; the weight's creation default is 1.
   applyPaint(l, { ...wn, strokeWeight: wn.strokeWeight ?? 1 }, ctx, builtNodeFailure(wn));
   applyBuiltOwnSizing(l, layout, ctx.tokens);
@@ -1533,7 +1534,7 @@ function buildSvg(wn: BuiltNode, markup: string, ctx: RenderCtx, layout: Authori
   } catch (e) {
     throw new FlcmError("figma", "Figma could not parse the svg markup (" + describeFailure(e) + "). Fix or simplify the markup, then re-run the call.");
   }
-  figma.currentPage.appendChild(frame);
+  viewingPage().appendChild(frame);
   // createNodeFromSvg returns a FrameNode, which inherits Figma's clipsContent=true default — so vector art
   // that bleeds past its viewBox gets clipped. The generic clip-default fix lives in buildFrame (the
   // createFrame path); this frame never traverses it, so clear it here too (CSS overflow is visible by
@@ -1605,7 +1606,7 @@ function scaleDrawnPath(node: VectorNode, scale: number, authorized: SizingAutho
 
 function buildPath(wn: BuiltNode, source: PathVectorSource, ctx: RenderCtx, layout: AuthorizedLayout): any {
   const v: any = figma.createVector();
-  figma.currentPage.appendChild(v);
+  viewingPage().appendChild(v);
   if (!wn.fills) v.fills = []; // omitted fill -> transparent, like the other primitives (no surprise default)
   // figma.createVector() seeds a new vector with a default black 1px stroke (createRectangle/Frame don't).
   // Clear it when the author passed no stroke, else a fill-only path renders silently outlined — a
