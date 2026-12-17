@@ -5,6 +5,9 @@
 import { paintSitesOf, type LiveRef, type WriteImageUrl, type WriteProps, type WriteVideo } from "./ir.js";
 import { describeFigmaRefusal, FlcmError } from "./flcm-error.js";
 import { requestHostImages, requestHostVideo } from "./host.js";
+// Through scene access, so a cancelled run abandons a createVideoAsync that never settles instead of
+// holding the verb queue behind it.
+import { sceneFigma as figma } from "./scene-access.js";
 
 /**
  * The Figma hash each media paint of a verb resolves to, by mediaKey. Minted before the verb writes
