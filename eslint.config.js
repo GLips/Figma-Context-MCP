@@ -72,6 +72,21 @@ const CSS_VALUE_PRIVATE_IMPORTS = [
 // path.ts reads SVG path data, whose numbers and commands look like CSS to these bans but are not.
 const CSS_VALUE_PARSE_ALLOWLIST = ["plugin/src/preamble/path.ts"];
 
+// The page the person is viewing moves whenever they click another page, so code that reads it to
+// decide where to work lands on, or looks at, the wrong page. Only these two modules name their view.
+const PERSON_VIEW_ALLOWLIST = ["plugin/src/person-view.ts", "plugin/src/preamble/working-page.ts"];
+const PERSON_VIEW_MESSAGE =
+  "This is the page the person is viewing, not where a session works. Use the session's working page (workingPage() in the preamble, session.workingPage in the plugin host); if you really mean the person's view, go through working-page.ts (preamble) or person-view.ts (host).";
+// sceneFigma is the preamble's figma under its own name (scene-access.ts), imported as figma; the
+// syntax ban below refuses any other alias, which this rule couldn't see through.
+const PERSON_VIEW_BANS = ["figma", "sceneFigma"].flatMap((object) =>
+  ["currentPage", "setCurrentPageAsync"].map((property) => ({
+    object,
+    property,
+    message: PERSON_VIEW_MESSAGE,
+  })),
+);
+
 // Each block below states its whole no-restricted-syntax list: in flat config a later block's list
 // replaces an earlier one's for the same file, so a ban not spread in here silently drops.
 const LOCAL_LISTENER_SYNTAX_BANS = [
@@ -94,6 +109,11 @@ const LOCAL_LISTENER_SYNTAX_BANS = [
     message: LOCAL_LISTENER_MESSAGE,
   },
 ];
+const SCENE_FIGMA_ALIAS_BAN = {
+  selector: "ImportSpecifier[imported.name='sceneFigma'][local.name!='figma']",
+  message:
+    "Import sceneFigma as figma, so the person-view lint rule (PERSON_VIEW_BANS) sees its reads.",
+};
 const FLCM_ERROR_SYNTAX_BANS = [
   {
     selector: "NewExpression[callee.name=/^(Error|TypeError|RangeError|SyntaxError)$/]",
@@ -248,20 +268,36 @@ export default [
         ...FLCM_ERROR_SYNTAX_BANS,
         ...CSS_VALUE_ASSERTION_BANS,
         ...CSS_VALUE_PARSE_BANS,
+        SCENE_FIGMA_ALIAS_BAN,
       ],
     },
+  },
+  {
+    files: [PLUGIN_SOURCES],
+    ignores: PERSON_VIEW_ALLOWLIST,
+    rules: { "no-restricted-properties": ["error", ...PERSON_VIEW_BANS] },
   },
   {
     // The one module that reads a failure's text and builds the error type itself.
     files: ["plugin/src/preamble/flcm-error.ts"],
     rules: {
-      "no-restricted-syntax": ["error", ...CSS_VALUE_ASSERTION_BANS, ...CSS_VALUE_PARSE_BANS],
+      "no-restricted-syntax": [
+        "error",
+        ...CSS_VALUE_ASSERTION_BANS,
+        ...CSS_VALUE_PARSE_BANS,
+        SCENE_FIGMA_ALIAS_BAN,
+      ],
     },
   },
   {
     files: CSS_VALUE_PARSE_ALLOWLIST,
     rules: {
-      "no-restricted-syntax": ["error", ...FLCM_ERROR_SYNTAX_BANS, ...CSS_VALUE_ASSERTION_BANS],
+      "no-restricted-syntax": [
+        "error",
+        ...FLCM_ERROR_SYNTAX_BANS,
+        ...CSS_VALUE_ASSERTION_BANS,
+        SCENE_FIGMA_ALIAS_BAN,
+      ],
     },
   },
   {

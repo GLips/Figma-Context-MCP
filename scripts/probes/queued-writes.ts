@@ -16,9 +16,8 @@
 //      own second mutation queue), so it must refuse. Pre-fix this FAILS — the write lands.
 //
 // Runbook (minutes, not a rebuild):
-//   1. pnpm build:plugin in the checkout under test, then close and reopen the Framelink plugin in
-//      any (scratch) file, so it runs the build you just made. (A plugin imported from another
-//      worktree's manifest needs this worktree's plugin/manifest.json imported once first.)
+//   1. Open the Framelink plugin in any (scratch) file. The probe installs this checkout's plugin
+//      build; if it says it updated the plugin, close and reopen the plugin so Figma loads it.
 //   2. pnpm probe:queued-writes              (this script)
 //   3. When the plugin asks, click Allow (live-probe.ts names the env that picks the file).
 // The probe creates one small frame and reads it back; the harness deletes it. Safe to re-run.

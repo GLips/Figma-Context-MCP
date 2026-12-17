@@ -14,12 +14,13 @@ import { createPluginPresence } from "./presence.js";
 import { createGrantGate } from "./grant-gate.js";
 import { createGrantStore, grantKey } from "./grant-store.js";
 import { createAgentSessions } from "./agent-sessions.js";
+import { personSelection, showingPage } from "./person-view.js";
 import { createLinkAuth, currentAuthorizingUser } from "./link-auth.js";
 import { createRunExecutor } from "./run-executor.js";
 import { createUiYield } from "./ui-yield.js";
 import { createGrantPanel } from "./grant-panel.js";
 import { reply, toServer, type ReplyTo } from "./outbound.js";
-import { PLUGIN_VERSION } from "./plugin-version.js";
+import { PLUGIN_BUILD, PLUGIN_VERSION } from "./plugin-version.js";
 import {
   LINK_SETUP_REQUEST_TYPES,
   MAX_SELECTION_NAMES,
@@ -123,8 +124,6 @@ const panel = createGrantPanel({
 });
 // One store per session handle, kept across socket generations and pages for this plugin run.
 const sessions = createAgentSessions();
-/** The page the person is viewing: where a session created now begins working. */
-const showingPage = () => ({ id: figma.currentPage.id, name: figma.currentPage.name });
 const figmaPause = watchForFigmaPause();
 const uiYield = createUiYield((id) => figma.ui.postMessage({ to: "yield", id } satisfies HostOutbound));
 const executor = createRunExecutor({
@@ -158,12 +157,12 @@ const presence = createPluginPresence({
   describe: () => {
     const report = identity.report();
     if (report.kind !== "identified" || identity.documentId === null) return null;
-    const selection = figma.currentPage.selection;
+    const selection = personSelection();
     return {
       documentId: report.documentId,
       fileName: report.fileName,
       ...(report.fileKey ? { fileKey: report.fileKey } : {}),
-      currentPage: figma.currentPage.name,
+      currentPage: showingPage().name,
       pageCount: figma.root.children.length,
       selection: { count: selection.length, names: selection.slice(0, MAX_SELECTION_NAMES).map((node) => node.name) },
       active: panelVisible,
@@ -308,7 +307,12 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
       // linked server can drive this plugin.
       serverSkew.hello(key, msg.serverProtocol);
       panel.render();
-      reply(to, { type: "HELLO_RESULT", pluginVersion: PLUGIN_VERSION, protocolVersion: PROTOCOL_VERSION });
+      reply(to, {
+        type: "HELLO_RESULT",
+        pluginVersion: PLUGIN_VERSION,
+        pluginBuild: PLUGIN_BUILD,
+        protocolVersion: PROTOCOL_VERSION,
+      });
       return;
     case "AUTHENTICATE":
       void linkAuth.authenticate(to, msg.credentialId, msg.nonce);
@@ -377,15 +381,20 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
       if (refuseWhileFigmaPaused(to)) return;
       const scope = gate.admit(to, msg.documentId);
       if (!scope) return;
-      // Pinned like a run's, so the session can't be evicted while the screenshot waits its turn.
-      const admission = msg.session === undefined ? null : sessions.admit(scope, { handle: msg.session, create: false }, showingPage);
-      if (admission && admission.kind !== "admitted") {
-        activity.advance(msg.id, "refused");
-        reply(to, { type: "SESSION_NOT_FOUND" });
+      const { capture, scale, context, margin } = msg;
+      if ("nodeId" in capture) {
+        executor.runScreenshot(to, msg.documentId, msg.intent, capture, { scale, context, margin });
         return;
       }
-      const { nodeId, key: nodeKey, scale, context, margin } = msg;
-      executor.runScreenshot(to, msg.documentId, msg.intent, admission?.session ?? null, { nodeId, key: nodeKey }, { scale, context, margin });
+      // Pinned like a run's, so the session can't be evicted while the screenshot waits its turn.
+      const admission = sessions.admit(scope, capture.session, showingPage);
+      if (admission.kind !== "admitted") {
+        activity.advance(msg.id, "refused");
+        reply(to, { type: admission.kind === "taken" ? "SESSION_HANDLE_TAKEN" : "SESSION_NOT_FOUND" });
+        return;
+      }
+      const pinned = { session: admission.session, key: capture.key };
+      executor.runScreenshot(to, msg.documentId, msg.intent, pinned, { scale, context, margin });
       return;
     }
     case "ANNOTATION_CHANGES":

@@ -30,6 +30,7 @@ import { TokenLookups } from "./tokens.js";
 import { uniquelyNamedModes } from "./variable-modes.js";
 import { emptySceneReadTimings, recordSceneReadPhases, timeSceneReadPhase } from "./read-phases.js";
 import { ARTBOARD_READ_NOTE, simplify, readContext, readHasArtboard, type SimplifiedNode, type SimplifyResult } from "@framelink/core";
+import { viewingPage } from "./working-page.js";
 
 /**
  * Token names for one read. Cached per id because a token repeats across a tree — every run of a
@@ -490,7 +491,7 @@ export async function findOne(query: FindQuery = {}, predicate?: ReadPredicate):
 export async function selection(): Promise<SlimHandle[]> {
   invalidateSceneAccess();
   return runRead("selection", (run) => {
-    const selected = figma.currentPage.selection;
+    const selected = viewingPage().selection;
     // A hit's handle counts its children; its placement reads its parent.
     run.tookLists.push(() => selected.map((node) => node.id));
     run.tookFields.push(() => selected.flatMap((node) => (node.parent ? [node.parent.id] : [])));

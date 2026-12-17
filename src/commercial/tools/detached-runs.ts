@@ -41,7 +41,7 @@ export function parseRunHandle(raw: string): RunHandle | null {
 /** MCP Tasks' status vocabulary. */
 export type DetachedRunStatus = "working" | "completed" | "failed" | "cancelled";
 
-/** What a run ends with: the reply its tool returns, and the session it ran in (code runs only). */
+/** What a run ends with: the reply its tool returns, and the session it ran in (none for a capture by node id). */
 export interface DetachedRunOutcome {
   reply: CallToolResult;
   session: SessionHandle | null;

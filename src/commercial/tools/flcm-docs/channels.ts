@@ -23,7 +23,7 @@ export interface DocsChannel {
 
 export const MCP_DOCS_CHANNEL: DocsChannel = {
   referenceCall: (ids) => `get_flcm_reference([${ids.map((id) => JSON.stringify(id)).join(", ")}])`,
-  screenshotHowTo: `\`get_screenshot\` is a separate tool, not an \`flcm\` verb. Return the id from the build call, then pass it with your session handle:
+  screenshotHowTo: `\`get_screenshot\` is a separate tool, not an \`flcm\` verb. Return the id from the build call, then pass it, or pass a key with your session handle:
 
 \`\`\`js
 // figma_execute_code
@@ -33,9 +33,9 @@ return session.card.id;
 
 \`\`\`
 // get_screenshot
-{ "intent": "Check the card", "session": "<handle>", "nodeId": "12:345" }  // the id you just returned
-{ "intent": "Check the card", "session": "<handle>", "key": "card" }       // or a key you authored
-{ "intent": "Check the borders", "session": "<handle>", "nodeId": "12:345", "scale": 3 } // 3×, for fine detail
+{ "intent": "Check the card", "nodeId": "12:345" }                    // the id you just returned, on any page
+{ "intent": "Check the card", "session": "<handle>", "key": "card" }  // or a key you authored, on your working page
+{ "intent": "Check the borders", "nodeId": "12:345", "scale": 3 }     // 3× resolution, for fine detail
 \`\`\``,
   commentsHowTo: "the `get_figma_comments` tool reads them, given the node's id in `scope`",
   sessionHowTo:

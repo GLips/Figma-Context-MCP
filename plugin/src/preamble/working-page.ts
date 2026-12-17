@@ -2,10 +2,11 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// The session's working page: the page verbs without a parent or `within` act on. The host keeps it
-// on the session, never read off `figma.currentPage`, because that is the page the PERSON is viewing
-// and it moves whenever they click another page (fig-214). The page verbs (page.ts) point it;
-// everything else reads it, and so does a screenshot naming the session (screenshot-target.ts).
+// Which page: the preamble's one home for it. The session's working page is the page verbs without
+// a parent or `within` act on. The host keeps it on the session, never read off `figma.currentPage`,
+// because that is the page the PERSON is viewing and it moves whenever they click another page. The
+// page verbs (page.ts) point it; everything else reads it, as a screenshot does (screenshot-target.ts).
+// The person's view is read here too, named as theirs; a lint rule keeps it out of everywhere else.
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError } from "./flcm-error.js";
 import { hostWorkingPage, setHostWorkingPage } from "./host.js";
@@ -29,10 +30,23 @@ export function nameList(): string {
     .join(", ");
 }
 
+/**
+ * The page the person is viewing: theirs, never where a session works. Figma creates every new node
+ * on it, and their selection is on it; only `page.use` moves it, on purpose (showPage).
+ */
+export function viewingPage(): PageNode {
+  return figma.currentPage;
+}
+
+/** Show the person `page`. Only `page.use` does, because they asked to see it. */
+export function showPage(page: PageNode): Promise<void> {
+  return figma.setCurrentPageAsync(page);
+}
+
 /** The working page, or null when it was deleted from the file. Only the page verbs ask: they still answer then. */
 export function workingPageIfPresent(): PageNode | null {
   // A host pins it as it creates the session; only a hostless run gets here unpinned.
-  if (!hostWorkingPage()) setWorkingPage(figma.currentPage);
+  if (!hostWorkingPage()) setWorkingPage(viewingPage());
   const page = pages().find((p) => p.id === hostWorkingPage()!.id) ?? null;
   if (page) setWorkingPage(page);
   return page;

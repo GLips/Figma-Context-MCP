@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
+import { join } from "node:path";
 import { PROTOCOL_VERSION, type HelloReply } from "@framelink/plugin/protocol";
 
 // The compatibility policy for the hello exchange. On connect the plugin reports its versions
@@ -50,5 +51,29 @@ export function refuseProtocolSkew(
   return (
     `⚠️ Framelink won't drive this Figma plugin: the server speaks protocol v${PROTOCOL_VERSION} and ` +
     `${reported} ${fix}`
+  );
+}
+
+/**
+ * The refusal for a plugin running another build than `expected`, the one a live probe just
+ * installed into `folder`, or null when it runs that build or nothing is expected. Same protocol, so
+ * the skew check passed, but Figma loads a new build only when the plugin is opened again. Reopening
+ * helps only if Figma loads that folder and nothing has replaced its build since, so both are said.
+ */
+export function refuseStalePluginBuild(
+  version: HelloReply | null,
+  expected: string | undefined,
+  folder: { dir: string; build: string | null },
+): string | null {
+  if (expected === undefined || version?.pluginBuild === expected) return null;
+  const replaced =
+    folder.build === expected
+      ? ""
+      : ` That folder no longer holds it: it now holds ${folder.build === null ? "no plugin" : `build ${folder.build}`}, so another server replaced it; stop that server or rerun.`;
+  return (
+    `The Framelink plugin is still running build ${version?.pluginBuild ?? "(unnamed)"}, not ` +
+    `${expected}, which this checkout just installed, so nothing was run. Reopen the Framelink ` +
+    `plugin imported from ${join(folder.dir, "manifest.json")}, then rerun; if it is still stale, ` +
+    `another server may have replaced that folder.${replaced}`
   );
 }

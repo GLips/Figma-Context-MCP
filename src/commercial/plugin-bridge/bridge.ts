@@ -188,6 +188,7 @@ export class PluginBridge {
     framelinkOrigin = new URL(DEFAULT_FRAMELINK_API_URL).origin,
     nonRunRequestTimeoutMs = NON_RUN_REQUEST_TIMEOUT_MS,
     unauthenticatedLinkMs = UNAUTHENTICATED_LINK_MS,
+    expectedPluginBuild,
     capabilities = new Map(),
     events = {},
     trace = new RequestTrace((event) => Logger.log("Bridge trace " + JSON.stringify(event))),
@@ -197,6 +198,8 @@ export class PluginBridge {
     framelinkOrigin?: string;
     nonRunRequestTimeoutMs?: number;
     unauthenticatedLinkMs?: number;
+    /** Only for a live probe: the plugin build it just installed, refusing a link running another. */
+    expectedPluginBuild?: string;
     capabilities?: ReadonlyMap<string, CapabilityHandler>;
     events?: PluginBridgeEvents;
     trace?: RequestTrace;
@@ -212,6 +215,7 @@ export class PluginBridge {
     this.setup = new LinkSetup({
       credentials: linkCredentials,
       unauthenticatedLinkMs,
+      expectedPluginBuild,
       links: () => this.links,
       // Sound because the ledger resolves only what parseReply admitted for this payload's type.
       send: <T extends LinkSetupRequest>(link: PluginLink, payload: T) =>

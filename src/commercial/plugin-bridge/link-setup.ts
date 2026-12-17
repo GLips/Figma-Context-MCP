@@ -16,8 +16,12 @@ import {
 import { LinkCredentialStore, mintLinkNonce, type LinkCredential } from "./link-credential.js";
 import { PairingAttempts, normalizePairingCode } from "./link-pairing.js";
 import type { RelayConnection } from "./relay-connection.js";
-import { figmaPluginDir, installedFigmaPluginProtocol } from "./plugin-folder.js";
-import { refuseProtocolSkew } from "./version.js";
+import {
+  figmaPluginDir,
+  installedFigmaPluginBuild,
+  installedFigmaPluginProtocol,
+} from "./plugin-folder.js";
+import { refuseProtocolSkew, refuseStalePluginBuild } from "./version.js";
 
 export type LinkSetupRequest = Extract<
   ServerRequest,
@@ -61,6 +65,11 @@ export interface LinkSetupOptions {
     payload: T,
   ) => Promise<ReplyFor<T["type"]>>;
   onAuthenticated: (link: RelayConnection) => void;
+  /**
+   * The plugin build this bridge must find, set only by a live probe that just installed it: a link
+   * still running another build is refused. A server never sets it.
+   */
+  expectedPluginBuild?: string;
 }
 
 /** Sets up every link the bridge accepts, and runs the pairing attempts on those that can't prove themselves. */
@@ -218,15 +227,22 @@ export class LinkSetup {
     const installedProtocol =
       hello?.protocolVersion === PROTOCOL_VERSION ? null : await installedFigmaPluginProtocol();
     if (!link.isOpen) return;
-    const refusal = refuseProtocolSkew(hello, {
-      dir: figmaPluginDir(),
-      protocol: installedProtocol,
-    });
-    if (refusal) {
+    const skew = refuseProtocolSkew(hello, { dir: figmaPluginDir(), protocol: installedProtocol });
+    if (skew) {
       Logger.log(
         `⚠️ Version skew — plugin reported ${JSON.stringify(hello)}; it will not be driven`,
       );
-      link.advance({ kind: "incompatible", refusal });
+      link.advance({ kind: "incompatible", refusal: skew });
+      return;
+    }
+    const { expectedPluginBuild } = this.options;
+    if (expectedPluginBuild !== undefined && hello?.pluginBuild !== expectedPluginBuild) {
+      // Read only on a refusal: whether the folder still holds the build is the advice's question.
+      const folder = { dir: figmaPluginDir(), build: await installedFigmaPluginBuild() };
+      if (!link.isOpen) return;
+      const stale = refuseStalePluginBuild(hello, expectedPluginBuild, folder)!;
+      Logger.log(`⚠️ ${stale}`);
+      link.advance({ kind: "incompatible", refusal: stale });
       return;
     }
     await this.authenticate(link);

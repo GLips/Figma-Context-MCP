@@ -29,7 +29,9 @@ export const PLUGIN_RUN_OUTPUT: ToolOutput = {
     session: z
       .string()
       .optional()
-      .describe("A code run's session handle: pass it as session to keep this session's values."),
+      .describe(
+        "The session the call ran in: pass it as session to keep this session's values and working page.",
+      ),
     result: z.unknown().optional().describe("What the code returned."),
     console: z.array(z.string()).optional().describe("The code's console lines."),
     errors: z
@@ -68,9 +70,21 @@ export function executedCodeOutput(
   };
 }
 
-/** A finished screenshot: its PNG is the reply's image block alone, never copied into the data. */
-export function capturedScreenshotOutput(document: CallDocument): Record<string, unknown> {
-  return { status: "completed", file: fileOutput(document) };
+/**
+ * A finished screenshot: its PNG is the reply's image block alone, never copied into the data. A key
+ * or whole-page capture names the session whose working page it looked on; one by node id has none.
+ */
+export function capturedScreenshotOutput(
+  document: CallDocument,
+  session: SessionHandle | null,
+): Record<string, unknown> {
+  if (!session) return { status: "completed", file: fileOutput(document) };
+  return {
+    status: "completed",
+    file: fileOutput(document),
+    session,
+    message: "Pass session to keep working on the page this screenshot looked at.",
+  };
 }
 
 /** A run still going when its call answered. */

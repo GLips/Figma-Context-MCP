@@ -13,7 +13,7 @@
 // before and after a fix.
 //
 // Runbook:
-//   1. pnpm build:plugin in this checkout, then close and reopen the plugin if it is stale.
+//   1. If the bench says it updated the Figma plugin, close and reopen the plugin so Figma loads it.
 //   2. Open the plugin in a file with a page the bench may fill (BENCH_PAGE).
 //   3. FIGMA_DOCUMENT=<document id> pnpm bench:live [scenario…] — Allow this project once in the plugin.
 // The fixture stays between runs on purpose; what each scenario makes is swept before the next.

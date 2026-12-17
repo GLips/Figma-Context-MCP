@@ -14,7 +14,7 @@ import type { WarningRecord } from "./warnings.js";
 // THREE consumers:
 //   1. TYPES — the compilers (compile-nodes.ts, compile-text.ts) infer their Props (`FrameProps`, `TextProps`, …) from these schemas via `z.infer`
 //      and imports them as `import type` ONLY. Type-only imports are erased by esbuild, so this module's
-//      zod NEVER enters the sandbox bundle (acceptance: `grep zod plugin/dist/code.js` is empty). The
+//      zod NEVER enters the sandbox bundle (index.mjs fails the preamble build if it does). The
 //      compilers stay the sole runtime; this file is type + doc metadata only.
 //   2. DOCS — the server walks these schemas at startup to generate the execute_code quick-start and the
 //      get_flcm_reference sections. A prop that isn't here can't be documented; a documented prop that's

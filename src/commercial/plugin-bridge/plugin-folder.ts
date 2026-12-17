@@ -69,6 +69,11 @@ export async function installedFigmaPluginProtocol(): Promise<number | null> {
   return (await readPluginBuild(figmaPluginDir()))?.protocol ?? null;
 }
 
+/** The build the installed folder holds, as its version.json names it, or null when it holds none. */
+export async function installedFigmaPluginBuild(): Promise<string | null> {
+  return (await readPluginBuild(figmaPluginDir()))?.build ?? null;
+}
+
 /** What one plugin folder holds, as its version.json (plugin/build.mjs) says. */
 export interface FigmaPluginBuild {
   /** The figma-developer-mcp release that built it. */
@@ -83,7 +88,7 @@ const describePluginBuild = (build: FigmaPluginBuild) =>
   `v${build.version} (protocol v${build.protocol}, build ${build.build})`;
 
 // Running from source ships nothing to install, so that says nothing.
-function describeFigmaPluginInstall(install: FigmaPluginInstall): string | null {
+export function describeFigmaPluginInstall(install: FigmaPluginInstall): string | null {
   const dir = figmaPluginDir();
   switch (install.kind) {
     case "installed":

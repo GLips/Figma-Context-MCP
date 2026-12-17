@@ -221,8 +221,12 @@ describe("saved-script CLI using production plugin services", () => {
       ok: true,
       payload: { "./asset.png": png.toString("base64") },
     });
+    // The key is looked up on the working page of the session the script just ran in.
     expect(screenshotRequest).toMatchObject({
-      key: "card",
+      capture: {
+        session: { handle: (execution?.session as { handle: string }).handle, create: false },
+        key: "card",
+      },
       scale: 2,
       documentId: FIGMA_FILE.documentId,
     });

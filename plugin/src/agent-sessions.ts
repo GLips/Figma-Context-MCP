@@ -94,11 +94,13 @@ export function createAgentSessions({
     },
 
     /**
-     * A screenshot admitted with `session` settled. It never changes the store, so there is no budget
-     * to enforce: a session over budget is cleared at a run's release, which can tell the agent.
+     * A screenshot admitted with `session` settled. It never changes the store, so nothing is measured
+     * and its own budget is a run's to enforce, where the agent can be told. The total is checked on
+     * stored sizes, so screenshots that only ever create sessions still can't grow past it.
      */
     unpin(session: AgentSession): void {
       session.pins--;
+      evictOverTotalBudget();
     },
 
     /**
@@ -115,19 +117,26 @@ export function createAgentSessions({
         evict(session);
         return sessionClearedNotice(`it held more than the ${megabytes(sessionBudgetBytes)} a session may keep`);
       }
-      let total = 0;
-      for (const each of sessions.values()) total += each.bytes;
-      for (const oldest of [...sessions.values()]) {
-        if (total <= totalBudgetBytes) break;
-        if (oldest.pins > 0) continue;
-        evict(oldest);
-        total -= oldest.bytes;
-        if (oldest === session)
-          return sessionClearedNotice(`the plugin's sessions outgrew their ${megabytes(totalBudgetBytes)} together`);
-      }
+      if (evictOverTotalBudget().includes(session))
+        return sessionClearedNotice(`the plugin's sessions outgrew their ${megabytes(totalBudgetBytes)} together`);
       return null;
     },
   };
+
+  /** Evict the least recently admitted unpinned sessions until the rest fit the total; returns them. */
+  function evictOverTotalBudget(): AgentSession[] {
+    let total = 0;
+    for (const each of sessions.values()) total += each.bytes;
+    const evicted: AgentSession[] = [];
+    for (const oldest of [...sessions.values()]) {
+      if (total <= totalBudgetBytes) break;
+      if (oldest.pins > 0) continue;
+      evict(oldest);
+      total -= oldest.bytes;
+      evicted.push(oldest);
+    }
+    return evicted;
+  }
 }
 
 /** Told when a run's return didn't fit the session beside what it already held (storeLast). */

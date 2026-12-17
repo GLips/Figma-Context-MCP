@@ -62,7 +62,7 @@ const bundle = (entry: string) =>
     format: "iife",
     logLevel: "silent",
     // plugin/build.mjs stamps the release; the one fake-plugin-socket.ts reports is "test" too.
-    define: { FRAMELINK_PLUGIN_VERSION: '"test"' },
+    define: { FRAMELINK_PLUGIN_VERSION: '"test"', FRAMELINK_PLUGIN_BUILD: '"test"' },
   }).outputFiles[0].text;
 
 const deferred = (callback: () => void) => setImmediate(callback);

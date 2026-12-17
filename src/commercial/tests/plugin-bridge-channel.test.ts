@@ -333,7 +333,7 @@ it.each([false, true])(
       write: false,
       format: "iife",
       logLevel: "silent",
-      define: { FRAMELINK_PLUGIN_VERSION: '"test"' },
+      define: { FRAMELINK_PLUGIN_VERSION: '"test"', FRAMELINK_PLUGIN_BUILD: '"test"' },
     }).outputFiles[0].text;
     vm.runInContext(
       code,

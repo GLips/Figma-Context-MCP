@@ -15,12 +15,26 @@
 // FIGMA_DOCUMENT names the file by the document id the plugin stamped (a refusal lists them);
 // FIGMA_FILE_KEY by its key, where the plugin build reports one. With neither, the one open file.
 // FRAMELINK_STATE_DIR keeps the probe's pairing apart from your normal server's.
+//
+// Before it connects, a probe builds this checkout's plugin and installs it in the state dir's
+// figma-plugin folder, the one Figma loads (under FRAMELINK_STATE_DIR, that dir's own copy instead),
+// then refuses any plugin still running another build: reopen the plugin and rerun. A worktree that
+// bumps the protocol takes that shared folder over, as intended for testing it, and the install
+// never replaces a newer one. To go back: pull the branch with the newer protocol, or delete the
+// folder and rerun.
 
 import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { WS_PORT_BLOCK, type ExecuteCodeResult } from "../../plugin/src/protocol.js";
 import { buildSandboxPreamble } from "../../plugin/src/preamble/index.mjs";
 import { PluginBridge } from "../../src/commercial/plugin-bridge/bridge.js";
+import {
+  describeFigmaPluginInstall,
+  figmaPluginDir,
+  installFigmaPlugin,
+} from "../../src/commercial/plugin-bridge/plugin-folder.js";
+import { buildShippedFigmaPlugin } from "../../plugin/build.mjs";
 import { parseCallIntent } from "../../src/commercial/plugin-bridge/call-intent.js";
 import { callWaitLine } from "../../src/commercial/plugin-bridge/call-wait.js";
 import {
@@ -124,7 +138,8 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
   const t0 = Date.now();
   const log = (message: string) =>
     console.log(`[probe +${((Date.now() - t0) / 1000).toFixed(1)}s] ${message}`);
-  const bridge = new PluginBridge(definition.bridge?.(log));
+  const expectedPluginBuild = await installThisCheckoutsPlugin(log);
+  const bridge = new PluginBridge({ ...definition.bridge?.(log), expectedPluginBuild });
   const fail = (reason: string): never => {
     throw new ProbeFailure(reason);
   };
@@ -168,12 +183,7 @@ export async function defineLiveProbe(definition: LiveProbeDefinition): Promise<
           return async () => {};
         },
       });
-      if (targeted.kind === "blocked")
-        return fail(
-          targeted.block === "incompatible"
-            ? `${targeted.text} Run \`pnpm build:plugin\` in THIS worktree, then close and reopen the plugin.`
-            : targeted.text,
-        );
+      if (targeted.kind === "blocked") return fail(targeted.text);
       if (!probeDocument)
         log(
           `granted on "${targeted.document.fileName}" (document ${targeted.document.documentId})`,
@@ -321,4 +331,29 @@ return removed;`,
     `${definition.banner}\nWaiting for the Framelink plugin to connect… (Ctrl-C to abort)\n`,
   );
   bridge.start(WS_PORT_BLOCK, () => void begin());
+}
+
+/**
+ * Build this checkout's plugin and install it where Figma loads it, as a server start does, and
+ * return its build. Run from source, the bridge has no built plugin beside it to install. A newer
+ * build already there is kept, so the probe stops: it could only meet a plugin it can't drive.
+ */
+async function installThisCheckoutsPlugin(log: (message: string) => void): Promise<string> {
+  const shippedDir = fileURLToPath(new URL("../../dist/figma-plugin/", import.meta.url));
+  await buildShippedFigmaPlugin(shippedDir);
+  const pluginDir = figmaPluginDir();
+  const install = await installFigmaPlugin({ shippedDir, pluginDir });
+  if (install.kind === "nothing-shipped")
+    throw new Error(`the plugin build in ${shippedDir} has no version.json`);
+  const line = describeFigmaPluginInstall(install);
+  if (line) log(line);
+  if (install.kind === "newer-kept") {
+    console.error(
+      `\n❌ FAIL — ${pluginDir} holds a newer plugin build than this checkout's, so this probe can't drive ` +
+        `the plugin Figma loads from it. Pull the branch with the newer build, or delete ${pluginDir} ` +
+        `and rerun to install this checkout's.`,
+    );
+    await exitProcessAfterFlush(1);
+  }
+  return install.shipped.build;
 }

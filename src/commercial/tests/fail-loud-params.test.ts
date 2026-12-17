@@ -85,7 +85,7 @@ describe("unknown MCP tool params fail loud", () => {
         type: "SCREENSHOT",
         intent: "Test run",
         documentId: TEST_DOCUMENT.documentId,
-        nodeId: "1:2",
+        capture: { nodeId: "1:2" },
         scale: 2,
       },
       expect.any(String),

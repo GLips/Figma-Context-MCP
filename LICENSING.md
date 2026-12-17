@@ -43,6 +43,6 @@ covered source:
 rg -l '^\s*\*?\s*SPDX-License-Identifier: LicenseRef-Framelink-Commercial\s*$' src core plugin scripts
 ```
 
-Bundles can't show per-file scope, so `dist/` and `plugin/dist/` each carry
+Bundles can't show per-file scope, so `dist/` and `dist/figma-plugin/` each carry
 `licensing/COMMERCIAL-FILES.txt`: the sorted source paths carrying the commercial
 header. A bundle's licensing banner does not relicense the MIT components inside it.

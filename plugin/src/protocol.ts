@@ -23,7 +23,7 @@
  * preamble (preamble/host.ts). Bump it on any change an installed plugin can't absorb; the server
  * refuses a plugin that reports any version but the one it was built with (version.ts).
  */
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 
 // The changelog. Nothing has ever shipped at any version, so there is deliberately no compat path:
 // the fix for skew is to close and reopen the plugin, which loads the files the newer server
@@ -115,6 +115,11 @@ export const PROTOCOL_VERSION = 30;
  *     is created, and the preamble reads and points it through FlcmHost.workingPage/setWorkingPage.
  *     SCREENSHOT may name a session it resolves a key or the whole-page capture against, and is
  *     answered SESSION_NOT_FOUND when the plugin doesn't hold it.
+ * v31: every screenshot of a key or a whole page runs in a session. SCREENSHOT carries `capture`,
+ *     either a node id, which needs no session, or a session request with an optional key, created
+ *     like EXECUTE_CODE's when the server minted it and answered SESSION_HANDLE_TAKEN or
+ *     SESSION_NOT_FOUND as EXECUTE_CODE is. The person's page is never a screenshot's fallback.
+ *     HELLO_RESULT also names the plugin's build hash, `pluginBuild`.
  */
 
 // ---- Transport ----
@@ -536,6 +541,22 @@ export function isSessionHandle(value: unknown): value is string {
 }
 
 /**
+ * What a screenshot captures. A node id names its node on any page, so it needs no session, and a
+ * cleared one can't refuse it. A key, or no key for the whole page, is looked up on the session's
+ * working page, where its runs render, never on the page the person happens to be viewing.
+ */
+export type ScreenshotCapture = { nodeId: string } | { session: SessionRequest; key?: string };
+
+function parseScreenshotCapture(value: unknown): ScreenshotCapture | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.nodeId === "string") return value.session === undefined && value.key === undefined ? { nodeId: value.nodeId } : null;
+  const session = parseSessionRequest(value.session);
+  if (!session) return null;
+  if (value.key === undefined) return { session };
+  return typeof value.key === "string" ? { session, key: value.key } : null;
+}
+
+/**
  * Which session a run uses. `create`: a handle the server just minted, refused as taken if this
  * plugin already holds it. Otherwise the plugin must already hold it, or the run is refused.
  */
@@ -640,11 +661,7 @@ export type ServerRequest =
       type: "SCREENSHOT";
       intent: string;
       documentId: string;
-      // A session handle the plugin must hold: a key and the whole-page capture use its working
-      // page. Without one, the page the person is viewing.
-      session?: string;
-      nodeId?: string;
-      key?: string;
+      capture: ScreenshotCapture;
       scale?: number;
       context?: boolean;
       margin?: number;
@@ -783,16 +800,14 @@ export function parseServerFrame(value: unknown): ServerFrame | null {
     case "SCREENSHOT": {
       const intent = wireIntent(f.intent);
       if (!isDocumentId(f.documentId) || intent === null) return null;
-      // A malformed handle refuses the frame: dropping it would capture the person's page instead.
-      if (f.session !== undefined && !isSessionHandle(f.session)) return null;
+      const capture = parseScreenshotCapture(f.capture);
+      if (!capture) return null;
       return {
         type: "SCREENSHOT",
         id,
         intent,
         documentId: f.documentId,
-        session: f.session,
-        nodeId: typeof f.nodeId === "string" ? f.nodeId : undefined,
-        key: typeof f.key === "string" ? f.key : undefined,
+        capture,
         scale: typeof f.scale === "number" ? f.scale : undefined,
         context: f.context === true,
         margin: typeof f.margin === "number" ? f.margin : undefined,
@@ -881,7 +896,9 @@ export type AnnotationChangesResult = {
 };
 
 /** FROZEN, like HELLO. Both optional: a plugin that can't name them reads as the protocol floor. */
-export type HelloReply = { type: "HELLO_RESULT"; pluginVersion?: string; protocolVersion?: number };
+// pluginBuild is the hash of the build the plugin runs (plugin-version.ts): informational, never a gate
+// for a server, only for a live probe checking the plugin reloaded the build it just installed.
+export type HelloReply = { type: "HELLO_RESULT"; pluginVersion?: string; pluginBuild?: string; protocolVersion?: number };
 
 /** The answer to AUTHENTICATE: a proof under the named credential, or that this plugin holds none. */
 export type AuthenticateReply =
@@ -906,7 +923,7 @@ export interface ReplyByRequest {
   // Runs pass the grant check first, on arrival and again at dequeue; the session check on arrival.
   EXECUTE_CODE: ExecuteCodeResult | NotGrantedReply | SessionRefusedReply | FigmaPausedReply;
   WRITE_ACCESS: { type: "WRITE_ACCESS_ACK" };
-  SCREENSHOT: ScreenshotResult | NotGrantedReply | { type: "SESSION_NOT_FOUND" } | FigmaPausedReply;
+  SCREENSHOT: ScreenshotResult | NotGrantedReply | SessionRefusedReply | FigmaPausedReply;
   ANNOTATION_CHANGES: AnnotationChangesResult | NotGrantedReply;
 }
 export type ReplyFor<T extends ServerRequestType> = ReplyByRequest[T];
@@ -941,6 +958,7 @@ function parseAnyReply(requestType: ServerRequestType, value: unknown): PluginRe
       return {
         type: "HELLO_RESULT",
         pluginVersion: typeof f.pluginVersion === "string" ? f.pluginVersion : undefined,
+        pluginBuild: typeof f.pluginBuild === "string" ? f.pluginBuild : undefined,
         protocolVersion: typeof f.protocolVersion === "number" ? f.protocolVersion : undefined,
       };
     case "AUTHENTICATE":
@@ -979,7 +997,7 @@ function parseAnyReply(requestType: ServerRequestType, value: unknown): PluginRe
       if (f.type === "SESSION_NOT_FOUND" || f.type === "SESSION_HANDLE_TAKEN") return { type: f.type };
       return parseNotGranted(f) ?? parseFigmaPaused(f) ?? parseExecuteCodeResult(f);
     case "SCREENSHOT":
-      if (f.type === "SESSION_NOT_FOUND") return { type: f.type };
+      if (f.type === "SESSION_NOT_FOUND" || f.type === "SESSION_HANDLE_TAKEN") return { type: f.type };
       if (f.type === "NOT_GRANTED") return parseNotGranted(f);
       if (f.type === "FIGMA_PAUSED") return parseFigmaPaused(f);
       if (f.type !== "SCREENSHOT_RESULT") return null;

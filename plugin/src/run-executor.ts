@@ -66,6 +66,9 @@ const CALLS_ABANDONED: Record<ConnectionCancelCause, string> = {
     "the human revoked this project's grant in Figma, so the request to the server was abandoned and the script stops here.",
 };
 
+/** What an admitted screenshot captures: a node by id, or a key or whole page in its pinned session. */
+export type PinnedCapture = { nodeId: string } | { session: AgentSession; key?: string };
+
 export function createRunExecutor({
   figmaPause,
   isConnected,
@@ -410,28 +413,23 @@ export function createRunExecutor({
 
   /**
    * Exports a node as PNG and posts back exactly one of `{ id, image }` (a base64 string) or
-   * `{ id, errors }`. With no target, snapshots the whole page: `session`'s working page when the
-   * call named one, else the page the person is viewing.
+   * `{ id, errors }`: a node by id, or a key, or with none the whole page, on the session's working page.
    *
    * The base64 encoding MUST happen here, not on the server: the relay (ui.ts) JSON.stringifies every
    * outbound frame, which turns a raw Uint8Array into a useless `{"0":..}` blob. QuickJS has no
    * Buffer, so the sandbox's own `figma.base64Encode` gets a clean string across the wire.
    */
-  async function screenshot(
-    to: ReplyTo,
-    documentId: string,
-    session: AgentSession | null,
-    target: ScreenshotTarget,
-    options: CaptureOptions,
-  ): Promise<void> {
+  async function screenshot(to: ReplyTo, documentId: string, capture: PinnedCapture, options: CaptureOptions): Promise<void> {
     const admitted = await admitAtDequeue(to, documentId, (reason) => screenshotNotTaken(to, reason));
     if (!admitted) {
-      if (session) sessions.unpin(session);
+      unpinCapture(capture);
       return;
     }
     beginRun(to);
     try {
-      const node = await resolveScreenshotTarget(target, session?.workingPage ?? null);
+      const target: ScreenshotTarget =
+        "nodeId" in capture ? capture : { workingPage: capture.session.workingPage, key: capture.key };
+      const node = await resolveScreenshotTarget(target);
       const bytes = await captureScreenshot(node, options, () => runs.cancellation(to) !== null);
       activity.advance(to.id, "done");
       reply(to, { type: "SCREENSHOT_RESULT", image: figma.base64Encode(bytes) });
@@ -439,9 +437,13 @@ export function createRunExecutor({
       activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : "failed");
       reply(to, { type: "SCREENSHOT_RESULT", errors: formatFailureForAgent(err) });
     } finally {
-      if (session) sessions.unpin(session);
+      unpinCapture(capture);
       runs.settle(to);
     }
+  }
+
+  function unpinCapture(capture: PinnedCapture): void {
+    if ("session" in capture) sessions.unpin(capture.session);
   }
 
   return {
@@ -467,13 +469,13 @@ export function createRunExecutor({
       });
     },
 
-    /** Queue an admitted SCREENSHOT, pinning `session` (when the call named one) until it settles. */
-    runScreenshot(to: ReplyTo, documentId: string, intent: string, session: AgentSession | null, target: ScreenshotTarget, options: CaptureOptions): void {
-      acceptRun(to, { kind: "screenshot", intent, session: session?.handle ?? null });
+    /** Queue an admitted SCREENSHOT; a key or whole-page capture keeps its session pinned until it settles. */
+    runScreenshot(to: ReplyTo, documentId: string, intent: string, capture: PinnedCapture, options: CaptureOptions): void {
+      acceptRun(to, { kind: "screenshot", intent, session: "session" in capture ? capture.session.handle : null });
       enqueueWrite(to, {
-        start: () => screenshot(to, documentId, session, target, options),
+        start: () => screenshot(to, documentId, capture, options),
         withdraw: () => {
-          if (session) sessions.unpin(session);
+          unpinCapture(capture);
           return () => screenshotNotTaken(to, WITHDRAWN_WHILE_QUEUED);
         },
       });

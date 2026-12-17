@@ -5,7 +5,7 @@
 import { reportCall } from "./host.js";
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError } from "./flcm-error.js";
-import { nameList, pages, setWorkingPage, summarize, workingPageIfPresent } from "./working-page.js";
+import { nameList, pages, setWorkingPage, showPage, summarize, viewingPage, workingPageIfPresent } from "./working-page.js";
 // page — the document-level verbs: which page this session works on, point it at another, show the
 // person a page, make a new one.
 //
@@ -60,14 +60,14 @@ function switchTo(target: PageNode): Promise<void> {
         reject(new FlcmError(
           "figma",
           "Figma didn't finish switching to page " + name + " (id " + id + ") within " + PAGE_SWITCH_PATIENCE_MS / 1000 +
-            "s, so the run stops here. The person is still viewing " + JSON.stringify(figma.currentPage.name) +
+            "s, so the run stops here. The person is still viewing " + JSON.stringify(viewingPage().name) +
             ", and the switch wasn't cancelled, so it may still finish later. " + name + " is your working page " +
             "already: render and the other verbs without a parent land there whichever page is showing.",
         ));
       } catch (failure) { reject(failure); }
     }, PAGE_SWITCH_PATIENCE_MS);
   });
-  return Promise.race([figma.setCurrentPageAsync(target), stalled]).finally(() => clearTimeout(timer));
+  return Promise.race([showPage(target), stalled]).finally(() => clearTimeout(timer));
 }
 
 function assertPageName(name: unknown): string {
@@ -117,7 +117,7 @@ function findPage(target: unknown): PageNode {
  */
 export async function pageCurrent(): Promise<PageInfo> {
   const page = workingPageIfPresent();
-  const viewing = figma.currentPage;
+  const viewing = viewingPage();
   return {
     fileName: figma.root.name,
     page: page && summarize(page),
