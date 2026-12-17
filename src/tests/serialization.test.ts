@@ -318,3 +318,26 @@ describe("result serialization", () => {
 function quote(s: string): string {
   return JSON.stringify(s);
 }
+
+describe("tree format coverage", () => {
+  // Every node field a read emits must reach the default format. Missing fields fail to compile
+  // in serialize-tree's table; this catches one marked unprinted there that a read does emit.
+  it("prints every node field the golden reads emit", async () => {
+    const { GOLDEN_FIXTURES } = await import("./goldens/fixtures.js");
+    const { runFixture } = await import("./goldens/harness.js");
+    const positional = new Set(["id", "name", "type", "children"]);
+    for (const fixture of GOLDEN_FIXTURES) {
+      const wrapped = wrapForSerialization(await runFixture(fixture));
+      const tree = serializeResult(wrapped, "tree");
+      const emitted = new Set<string>();
+      const collect = (nodes: SimplifiedNode[] | undefined): void => {
+        for (const node of nodes ?? []) {
+          for (const key of Object.keys(node)) if (!positional.has(key)) emitted.add(key);
+          collect(node.children);
+        }
+      };
+      collect(wrapped.nodes);
+      for (const key of emitted) expect(tree, `${fixture.name}: ${key}`).toContain(` ${key}=`);
+    }
+  });
+});

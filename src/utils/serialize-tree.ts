@@ -14,7 +14,7 @@ import { dumpYaml } from "./yaml-dump.js";
  * Node line format:
  *   [TYPE] "name" #id key=value key=value ...
  *
- * All SimplifiedNode fields are preserved; this is a serialization change only.
+ * Every field a read carries is printed (TREE_FIELDS); this is a serialization change only.
  */
 export function serializeAsTree(design: SerializableDesign): string {
   const sections: string[] = [];
@@ -67,55 +67,12 @@ function renderNode(
   // token is conditional and the line collapses to `[TYPE] #id ...`.
   if (node.name !== undefined) parts.push(quote(node.name));
   parts.push(`#${node.id}`);
-  if (node.template !== undefined) parts.push(`template=${node.template}`);
-  // Bare when unannotated (`devStatus=READY_FOR_DEV`); with the designer's note, the whole record as JSON.
-  if (node.devStatus !== undefined) {
-    parts.push(
-      `devStatus=${node.devStatus.description === undefined ? node.devStatus.type : JSON.stringify(node.devStatus)}`,
-    );
+  for (const field of TREE_FIELD_ORDER) {
+    const value = node[field];
+    if (value === undefined) continue;
+    const rendered = (TREE_FIELDS[field] as TreeFieldRender<typeof field>)?.(value as never);
+    if (rendered !== undefined) parts.push(`${field}=${rendered}`);
   }
-
-  // Order chosen to put high-signal properties first
-  if (node.width !== undefined) parts.push(`width=${renderStyleValue(node.width)}`);
-  if (node.height !== undefined) parts.push(`height=${renderStyleValue(node.height)}`);
-  if (node.artboard) parts.push("artboard=true");
-  if (node.aspectRatio !== undefined) parts.push(`aspectRatio=${node.aspectRatio}`);
-  if (node.position !== undefined) parts.push(`position=${node.position}`);
-  if (node.left !== undefined) parts.push(`left=${node.left}`);
-  if (node.top !== undefined) parts.push(`top=${node.top}`);
-  if (node.rotation !== undefined) parts.push(`rotation=${node.rotation}`);
-  if (node.layout !== undefined) parts.push(`layout=${renderStyleValue(node.layout)}`);
-  if (node.fill !== undefined) parts.push(`fill=${renderStyleValue(node.fill)}`);
-  if (node.stroke !== undefined) parts.push(`stroke=${renderStyleValue(node.stroke)}`);
-  if (node.strokeWidth !== undefined)
-    parts.push(`strokeWidth=${renderStyleValue(node.strokeWidth)}`);
-  if (node.strokeDashes !== undefined) parts.push(`strokeDashes=${node.strokeDashes.join(",")}`);
-  if (node.strokeAlign !== undefined) parts.push(`strokeAlign=${node.strokeAlign}`);
-  if (node.effects !== undefined) parts.push(`effects=${renderStyleValue(node.effects)}`);
-  if (node.opacity !== undefined) parts.push(`opacity=${renderStyleValue(node.opacity)}`);
-  if (node.borderRadius !== undefined)
-    parts.push(`borderRadius=${renderStyleValue(node.borderRadius)}`);
-  if (node.componentId !== undefined) parts.push(`componentId=${node.componentId}`);
-  if (node.componentProperties !== undefined) {
-    parts.push(`componentProperties=${JSON.stringify(node.componentProperties)}`);
-  }
-  if (node.componentPropertyReferences !== undefined) {
-    parts.push(`componentPropertyReferences=${JSON.stringify(node.componentPropertyReferences)}`);
-  }
-  if (node.visible === false) parts.push("visible=false");
-  if (node.overrides !== undefined) parts.push(`overrides=${JSON.stringify(node.overrides)}`);
-  if (node.slots !== undefined) parts.push(`slots=${JSON.stringify(node.slots)}`);
-  if (node.textStyle !== undefined) parts.push(`textStyle=${renderStyleValue(node.textStyle)}`);
-  if (node.boldWeight !== undefined) parts.push(`boldWeight=${node.boldWeight}`);
-  if (node.text !== undefined) {
-    // Plain text quotes as a JSON string; run segments render as a JSON array
-    // (consistent with every other inline structure on the line).
-    parts.push(
-      `text=${typeof node.text === "string" ? quote(node.text) : JSON.stringify(node.text)}`,
-    );
-  }
-
-  if (node.elided) parts.push(`elided=${JSON.stringify(node.elided)}`);
   out.push(indent + parts.join(" "));
 
   if (node.children) {
@@ -124,6 +81,78 @@ function renderNode(
     }
   }
 }
+
+/** Fields every node line states positionally (`[TYPE] "name" #id`), or as indented lines below it. */
+type PositionalField = "id" | "name" | "type" | "children";
+type TreeField = Exclude<keyof SimplifiedNode, PositionalField>;
+type TreeFieldRender<K extends TreeField> = (
+  value: NonNullable<SimplifiedNode[K]>,
+) => string | undefined;
+
+const json = (value: unknown): string => JSON.stringify(value);
+
+/**
+ * How each node field prints as `key=value`, in line order (high-signal first). Typed over every
+ * key of SimplifiedNode, so a new field fails to compile until it is printed here or marked `null`:
+ * the tree format is the default read, and a field missing here vanishes from it silently.
+ */
+const TREE_FIELDS: { [K in TreeField]: TreeFieldRender<K> | null } = {
+  template: (template) => template,
+  // Bare when unannotated (`devStatus=READY_FOR_DEV`); with the designer's note, the whole record as JSON.
+  devStatus: (status) => (status.description === undefined ? status.type : json(status)),
+  comments: (count) => String(count),
+  width: renderStyleValue,
+  height: renderStyleValue,
+  minWidth: renderStyleValue,
+  maxWidth: renderStyleValue,
+  minHeight: renderStyleValue,
+  maxHeight: renderStyleValue,
+  artboard: () => "true",
+  aspectRatio: (ratio) => String(ratio),
+  position: (position) => position,
+  left: (left) => String(left),
+  top: (top) => String(top),
+  rotation: (rotation) => String(rotation),
+  constraints: json,
+  layout: renderStyleValue,
+  clip: (clip) => String(clip),
+  overflow: (axis) => axis,
+  overflowX: (axis) => axis,
+  overflowY: (axis) => axis,
+  variableModes: json,
+  fill: renderStyleValue,
+  stroke: renderStyleValue,
+  strokeWidth: renderStyleValue,
+  strokeDashes: (dashes) => dashes.join(","),
+  strokeAlign: (align) => align,
+  effects: renderStyleValue,
+  opacity: renderStyleValue,
+  mixBlendMode: (mode) => mode,
+  borderRadius: renderStyleValue,
+  exposed: () => "true",
+  componentId: (id) => id,
+  componentProperties: json,
+  componentPropertyReferences: json,
+  visible: (visible) => (visible ? undefined : "false"),
+  locked: () => "true",
+  overrides: json,
+  slots: json,
+  textStyle: renderStyleValue,
+  boldWeight: (weight) => String(weight),
+  // Plain text quotes as a JSON string; run segments render as a JSON array.
+  text: (text) => (typeof text === "string" ? quote(text) : json(text)),
+  annotations: json,
+  exportSettings: json,
+  elided: json,
+  // Code mode's records, which a read's projection never delivers: the producer's raw decode,
+  // the canvas warnings a write leaves, and vector path data (a read exports vectors as SVG files).
+  readOnlySource: null,
+  warnings: null,
+  d: null,
+  vectorPaths: null,
+};
+
+const TREE_FIELD_ORDER = Object.keys(TREE_FIELDS) as TreeField[];
 
 // Style fields hold either a styles-table reference (a short scalar id) or, for
 // single-use values after the compression pass, the inline value itself. Refs render
