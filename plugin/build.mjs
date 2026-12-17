@@ -6,7 +6,7 @@ import * as esbuild from "esbuild";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { copyDistributionLicenses, licenseBanner } from "../scripts/distribution-licenses.mjs";
 
 const pluginRoot = fileURLToPath(new URL("./", import.meta.url));
@@ -46,11 +46,8 @@ function hashPluginFolder(dir) {
   return hash.digest("hex").slice(0, 16);
 }
 
-/**
- * Both bundles into `outDir` (code.js and ui.html) with the distribution's license documents. The
- * dev build, `node build.mjs`, writes plugin/dist, which plugin/manifest.json names.
- */
-export async function buildFigmaPluginBundles(outDir) {
+/** Both bundles into `outDir` (code.js and ui.html) with the distribution's license documents. */
+async function buildFigmaPluginBundles(outDir) {
   const define = { FRAMELINK_PLUGIN_VERSION: JSON.stringify(figmaPluginVersion()) };
   mkdirSync(outDir, { recursive: true });
   // Figma's plugin sandbox loads a single classic script as `main`. Bundle code.ts into an IIFE so it
@@ -105,13 +102,9 @@ export async function buildFigmaPluginBundles(outDir) {
  */
 export async function buildShippedFigmaPlugin(outDir) {
   await buildFigmaPluginBundles(outDir);
-  // Only the two paths change. Everything else, the port block in devAllowedDomains above all, is the
-  // dev manifest's, so the shipped plugin can reach exactly what the dev build can.
-  const manifest = JSON.parse(readFileSync(join(pluginRoot, "manifest.json"), "utf8"));
-  writeFileSync(
-    join(outDir, "manifest.json"),
-    JSON.stringify({ ...manifest, main: "code.js", ui: "ui.html" }, null, 2) + "\n",
-  );
+  // plugin/manifest.json is this folder's manifest as written: its main and ui name the siblings
+  // built above. It is the only plugin anyone imports, from where the server installs it.
+  writeFileSync(join(outDir, "manifest.json"), readFileSync(join(pluginRoot, "manifest.json")));
   writeFileSync(
     join(outDir, "version.json"),
     JSON.stringify({
@@ -121,9 +114,6 @@ export async function buildShippedFigmaPlugin(outDir) {
     }) + "\n",
   );
 }
-
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
-  await buildFigmaPluginBundles(join(pluginRoot, "dist"));
 
 // Negative space, both deliberate: this build asserts nothing about the bundle afterwards.
 //
