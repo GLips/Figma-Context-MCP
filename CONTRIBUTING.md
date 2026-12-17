@@ -1,6 +1,6 @@
 # Contributing to Framelink MCP for Figma
 
-Thank you for your interest in contributing to the Framelink MCP for Figma! This guide will help you get started with contributing to this project.
+Thank you for your interest in improving the Framelink MCP for Figma! This guide explains how we take contributions and how to run the server locally.
 
 ## Philosophy
 
@@ -24,7 +24,25 @@ This focused approach ensures:
 - Easier testing and debugging
 - More reliable integration with AI tools
 
+## How We Take Contributions
+
+We welcome bug reports, feature requests and proposals. We don't merge code from outside the core team: when we accept an idea, we implement it ourselves and credit whoever reported or proposed it in the release notes.
+
+We work this way for two reasons. The server runs on your machine holding your Figma token, so we want to have written and reviewed every line it runs. And building each change ourselves keeps the codebase coherent as it grows.
+
+### Opening an Issue
+
+1. Search existing issues first, and add to one that already covers your case.
+2. For a bug, include what you ran, what you expected, what happened, the server version, and a Figma file or node that reproduces it if you can share one.
+3. For a feature, describe the problem it solves and how you'd use it. Check that it fits the scope described under Philosophy.
+
+### Pull Requests
+
+A pull request is welcome as a concrete proposal, since code is often the clearest way to show a bug or an idea. We won't merge it. We'll read it, and once we've addressed the issue we'll close it with thanks.
+
 ## Getting Started
+
+Running the server locally is useful for reproducing a bug or trying an idea before you write it up.
 
 ### Prerequisites
 
@@ -94,19 +112,6 @@ This focused approach ensures:
 - `pnpm format` - Format code with Prettier
 - `pnpm inspect` - Run MCP inspector for debugging
 
-## Code Style and Standards
-
-### TypeScript
-
-- Use TypeScript for all new code
-- Follow TypeScript settings as defined in `tsconfig.json`
-
-### Code Formatting
-
-- Use Prettier for code formatting (run `pnpm format`)
-- Use ESLint for code linting (run `pnpm lint`)
-- Follow existing code patterns and conventions
-
 ## Project Structure
 
 ```
@@ -124,55 +129,6 @@ src/
 └── tests/              # Test files
 ```
 
-## Contributing Guidelines
-
-### Before You Start
-
-1. Check existing issues and PRs to avoid duplicates
-2. For major changes, create an issue first to discuss the approach
-3. Keep changes focused and atomic
-
-### Pull Request Process
-
-1. **Fork the repository** and create a feature branch
-2. **Make your changes** following the code style guidelines
-3. **Add tests** for new functionality
-4. **Run the test suite** to ensure nothing is broken:
-   ```bash
-   pnpm test
-   pnpm type-check
-   pnpm lint
-   ```
-5. **Update documentation** if needed
-6. **Submit a pull request** with a clear description that includes context and motivation for the changes
-
-### Commit Messages
-
-This project uses [Conventional Commits](https://www.conventionalcommits.org/) to automate versioning and changelog generation. The maintainer applies the correct prefix when squash-merging your PR — you don't need to worry about this in your individual commits.
-
-For reference, these prefixes determine version bumps:
-
-- `fix: <description>` — patch release (0.6.4 → 0.6.5)
-- `feat: <description>` — minor release (0.6.4 → 0.7.0)
-- `feat!: <description>` or `BREAKING CHANGE:` footer — major release (0.6.4 → 1.0.0)
-- `chore:`, `docs:`, `test:`, `refactor:` — no release triggered
-
-### What We're Looking For
-
-- **New features** - Expand the server's capabilities to support more Figma features
-- **Bug fixes** - Help us improve reliability
-- **Performance improvements** - Make the server faster
-- **Documentation improvements** - Help others understand the project
-- **Test coverage** - Improve our test suite
-- **Code quality** - Refactoring and clean-up
-
-### What We're Not Looking For
-
-- Features that go beyond design ingestion (see Philosophy section)
-- Breaking changes without discussion
-- Code that doesn't follow our style guidelines
-- Features without tests
-
 ## Getting Help
 
 - **Documentation**: Check the [Framelink docs](https://framelink.ai/docs)
@@ -181,4 +137,4 @@ For reference, these prefixes determine version bumps:
 
 ## License
 
-By contributing to this project, you agree that your contributions will be licensed under the MIT License.
+This project is licensed under the MIT License (see [LICENSE](LICENSE)).
