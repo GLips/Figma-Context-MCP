@@ -1077,7 +1077,7 @@ On an instance, each of these resolves against the live component before the fir
 
 You cannot judge a build from the code you wrote: hairlines, grain, glass, 1px strokes and missing glyphs all look fine in source. **Build, screenshot, look, fix**, and finish every recipe below this way.
 
-`get_screenshot` is a separate tool, not an `flcm` verb. Return the id from the build call, then pass it with your session handle:
+`get_screenshot` is a separate tool, not an `flcm` verb. Return the id from the build call, then pass it, or pass a key with your session handle:
 
 ```js
 // figma_execute_code
@@ -1087,9 +1087,9 @@ return session.card.id;
 
 ```
 // get_screenshot
-{ "intent": "Check the card", "session": "<handle>", "nodeId": "12:345" }  // the id you just returned
-{ "intent": "Check the card", "session": "<handle>", "key": "card" }       // or a key you authored
-{ "intent": "Check the borders", "session": "<handle>", "nodeId": "12:345", "scale": 3 } // 3×, for fine detail
+{ "intent": "Check the card", "nodeId": "12:345" }                    // the id you just returned, on any page
+{ "intent": "Check the card", "session": "<handle>", "key": "card" }  // or a key you authored, on your working page
+{ "intent": "Check the borders", "nodeId": "12:345", "scale": 3 }     // 3× resolution, for fine detail
 ```
 
 - **A node id** — any handle's `.id`, or an id from a read verb.

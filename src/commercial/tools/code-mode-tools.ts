@@ -688,7 +688,7 @@ function registerCodeModeTools(
         output: PLUGIN_RUN_OUTPUT,
         description: `Capture a PNG of what you've built so you can see it and self-correct. Build → screenshot → look → fix.
 
-Pass the session your figma_execute_code reply named: a key and the whole-page capture then use that session's working page, where your renders landed, whichever page the person is viewing. Without it they use the person's page.
+Pass the session your figma_execute_code reply named: a key and the whole-page capture then use that session's working page, where your renders landed, whichever page the person is viewing. Without one, the screenshot starts a new session on the page showing, and its reply names it.
 
 Target ONE node, or omit both targets to snapshot the whole page:
 - nodeId — a node's id. Copy it from a figma_execute_code result: \`(await flcm.render(tree)).id\`, or a child's \`.id\` in the returned tree.
@@ -735,7 +735,7 @@ Returns a PNG image.`,
             .string()
             .optional()
             .describe(
-              "The session handle your figma_execute_code reply named. A key and the whole-page capture use that session's working page; omit it for the page the person is viewing.",
+              "The session handle your figma_execute_code reply named. A key and the whole-page capture use that session's working page; omit it to start a new session on the page showing. A nodeId capture ignores it.",
             ),
         },
         handler: async (
@@ -770,7 +770,7 @@ Returns a PNG image.`,
           if (targetFileKey === "invalid") return fileKeyReply();
           const targetSession = sessionParam(session);
           if (targetSession === "invalid")
-            return sessionReply("omit session to capture on the page the person is viewing");
+            return sessionReply("omit session to start a new one on the page showing");
           const inputError = screenshotInputError(target);
           if (inputError) {
             call.reject({ field: "(root)", rule: "screenshot_target" });
@@ -831,15 +831,20 @@ Returns a PNG image.`,
                       session: null,
                       facts: { ...facts, failure: "screenshot_failed" },
                     };
+                  const ran = [ranIn(located.document)];
+                  if (outcome.session) ran.push(usedSession(outcome.session));
                   return {
                     reply: {
                       content: [
-                        { type: "text", text: ranIn(located.document) },
+                        { type: "text", text: ran.join("\n") },
                         { type: "image", data: reply.image, mimeType: "image/png" },
                       ],
-                      structuredContent: capturedScreenshotOutput(located.document),
+                      structuredContent: capturedScreenshotOutput(
+                        located.document,
+                        outcome.session,
+                      ),
                     },
-                    session: null,
+                    session: outcome.session,
                     facts,
                   };
                 },

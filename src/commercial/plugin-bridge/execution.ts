@@ -176,35 +176,51 @@ export async function executePluginCode(
 }
 
 /**
- * A screenshot naming the call's session resolves a key and the whole-page capture on that session's
- * working page; without one, on the page the person is viewing. Session-not-found only without a nodeId.
+ * A capture by node id needs no session. A key, or the whole page, is resolved on a session's working
+ * page: the call's own, or a fresh one minted here, which starts on the page the person is viewing
+ * and which the outcome names so the agent can keep working there.
  */
 export async function capturePluginScreenshot(
   bridge: PluginBridgeRuntime["bridge"],
-  { executionId, intent, link, document, session }: PluginCallTarget,
-  target: { nodeId?: string; key?: string; scale?: number; context?: boolean; margin?: number },
-  options: { signal?: AbortSignal } & RunWatch = {},
+  { executionId, intent, link, document, session: namedSession }: PluginCallTarget,
+  {
+    nodeId,
+    key,
+    ...options
+  }: { nodeId?: string; key?: string; scale?: number; context?: boolean; margin?: number },
+  watch: { signal?: AbortSignal } & RunWatch = {},
 ): Promise<
-  | { kind: "captured"; reply: ScreenshotResult }
+  | { kind: "captured"; reply: ScreenshotResult; session: SessionHandle | null }
   | { kind: "not-granted"; reason: NotGrantedReason }
   | { kind: "session-not-found"; session: SessionHandle }
 > {
-  const reply = await bridge.submitRun(
-    link,
-    {
-      type: "SCREENSHOT",
-      intent,
-      documentId: document.documentId,
-      // A node id names its node on any page, so it needs no session, and a cleared one mustn't refuse it.
-      ...(session && target.nodeId === undefined ? { session } : {}),
-      ...target,
-    },
-    executionId,
-    options,
-  );
-  if (reply.type === "FIGMA_PAUSED") throw new FigmaPausedError(reply.pausedMs, document.fileName);
-  if (reply.type === "SESSION_NOT_FOUND") return { kind: "session-not-found", session: session! };
-  return reply.type === "NOT_GRANTED"
-    ? { kind: "not-granted", reason: reply.reason }
-    : { kind: "captured", reply };
+  // A taken fresh handle is refused before the plugin queues the capture, so retrying is safe.
+  for (let attempt = 1; ; attempt++) {
+    const session =
+      nodeId !== undefined
+        ? null
+        : namedSession
+          ? { handle: namedSession, create: false }
+          : { handle: mintSessionHandle(), create: true };
+    const capture = session
+      ? { session, ...(key === undefined ? {} : { key }) }
+      : { nodeId: nodeId! };
+    const reply = await bridge.submitRun(
+      link,
+      { type: "SCREENSHOT", intent, documentId: document.documentId, capture, ...options },
+      executionId,
+      watch,
+    );
+    if (reply.type === "SESSION_HANDLE_TAKEN" && attempt < SESSION_MINT_ATTEMPTS) continue;
+    if (reply.type === "FIGMA_PAUSED")
+      throw new FigmaPausedError(reply.pausedMs, document.fileName);
+    if (reply.type === "SESSION_NOT_FOUND")
+      return { kind: "session-not-found", session: session!.handle };
+    if (reply.type === "NOT_GRANTED") return { kind: "not-granted", reason: reply.reason };
+    if (reply.type === "SESSION_HANDLE_TAKEN")
+      throw new Error(
+        `The Figma plugin refused ${SESSION_MINT_ATTEMPTS} fresh session handles in a row as already taken, so no screenshot was taken. Reopen the Framelink plugin, then retry.`,
+      );
+    return { kind: "captured", reply, session: session?.handle ?? null };
+  }
 }

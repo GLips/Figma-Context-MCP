@@ -88,3 +88,22 @@ describe("contextual screenshot boundary", () => {
     }
   });
 });
+
+describe("screenshot session", () => {
+  it("a key with no session starts a fresh one and names it, so the agent can keep working there", async () => {
+    const { call, request, close } = connectedServer();
+    try {
+      const result = await call("get_screenshot", { intent: "Test run", key: "card" });
+      const sent = request.mock.calls.find(([, p]) => p.type === "SCREENSHOT")?.[1];
+      expect(sent).toMatchObject({ capture: { session: { create: true }, key: "card" } });
+      const handle = (sent as { capture: { session: { handle: string } } }).capture.session.handle;
+      expect(result.content[0]).toMatchObject({
+        type: "text",
+        text: expect.stringContaining(`Session: ${handle}`),
+      });
+      expect(result.structuredContent).toMatchObject({ session: handle });
+    } finally {
+      await close();
+    }
+  });
+});
