@@ -25,6 +25,17 @@
         "type": "READY_FOR_DEV",
         "description": "New total row"
       },
+      "annotations": [
+        {
+          "labelMarkdown": "Totals use the <Money> token",
+          "categoryId": "1:0",
+          "properties": [
+            {
+              "type": "fills"
+            }
+          ]
+        }
+      ],
       "cornerRadius": 8,
       "exportSettings": [
         {

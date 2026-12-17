@@ -16,6 +16,14 @@
       },
       "opacity": 0.9,
       "borderRadius": "8px",
+      "annotations": [
+        {
+          "text": "Totals use the <Money> token",
+          "properties": [
+            "fills"
+          ]
+        }
+      ],
       "devStatus": {
         "type": "READY_FOR_DEV",
         "description": "New total row"

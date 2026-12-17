@@ -8,6 +8,14 @@
       "type": "READY_FOR_DEV",
       "description": "New total row"
     },
+    "annotations": [
+      {
+        "text": "Totals use the <Money> token",
+        "properties": [
+          "fills"
+        ]
+      }
+    ],
     "absoluteBoundingBox": {
       "x": 0,
       "y": 0,

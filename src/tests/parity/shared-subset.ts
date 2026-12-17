@@ -129,14 +129,18 @@ export interface SceneTokenIds {
 const IMAGE_REF_SENTINEL = "<image-ref>";
 
 /**
- * Node fields the plugin will additively emit beyond the REST-shared CSS subset
- * (read-plan Phase 5: beyond-CSS effects, bound variables, dev-mode data).
- * Stripped from every node before comparison so plugin enrichments never fail
- * parity. Native annotations are plugin-only because REST exposes no annotation
- * content. If an enrichment nests inside a style value rather than a top-level
- * node field, extend the scope in `scopeStyleValue` alongside.
+ * An annotation's category is plugin-only: REST gives a category id with no name, which its
+ * decoder leaves out. Text and pinned properties are compared.
  */
-const PLUGIN_ONLY_FIELDS = new Set<string>(["annotations"]);
+function scopeAnnotations(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((entry) => {
+    if (!entry || typeof entry !== "object") return entry;
+    const shared = { ...(entry as Rec) };
+    delete shared.category;
+    return shared;
+  });
+}
 
 type Rec = Record<string, unknown>;
 
@@ -224,8 +228,8 @@ function viewNode(
 
   const out: Rec = {};
   for (const [key, value] of Object.entries(merged)) {
-    if (key === "template" || PLUGIN_ONLY_FIELDS.has(key)) continue;
-    out[key] = value;
+    if (key === "template") continue;
+    out[key] = key === "annotations" ? scopeAnnotations(value) : value;
   }
 
   for (const field of STYLE_REF_FIELDS) {

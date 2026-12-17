@@ -7,6 +7,7 @@ import type {
 } from "@figma/rest-api-spec";
 import type {
   NodeSnapshot,
+  SnapshotAnnotation,
   SnapshotComponentPropertyDefinition,
   SnapshotComponentPropertyValue,
   SnapshotDevStatus,
@@ -181,6 +182,8 @@ function restSubtreeToSnapshot(
     exportSettings?: NonNullable<NodeSnapshot["exportSettings"]>;
     targetAspectRatio?: { x: number; y: number };
     devStatus?: DevStatusTrait["devStatus"];
+    /** Untyped in `@figma/rest-api-spec` (its `AnnotationsTrait` is an empty object): read as unknown. */
+    annotations?: unknown;
     /** REST carries a TEXT's auto-resize on its base style; the plugin has it on the node. */
     style?: { textAutoResize?: NodeSnapshot["textAutoResize"] };
   };
@@ -212,6 +215,7 @@ function restSubtreeToSnapshot(
     visible: raw.visible,
     locked: raw.locked,
     devStatus: decodeDevStatus(raw.devStatus),
+    annotations: decodeAnnotations(raw.annotations),
     blendMode: raw.blendMode,
     constraints: raw.constraints && decodeConstraints(raw.constraints),
     componentPropertyReferences: raw.componentPropertyReferences,
@@ -332,6 +336,49 @@ function decodeConstraints({
     horizontal: CONSTRAINT_WORDS[horizontal] ?? horizontal,
     vertical: CONSTRAINT_WORDS[vertical] ?? vertical,
   };
+}
+
+/**
+ * A node's Dev Mode notes. REST spells each by its `label`, HTML-escaped, beside the pinned
+ * `properties`; its `categoryId` names nothing REST can resolve, so category is left out rather
+ * than printed as an id. The field is undocumented, so an entry of any other shape is dropped.
+ */
+function decodeAnnotations(wire: unknown): SnapshotAnnotation[] | undefined {
+  if (!Array.isArray(wire)) return undefined;
+  const annotations: SnapshotAnnotation[] = [];
+  for (const entry of wire) {
+    if (!isRecord(entry)) continue;
+    const out: SnapshotAnnotation = {};
+    const text =
+      typeof entry.labelMarkdown === "string"
+        ? entry.labelMarkdown
+        : typeof entry.label === "string"
+          ? unescapeHtml(entry.label)
+          : undefined;
+    if (text) out.text = text;
+    const properties = Array.isArray(entry.properties)
+      ? entry.properties.flatMap((property) =>
+          isRecord(property) && typeof property.type === "string" ? [property.type] : [],
+        )
+      : [];
+    if (properties.length) out.properties = properties;
+    if (out.text !== undefined || out.properties !== undefined) annotations.push(out);
+  }
+  return annotations.length ? annotations : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+const HTML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function unescapeHtml(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, name: string) => {
+    if (name[0] !== "#") return HTML_ENTITIES[name.toLowerCase()] ?? match;
+    const code = Number(name[1] === "x" || name[1] === "X" ? `0x${name.slice(2)}` : name.slice(1));
+    return Number.isInteger(code) && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
 }
 
 /** REST states an unmarked node as `NONE`, which the snapshot leaves absent, as the plugin's `null`. */
