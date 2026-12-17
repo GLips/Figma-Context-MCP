@@ -65,7 +65,8 @@ export async function loadTreeResources(tree: WriteNode): Promise<LoadedTreeReso
     live.loaded.tokens,
     await resolveTokenRefs(collectTokenRefs([...trees, ...needs.fontNeeds.map((n) => n.patch)])),
   );
-  const [media, fonts] = await settleBothOrFirstFailure(loadMediaForTrees(trees), loadAllFonts());
+  // An override delta can carry a media fill of its own, so its patch is loaded beside the trees.
+  const [media, fonts] = await settleBothOrFirstFailure(loadMediaForTrees([...trees, ...needs.fontNeeds.map((n) => n.patch)]), loadAllFonts());
   // Categories last of the three: resolving one can CREATE a file-scoped category, so a tree whose
   // image or font load was going to fail anyway never creates one to be cleaned up again.
   await resolveAnnotationCategories();
@@ -177,7 +178,7 @@ export async function loadEditResources(
   beforeLoads?.(tokens);
   // Slot content is BUILT, so its fonts are a tree's, not a delta's — folded into the same load.
   const fonts = await loadFontsForTextEdits([...plans, ...fontNeeds], trees, tokens);
-  const media = await loadMediaForTrees([...plans.map((plan) => plan.patch), ...trees]);
+  const media = await loadMediaForTrees([...[...plans, ...fontNeeds].map((plan) => plan.patch), ...trees]);
   // Categories last of the three: resolving one can CREATE a file-scoped category, so a batch whose
   // font or image load was going to fail anyway never creates one to be cleaned up again.
   await resolveAnnotationCategories();

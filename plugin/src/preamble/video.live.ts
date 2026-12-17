@@ -106,3 +106,16 @@ test("bytes Figma can't take as video fail the render as Figma's refusal, before
   );
   assert.equal(figma.currentPage.children.length, before, "a refused upload created nothing");
 });
+
+test("a video in an instance override uploads before the write and lands on that sublayer", async () => {
+  const built = await render({ type: "FRAME", width: 200, height: 120, children: [{ type: "RECTANGLE", width: 160, height: 90, fill: "#cccccc" }] });
+  const comp = figma.createComponentFromNode(await figma.getNodeByIdAsync(built.id));
+  const screen = comp.children[0];
+  const { out, sources } = await renderWithVideos(
+    { type: "INSTANCE", componentId: comp.id, overrides: { [screen.id]: { fill: video("clips/override.mp4") } } },
+    async () => MP4_1S,
+  );
+  assert.deepEqual(sources, ["clips/override.mp4"]);
+  const sublayer = (await figma.getNodeByIdAsync("I" + out.id + ";" + screen.id)) as RectangleNode;
+  assert.equal((sublayer.fills as Paint[])[0].type, "VIDEO");
+});
