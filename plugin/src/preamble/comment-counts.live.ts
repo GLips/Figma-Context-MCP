@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { render } from "./structure.js";
 import { get, find } from "./read.js";
 import { resolveTarget } from "./target.js";
+import { testFlcmHost } from "./test-support/test-host.js";
 
 // Its own file on purpose: counts are memoized per preamble evaluation, i.e. per module instance.
 test("reads carry counts on the node under each pin, fetched once per run and reassigned after edits", async () => {
@@ -24,10 +25,7 @@ test("reads carry counts on the node under each pin, fetched once per run and re
   const card = await resolveTarget("card");
   const calls: unknown[] = [];
   const g = globalThis as { __flcmHost?: unknown };
-  g.__flcmHost = {
-    callStarted: () => 0, callSettled: () => {},
-    runCancellation: () => null, onCancelled: () => () => {},
-    isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  g.__flcmHost = testFlcmHost({
     callServer: async (capability: string, payload: unknown) => {
       calls.push([capability, payload]);
       return {
@@ -37,7 +35,7 @@ test("reads carry counts on the node under each pin, fetched once per run and re
         ],
       };
     },
-  };
+  });
   try {
     const { node } = await get("screen");
     assert.equal(node.comments, 1);

@@ -4,6 +4,7 @@
  */
 import { FLCM_ERROR_KINDS, type CallOperation, type FlcmErrorKind } from "../protocol.js";
 import { FlcmError, describeFailure } from "./flcm-error.js";
+import type { PageSummary } from "./ir.js";
 // The host↔preamble interface — everything the preamble needs from the plugin that isn't `figma.*`.
 //
 // Why it's named and typed rather than a pair of loose free identifiers: once the flcm runtime ships
@@ -41,6 +42,13 @@ export interface FlcmHost {
    * plugin run; never retain the initializer.
    */
   getSession(initialize: () => Record<string, unknown>): Record<string, unknown>;
+  /**
+   * The page the run's session works on, kept by the host beside the session so a screenshot naming
+   * the session resolves against it too. The host sets it to the page showing as it creates the session.
+   */
+  workingPage(): PageSummary;
+  /** Point the session's work at another page. Never moves the person's view. */
+  setWorkingPage(page: PageSummary): void;
   /**
    * A call the run's status should name while it is pending: an flcm verb or a top-level figma.*
    * method. The name is agent-controlled, so the host checks it (isCallOperation) and counts a bad
@@ -287,19 +295,22 @@ export function reportScratchNodeRemoved(id: string): void {
   currentHost()?.scratchNodeRemoved(id);
 }
 
-/**
- * Host ownership supplies lifetime; the server-shipped initializer supplies data policy. `begin` runs
- * once, as a host creates the session; with no host (unit tests) there is no document to begin in.
- */
-export function hostSession(
-  initialize: () => Record<string, unknown>,
-  begin: (session: Record<string, unknown>) => void,
-): Record<string, unknown> {
+/** Host ownership supplies lifetime; the server-shipped initializer supplies data policy. */
+export function hostSession(initialize: () => Record<string, unknown>): Record<string, unknown> {
+  return currentHost()?.getSession(initialize) ?? initialize();
+}
+
+// A hostless run (unit and live tests) has no session record to keep it on; unset until first asked.
+let hostlessWorkingPage: PageSummary | undefined;
+
+/** The session's working page as the host keeps it; undefined only in a hostless run not yet pinned. */
+export function hostWorkingPage(): PageSummary | undefined {
   const host = currentHost();
-  if (!host) return initialize();
-  return host.getSession(() => {
-    const session = initialize();
-    begin(session);
-    return session;
-  });
+  return host ? host.workingPage() : hostlessWorkingPage;
+}
+
+export function setHostWorkingPage(page: PageSummary): void {
+  const host = currentHost();
+  if (host) host.setWorkingPage(page);
+  else hostlessWorkingPage = page;
 }

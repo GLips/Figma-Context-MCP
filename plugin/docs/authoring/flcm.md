@@ -1077,7 +1077,7 @@ On an instance, each of these resolves against the live component before the fir
 
 You cannot judge a build from the code you wrote: hairlines, grain, glass, 1px strokes and missing glyphs all look fine in source. **Build, screenshot, look, fix**, and finish every recipe below this way.
 
-`get_screenshot` is a separate tool, not an `flcm` verb. Return the id from the build call, then pass it:
+`get_screenshot` is a separate tool, not an `flcm` verb. Return the id from the build call, then pass it with your session handle:
 
 ```js
 // figma_execute_code
@@ -1087,14 +1087,14 @@ return session.card.id;
 
 ```
 // get_screenshot
-{ "intent": "Check the card", "nodeId": "12:345" }             // the id you just returned
-{ "intent": "Check the card", "key": "card" }                  // or a key you authored, resolved on the page the person is viewing
-{ "intent": "Check the borders", "nodeId": "12:345", "scale": 3 } // 3× resolution, for fine detail
+{ "intent": "Check the card", "session": "<handle>", "nodeId": "12:345" }  // the id you just returned
+{ "intent": "Check the card", "session": "<handle>", "key": "card" }       // or a key you authored
+{ "intent": "Check the borders", "session": "<handle>", "nodeId": "12:345", "scale": 3 } // 3×, for fine detail
 ```
 
 - **A node id** — any handle's `.id`, or an id from a read verb.
-- **A key** — one you authored. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
-- **Neither** captures the whole page the person is viewing, which may not be your working page.
+- **A key** — one you authored, looked up on your working page as your runs' keys are. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
+- **Neither** captures your whole working page.
 - **Scale** (above 0, up to 4; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4.
 
 ### Build a screen from scratch

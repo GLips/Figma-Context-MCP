@@ -291,8 +291,8 @@ export const verifyRecipe = (screenshotHowTo: string) =>
 ${screenshotHowTo}
 
 - **A node id** — any handle's \`.id\`, or an id from a read verb.
-- **A key** — one you authored. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
-- **Neither** captures the whole page the person is viewing, which may not be your working page.
+- **A key** — one you authored, looked up on your working page as your runs' keys are. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
+- **Neither** captures your whole working page.
 - **Scale** (above 0, up to ${MAX_SCREENSHOT_SCALE}; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4.`;
 
 export const RAW_FIGMA = `The full Figma plugin API is in scope alongside \`flcm\`. **Author with \`flcm\`**, the surface that fails loud instead of rendering wrong pixels. **Drop to \`figma.*\`** for document operations the DSL doesn't cover, like the viewport and selection.

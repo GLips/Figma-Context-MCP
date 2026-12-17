@@ -123,6 +123,8 @@ const panel = createGrantPanel({
 });
 // One store per session handle, kept across socket generations and pages for this plugin run.
 const sessions = createAgentSessions();
+/** The page the person is viewing: where a session created now begins working. */
+const showingPage = () => ({ id: figma.currentPage.id, name: figma.currentPage.name });
 const figmaPause = watchForFigmaPause();
 const uiYield = createUiYield((id) => figma.ui.postMessage({ to: "yield", id } satisfies HostOutbound));
 const executor = createRunExecutor({
@@ -361,7 +363,7 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
       if (refuseWhileFigmaPaused(to)) return;
       const scope = gate.admit(to, msg.documentId);
       if (!scope) return;
-      const admission = sessions.admit(scope, msg.session);
+      const admission = sessions.admit(scope, msg.session, showingPage);
       if (admission.kind !== "admitted") {
         activity.advance(msg.id, "refused");
         reply(to, { type: admission.kind === "taken" ? "SESSION_HANDLE_TAKEN" : "SESSION_NOT_FOUND" });
@@ -370,14 +372,22 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
       executor.runCode(to, msg.documentId, admission.session, msg.intent, msg.code, msg.preamble);
       return;
     }
-    case "SCREENSHOT":
+    case "SCREENSHOT": {
       activity.arrived(msg.id, msg.intent, gate.projectOf(key));
       if (refuseWhileFigmaPaused(to)) return;
-      if (gate.admit(to, msg.documentId)) {
-        const { nodeId, key: nodeKey, scale, context, margin } = msg;
-        executor.runScreenshot(to, msg.documentId, msg.intent, { nodeId, key: nodeKey }, { scale, context, margin });
+      const scope = gate.admit(to, msg.documentId);
+      if (!scope) return;
+      // Pinned like a run's, so the session can't be evicted while the screenshot waits its turn.
+      const admission = msg.session === undefined ? null : sessions.admit(scope, { handle: msg.session, create: false }, showingPage);
+      if (admission && admission.kind !== "admitted") {
+        activity.advance(msg.id, "refused");
+        reply(to, { type: "SESSION_NOT_FOUND" });
+        return;
       }
+      const { nodeId, key: nodeKey, scale, context, margin } = msg;
+      executor.runScreenshot(to, msg.documentId, msg.intent, admission?.session ?? null, { nodeId, key: nodeKey }, { scale, context, margin });
       return;
+    }
     case "ANNOTATION_CHANGES":
       void answerAnnotationChanges(to, msg.documentId, msg.after);
       return;

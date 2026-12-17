@@ -14,6 +14,7 @@ import { FlcmError, asFlcmError, publicVerb } from "./flcm-error.js";
 import { committedVerbCount } from "./verb-error.js";
 import { settleBothOrFirstFailure } from "./verb-resources.js";
 import { render } from "./structure.js";
+import { testFlcmHost } from "./test-support/test-host.js";
 
 // The host normally passes its FlcmHost as the eval-wrapper parameter __flcmHost; these tests run in
 // global scope, so they install it on globalThis. Seeded COMPLETE, since FlcmHost has no optional
@@ -21,7 +22,7 @@ import { render } from "./structure.js";
 const hostSlot = (): Record<string, unknown> => {
   const g = globalThis as Record<string, unknown>;
   if (!g.__flcmHost) {
-    g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async () => ({}), runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)) };
+    g.__flcmHost = testFlcmHost();
   }
   return g.__flcmHost as Record<string, unknown>;
 };

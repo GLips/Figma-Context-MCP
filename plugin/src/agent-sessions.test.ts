@@ -6,9 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createAgentSessions } from "./agent-sessions.js";
 
+const SHOWING = () => ({ id: "0:1", name: "Page 1" });
 const SCOPE = { credentialId: "credential", ownerId: "owner", project: "/project", documentId: "0123456789abcdef" };
 const open = (sessions: ReturnType<typeof createAgentSessions>, handle: string) => {
-  const admission = sessions.admit(SCOPE, { handle, create: true });
+  const admission = sessions.admit(SCOPE, { handle, create: true }, SHOWING);
   assert.equal(admission.kind, "admitted");
   return (admission as Extract<typeof admission, { kind: "admitted" }>).session;
 };
@@ -18,10 +19,10 @@ test("a session over its budget is cleared, and its handle no longer resumes", a
   const session = open(sessions, "one");
   session.store = { ids: ["1:2"] };
   assert.equal(await sessions.release(session), null);
-  assert.equal(sessions.admit(SCOPE, { handle: "one", create: false }).kind, "admitted");
+  assert.equal(sessions.admit(SCOPE, { handle: "one", create: false }, SHOWING).kind, "admitted");
   session.store.kept = "x".repeat(10_000);
   assert.match((await sessions.release(session)) ?? "", /this session was cleared .* no longer resumes/);
-  assert.equal(sessions.admit(SCOPE, { handle: "one", create: false }).kind, "not-found");
+  assert.equal(sessions.admit(SCOPE, { handle: "one", create: false }, SHOWING).kind, "not-found");
 });
 
 test("past the total budget the least recently used session goes first, and a pinned one never does", async () => {

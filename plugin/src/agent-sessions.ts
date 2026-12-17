@@ -13,6 +13,7 @@ import type { SessionRequest } from "./protocol.js";
 import { grantKey, type GrantScope } from "./grant-store.js";
 import { finishWorkPaced, type ThreadPacer } from "./thread-pacer.js";
 import { measureSessionBytes, SESSION_BUDGET_BYTES, SESSION_ENTRY_OVERHEAD_BYTES } from "./session-bytes.js";
+import type { PageSummary } from "./preamble/ir.js";
 
 export interface AgentSession {
   readonly handle: string;
@@ -20,6 +21,12 @@ export interface AgentSession {
   readonly scope: string;
   /** Built by the server-shipped preamble on the session's first run (FlcmHost.getSession). */
   store: Record<string, unknown> | undefined;
+  /**
+   * The page the session works on: where its runs render and search by default, and where a
+   * screenshot naming it looks (preamble/working-page.ts). The page showing when it was created,
+   * until a page verb points it elsewhere; never the page the person moves on to.
+   */
+  workingPage: PageSummary;
   /** Executions admitted with this session that haven't settled. */
   pins: number;
   /** Measured when its last execution settled. */
@@ -65,14 +72,17 @@ export function createAgentSessions({
       sessions.clear();
     },
 
-    /** Pin the session a run arriving under `grantScope` names, creating it if the server minted it. */
-    admit(grantScope: GrantScope, { handle, create }: SessionRequest): SessionAdmission {
+    /**
+     * Pin the session a call arriving under `grantScope` names, creating it if the server minted it,
+     * working on `showing()`, the page the person is viewing now. Asked only when creating.
+     */
+    admit(grantScope: GrantScope, { handle, create }: SessionRequest, showing: () => PageSummary): SessionAdmission {
       const scope = grantKey(grantScope);
       const held = sessions.get(handle);
       if (create) {
         // Checked against every scope: one handle names one session in this plugin run.
         if (held) return { kind: "taken" };
-        const session: AgentSession = { handle, scope, store: undefined, pins: 1, bytes: SESSION_ENTRY_OVERHEAD_BYTES };
+        const session: AgentSession = { handle, scope, store: undefined, workingPage: showing(), pins: 1, bytes: SESSION_ENTRY_OVERHEAD_BYTES };
         sessions.set(handle, session);
         return { kind: "admitted", session };
       }
@@ -81,6 +91,14 @@ export function createAgentSessions({
       sessions.delete(handle);
       sessions.set(handle, held);
       return { kind: "admitted", session: held };
+    },
+
+    /**
+     * A screenshot admitted with `session` settled. It never changes the store, so there is no budget
+     * to enforce: a session over budget is cleared at a run's release, which can tell the agent.
+     */
+    unpin(session: AgentSession): void {
+      session.pins--;
     },
 
     /**

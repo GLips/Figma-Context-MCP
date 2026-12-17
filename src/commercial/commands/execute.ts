@@ -116,7 +116,7 @@ run is never resubmitted automatically.`,
         type: String,
         placeholder: "<file.png>",
         description:
-          "After the run, save a PNG of the page (or of --node-id/--key), even if the script failed",
+          "After the run, save a PNG of the run's working page (or of --node-id/--key), even if the script failed",
       },
       nodeId: {
         type: String,
@@ -332,7 +332,7 @@ export async function runExecute(
           process.stdout.write(json);
           if (flags.output) await writeFile(flags.output, json);
           if (reply.errors !== null) console.error(reply.errors);
-          ran.target = bound;
+          ran.target = { ...bound, session: outcome.session };
           return reply.errors === null ? 0 : 1;
         });
       },
@@ -349,6 +349,7 @@ export async function runExecute(
           // Its own execution: the script's id is spent on the run it named. It shows the run's intent.
           const captured = await capturePluginScreenshot(
             runtime.bridge,
+            // In the run's session, so a key and the whole-page capture use the page the run worked on.
             { ...scripted, executionId: mintExecutionId() },
             target,
             { signal, onWaiting: printingQueueMoves(), onQuiet: printingQuietSpells() },
@@ -363,6 +364,19 @@ export async function runExecute(
               "The script ran (its reply is above), but the plugin refused the screenshot (the grant " +
                 "was revoked or the file got a new identity), so no PNG was saved. Re-running would " +
                 "repeat the script's writes; report this to the user or coordinating agent instead.",
+            );
+          }
+          if (captured.kind === "session-not-found") {
+            call.record({
+              ...ownedBy(scripted.link),
+              outcome: "not_run",
+              failure: "session_not_found",
+            });
+            return printCliFailure(
+              `The script ran (its reply is above), but its session ${captured.session} was gone ` +
+                "before the screenshot (cleared to stay within its memory budget, or the plugin " +
+                "closed), so no PNG was saved. Take it by --node-id in a new command rather than " +
+                "re-running the script, which would repeat its writes.",
             );
           }
           const screenshot = captured.reply;

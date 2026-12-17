@@ -11,6 +11,7 @@ import { video } from "./value-sugar.js";
 import { render } from "./structure.js";
 import { get } from "./read.js";
 import type { FlcmError } from "./flcm-error.js";
+import { testFlcmHost } from "./test-support/test-host.js";
 
 // A 1 s, 64 px H.264 baseline mp4 with no audio:
 // ffmpeg -f lavfi -i testsrc=size=64x64:rate=10 -t 1 -pix_fmt yuv420p -c:v libx264 -profile:v baseline -movflags +faststart
@@ -64,13 +65,11 @@ async function renderWithVideos(
 ): Promise<{ out: Awaited<ReturnType<typeof render>>; sources: string[] }> {
   const sources: string[] = [];
   const g = globalThis as { __flcmHost?: unknown };
-  g.__flcmHost = { callStarted: () => 0, callSettled: () => {}, callServer: async (capability: string, source: string) => {
+  g.__flcmHost = testFlcmHost({ callServer: async (capability: string, source: string) => {
       assert.equal(capability, "videos.fetch");
       sources.push(source);
       return respond(source);
-    },
-    runCancellation: () => null, onCancelled: () => () => {}, isRunFinished: () => false, scratchNodeCreated: () => {}, scratchNodeRemoved: () => {}, isFigmaShowing: () => true, yieldThread: () => new Promise((resolve) => setTimeout(resolve, 0)),
-  };
+    } });
   try {
     return { out: await render(tree), sources };
   } finally {
