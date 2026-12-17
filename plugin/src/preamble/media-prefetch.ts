@@ -73,7 +73,8 @@ async function uploadVideo(url: string, base64: string): Promise<string> {
     throw new FlcmError(
       "figma",
       describeFigmaRefusal(err, 'the video "' + url + '"') + " " +
-        "Figma adds video only to files in a paid team (Professional, Organization or Education), and takes MP4, MOV or WebM up to 100 MB.",
+        "Figma adds video only to files in a paid team (Professional, Organization or Education), and takes MP4, MOV or WebM up to 100 MB. " +
+        "If it says it couldn't make the clip's thumbnail, retry with the file's window in front: the same clip has failed that way and then loaded fine.",
     );
   }
 }

@@ -642,7 +642,7 @@ const muted = flcm.image("https://example.com/hero.jpg", { opacity: 0.4, rotatio
 - **The server loads the bytes** — your code never touches the network or the filesystem. Any public http(s) url works.
 - **Local paths are confined to the server's asset root** (`--asset-root`, default: the directory the server started in). A path outside it is refused, naming the root.
 - **For a file outside the root**, copy it into the root (for example into a scratch folder under it) and pass its new path; the root is the user's setting, so leave it as it is. Or run `npx figma-developer-mcp upload <file>` from a shell. It reads the file on your side and prints a handle (`flcm-upload:…`) to pass as `src`. Write the handle into the script literally: a run can only use handles its own code names. A handle lasts 30 minutes and works only on the MCP server that issued it, not in a CLI `execute` run, which reads files under its own `--asset-root` instead.
-- An **animated GIF stays animated** only up to 50 megapixels counted as width × height × frames; Figma stores a bigger one as a still. flcm refuses one over that, with its numbers, instead of letting it flatten.
+- An **animated GIF stays animated**: its bytes reach Figma untouched. One over 4096px on a side is refused, since scaling it down would keep only its first frame.
 - An **unfetchable, blocked, out-of-root, oversize, or non-image source fails loud** — never a silent blank fill.
 
 An `imageRef` identifies an existing image in this file and can be reused, for example `{ type: "RECTANGLE", fill: { type: "IMAGE", imageRef } }`. The read's `opacity`, `rotation`, `filters` and `blendMode` on that leaf are authored back as they read — the same words `flcm.image` takes as options.
@@ -668,6 +668,7 @@ await flcm.edit(heroId, { fill: flcm.video("clips/demo.mp4", { scaleMode: "FIT" 
 
 - **Figma decides whether a file takes video.** It adds video only to files in a paid team (Professional, Organization or Education), never in a Starter team or drafts outside one. When Figma refuses, the verb fails quoting Figma's reason before it writes anything.
 - **A clip is at most 48 MB.** Figma's limit is 100 MB, but Figma is reported to run out of memory placing clips over about 50 MB. Shrink a bigger one first, for example with `ffmpeg -i in.mov -vf scale=-2:1080 -c:v libx264 -crf 26 -an out.mp4`.
+- **"Unable to generate a thumbnail for video" is Figma's own failure, not the clip's.** A clip that failed this way in a file loaded fine there later, so retry with the file's window in front before re-encoding it.
 - **A read shows no video fill.** `get` leaves video paints out, so check a placed video with a screenshot.
 - A paint style can't hold a video; put it on the layer.
 
