@@ -9,7 +9,6 @@ export type { GetFigmaCommentsOutcome, GetFigmaCommentsParams } from "./get-figm
 export type {
   DownloadImageDestinationParams,
   DownloadImagesParams,
-  LocalPathRejection,
 } from "./download-figma-images-tool.js";
 export type { DescribeReadRecovery, GetFigmaDataParams } from "./get-figma-data-tool.js";
 export {

@@ -4,7 +4,13 @@ import { z as z4 } from "zod";
 import type { ToolOutput } from "../framelink-tool.js";
 import {
   downloadFigmaImages as runDownloadFigmaImages,
+  reportDownloadedImages,
+  resolveImageDirectory,
+  type DownloadFigmaImagesInput,
   type DownloadImagesOutcome,
+  type DownloadImagesReport,
+  type DownloadedImagesData,
+  type LocalPathRejection,
 } from "../../services/download-figma-images.js";
 import type { FigmaService } from "../../services/figma.js";
 import {
@@ -16,9 +22,8 @@ import {
   figmaNodeId,
 } from "../../utils/figma-url.js";
 import { createDiskImageDestination, type ImageDestination } from "../../utils/image-processing.js";
-import { type ResolveLocalPathFailureReason, resolveLocalPath } from "../../utils/local-path.js";
 import { Logger } from "../../utils/logger.js";
-import { sendProgress, startProgressHeartbeat, type ToolExtra } from "../progress.js";
+import { sendProgress, startProgressHeartbeat, type ProgressChannel } from "../progress.js";
 
 const sharedParameters = {
   fileKey: z
@@ -107,27 +112,6 @@ type TextToolResult = {
   structuredContent?: DownloadedImagesData;
 };
 
-/** One requested image as data: whether it was saved, and where. */
-type DownloadedImageData = {
-  fileName: string;
-  status: "written" | "not_rendered" | "failed";
-  path?: string;
-  url?: string;
-  width?: number;
-  height?: number;
-  cropped?: boolean;
-  cssVariables?: string;
-  aliases?: string[];
-  error?: string;
-};
-
-type DownloadedImagesData = {
-  downloaded: number;
-  requested: number;
-  directory?: string;
-  images: DownloadedImageData[];
-};
-
 // Claude Code shows its model this data instead of the text, so each field reads on its own.
 export const DOWNLOAD_IMAGES_OUTPUT: ToolOutput = {
   schema: {
@@ -160,41 +144,24 @@ export const DOWNLOAD_IMAGES_OUTPUT: ToolOutput = {
   textOnly: (message) => ({ message }),
 };
 
-/** A localPath the schema accepted but the image directory refuses — codes only, never the path. */
-export type LocalPathRejection = {
-  field: "localPath";
-  rule: ResolveLocalPathFailureReason;
-  detail?: string;
-};
-
 type DownloadHandlerOptions = {
-  extra: ToolExtra;
+  extra: ProgressChannel;
   onComplete: (outcome: DownloadImagesOutcome) => void;
 };
 
-/** Run the pipeline into `destination` and render one line per image. */
-async function downloadAndList(
+/** Run the shared pipeline into `destination`, reporting MCP progress as it goes. */
+async function downloadAndReport(
   figmaService: FigmaService,
   input: Omit<DownloadImageDestinationParams, "pngScale"> & {
     pngScale: number;
     destination: ImageDestination;
   },
   { extra, onComplete }: DownloadHandlerOptions,
-): Promise<{
-  summary: string;
-  imagesList: string;
-  data: DownloadedImagesData;
-  isError: true | undefined;
-}> {
+): Promise<DownloadImagesReport> {
   await sendProgress(extra, 0, 3, "Resolving image downloads");
 
   let stopHeartbeat: (() => void) | undefined;
-  const request = {
-    ...input,
-    fileKey: figmaFileKey(input.fileKey),
-    nodes: input.nodes.map((node) => ({ ...node, nodeId: figmaNodeId(node.nodeId) })),
-  };
-  const { downloads, successCount } = await runDownloadFigmaImages(figmaService, request, {
+  const result = await runDownloadFigmaImages(figmaService, toDownloadRequest(input), {
     onDownloadStart: async (downloadCount) => {
       await sendProgress(extra, 1, 3, `Resolved ${downloadCount} images, downloading`);
       stopHeartbeat = startProgressHeartbeat(extra, "Downloading images");
@@ -205,65 +172,18 @@ async function downloadAndList(
     onComplete,
   });
 
-  await sendProgress(extra, 2, 3, `Downloaded ${successCount} images, formatting response`);
+  await sendProgress(extra, 2, 3, `Downloaded ${result.successCount} images, formatting response`);
+  return reportDownloadedImages(result);
+}
 
-  const imagesList = downloads
-    .map(({ fileName, aliases, outcome }) => {
-      const aliasText = aliases.length > 0 ? ` (also requested as: ${aliases.join(", ")})` : "";
-      switch (outcome.status) {
-        case "written": {
-          const { result } = outcome;
-          const dimensions = `${result.finalDimensions.width}x${result.finalDimensions.height}`;
-          const dimensionInfo = result.cssVariables
-            ? `${dimensions} | ${result.cssVariables}`
-            : dimensions;
-          // A file's directory is already in the reply's header line; a link is per image.
-          const locationInfo = result.location.kind === "url" ? `${result.location.url} | ` : "";
-          const cropStatus = result.wasCropped ? " (cropped)" : "";
-          return `- ${fileName}: ${locationInfo}${dimensionInfo}${cropStatus}${aliasText}`;
-        }
-        case "not_rendered":
-          return `- ${fileName}: not downloaded, Figma returned no image for it${aliasText}`;
-        case "failed": {
-          const reason =
-            outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
-          return `- ${fileName}: failed, ${reason}${aliasText}`;
-        }
-      }
-    })
-    .join("\n");
-
-  const images = downloads.map(({ fileName, aliases, outcome }): DownloadedImageData => {
-    const named = { fileName, ...(aliases.length > 0 && { aliases }) };
-    if (outcome.status === "not_rendered") return { ...named, status: "not_rendered" };
-    if (outcome.status === "failed")
-      return {
-        ...named,
-        status: "failed",
-        error: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
-      };
-    const { location, finalDimensions, wasCropped, cssVariables } = outcome.result;
-    return {
-      ...named,
-      status: "written",
-      ...(location.kind === "file" ? { path: location.path } : { url: location.url }),
-      width: finalDimensions.width,
-      height: finalDimensions.height,
-      ...(wasCropped && { cropped: true }),
-      ...(cssVariables && { cssVariables }),
-    };
-  });
-
+/** Brands the schema-checked ids: the one step from validated params to the pipeline's input. */
+export function toDownloadRequest<T extends Omit<DownloadImageDestinationParams, "pngScale">>(
+  input: T,
+): Omit<T, "fileKey" | "nodes"> & Pick<DownloadFigmaImagesInput, "fileKey" | "nodes"> {
   return {
-    summary: `Downloaded ${successCount} of ${downloads.length} images`,
-    imagesList,
-    data: { downloaded: successCount, requested: downloads.length, images },
-    // Partial failures are listed per file; only a call that wrote nothing because downloads
-    // failed is an error.
-    isError:
-      successCount === 0 && downloads.some(({ outcome }) => outcome.status === "failed")
-        ? true
-        : undefined,
+    ...input,
+    fileKey: figmaFileKey(input.fileKey),
+    nodes: input.nodes.map((node) => ({ ...node, nodeId: figmaNodeId(node.nodeId) })),
   };
 }
 
@@ -291,33 +211,24 @@ async function downloadFigmaImages(
   try {
     const { fileKey, nodes, localPath, pngScale } = parametersSchema.parse(params);
 
-    // Resolve localPath against the configured image directory. The resolver
-    // accepts relative paths and absolute paths that fall under imageDir; it
-    // rejects absolute paths pointing elsewhere (which would silently miswrite
-    // under the previous join-based logic). See utils/local-path.ts.
-    const resolution = resolveLocalPath(localPath, imageDir);
-    if (!resolution.ok) {
-      // Path-traversal rejection happens after schema validation, so the SDK's
-      // validation hook never sees it. Report it here as a validation reject so we
-      // can track how often LLMs trip over the localPath contract.
-      const details = rejectionDetails(resolution.reason, localPath, imageDir);
-      onReject({ field: "localPath", rule: details.rule, detail: details.detail });
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: details.userMessage }],
-      };
+    // Path rejection happens after schema validation, so the SDK's validation hook never sees
+    // it; report it here as a validation reject to track how often LLMs trip over localPath.
+    const directory = resolveImageDirectory(localPath, imageDir);
+    if (!directory.ok) {
+      onReject(directory.rejection);
+      return { isError: true, content: [{ type: "text" as const, text: directory.message }] };
     }
-    const resolvedPath = resolution.resolvedPath;
+    const resolvedPath = directory.resolvedPath;
 
-    const { summary, imagesList, data, isError } = await downloadAndList(
+    const { summary, imagesList, data, failed } = await downloadAndReport(
       figmaService,
       { fileKey, nodes, pngScale, destination: createDiskImageDestination(resolvedPath) },
       options,
     );
 
     return {
-      isError,
-      ...(!isError && { structuredContent: { ...data, directory: resolvedPath } }),
+      isError: failed || undefined,
+      ...(!failed && { structuredContent: { ...data, directory: resolvedPath } }),
       content: [
         {
           type: "text" as const,
@@ -342,15 +253,15 @@ async function downloadFigmaImagesToDestination(
 ): Promise<TextToolResult> {
   try {
     const { fileKey, nodes, pngScale } = destinationParametersSchema.parse(params);
-    const { summary, imagesList, data, isError } = await downloadAndList(
+    const { summary, imagesList, data, failed } = await downloadAndReport(
       figmaService,
       { fileKey, nodes, pngScale, destination },
       options,
     );
     return {
-      isError,
+      isError: failed || undefined,
       content: [{ type: "text" as const, text: `${summary}:\n${imagesList}` }],
-      ...(!isError && { structuredContent: data }),
+      ...(!failed && { structuredContent: data }),
     };
   } catch (error) {
     return downloadFailure(params.fileKey, error);
@@ -369,57 +280,6 @@ const REFUSED_TEXT =
 
 function refusedReply(): TextToolResult {
   return { isError: true, content: [{ type: "text", text: REFUSED_TEXT }] };
-}
-
-/**
- * What kind of path an agent passed, without the path itself: a rejected path is absolute or
- * escaping by definition, so it names a user's home and client directories and must not reach
- * telemetry. The shape alone tells us which contract mistake agents make.
- */
-function localPathShape(localPath: string): string {
-  if (/^[a-zA-Z]:/.test(localPath)) return "drive_letter";
-  if (/^[/\\]{2}/.test(localPath)) return "unc";
-  if (/^[/\\]/.test(localPath)) return "absolute";
-  if (localPath.startsWith("~")) return "home_tilde";
-  if (/(^|[/\\])\.\.([/\\]|$)/.test(localPath)) return "dotdot";
-  return "relative";
-}
-
-function rejectionDetails(
-  reason: ResolveLocalPathFailureReason,
-  localPath: string,
-  baseDir: string,
-): {
-  rule: ResolveLocalPathFailureReason;
-  detail?: string;
-  userMessage: string;
-} {
-  switch (reason) {
-    case "drive_letter_on_posix":
-      return {
-        rule: reason,
-        userMessage:
-          `Invalid path: "${localPath}" starts with a Windows drive letter, but this server is running on POSIX where drive letters don't exist. ` +
-          `The server's image directory is "${baseDir}"; pass a path relative to it (e.g., "public/images").`,
-      };
-    case "outside_image_dir": {
-      // Leading-slash inputs used to be silently re-interpreted as relative
-      // under the old path.join hack. They now reject; spell out the retry so
-      // an LLM doesn't have to guess that "/public/images" should have been
-      // "public/images".
-      const leadingSlashHint = /^[/\\]/.test(localPath)
-        ? ` If you meant a directory inside the image directory, drop the leading slash (e.g., use "${localPath.replace(/^[/\\]+/, "")}").`
-        : "";
-      return {
-        rule: reason,
-        detail: localPathShape(localPath),
-        userMessage:
-          `Invalid path: "${localPath}" resolves outside the allowed image directory. ` +
-          `The server's image directory is "${baseDir}". Provide a path relative to this directory (e.g., "public/images" or "assets/icons").` +
-          leadingSlashHint,
-      };
-    }
-  }
 }
 
 // Export tool configuration

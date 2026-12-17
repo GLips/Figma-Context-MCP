@@ -3,9 +3,12 @@ import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sd
 
 export type ToolExtra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
+/** Where a call reports progress: the parts of a tool call's extra that progress uses. */
+export type ProgressChannel = Pick<ToolExtra, "_meta" | "sendNotification">;
+
 /** No-ops silently when the client didn't ask for progress (no progressToken). */
 export async function sendProgress(
-  extra: ToolExtra,
+  extra: ProgressChannel,
   progress: number,
   total?: number,
   message?: string,
@@ -30,7 +33,7 @@ export async function sendProgress(
  * and crash strict clients — see issue #362).
  */
 export function startProgressHeartbeat(
-  extra: ToolExtra,
+  extra: ProgressChannel,
   message: string | (() => string),
   intervalMs = 3_000,
 ): () => Promise<void> {

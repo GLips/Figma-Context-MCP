@@ -6,15 +6,12 @@ import png from "@jimp/js-png";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { downloadFigmaImagesTool } from "~/mcp/tools/download-figma-images-tool.js";
 import { FigmaService, staticCredentialSource } from "~/services/figma.js";
-import type { ToolExtra } from "~/mcp/progress.js";
+import type { ProgressChannel } from "~/mcp/progress.js";
 
 const Jimp = createJimp({ formats: [png] });
+const noProgress: ProgressChannel = { sendNotification: async () => {} };
 
 const FILE_KEY = "abc123";
-const stubExtra = {
-  sendNotification: () => Promise.resolve(),
-  signal: AbortSignal.timeout(30_000),
-} as unknown as ToolExtra;
 
 /**
  * Figma's REST API and its S3 image host, stubbed at `fetch`. The fill resolves; the SVG render
@@ -76,7 +73,7 @@ describe("download_figma_images", () => {
         ],
       },
       service,
-      { imageDir, extra: stubExtra, onComplete: vi.fn(), onReject: vi.fn() },
+      { imageDir, extra: noProgress, onComplete: vi.fn(), onReject: vi.fn() },
     );
 
     expect(result.isError).toBeUndefined();
