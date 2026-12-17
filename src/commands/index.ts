@@ -6,12 +6,14 @@ import { replyCommand } from "~/commercial/commands/reply.js";
 import { uploadCommand } from "~/commercial/commands/upload.js";
 import { watchCommand } from "~/commercial/commands/watch.js";
 import { commentsCommand } from "./comments.js";
+import { downloadImagesCommand } from "./download-images.js";
 import { fetchCommand } from "./fetch.js";
 import { reportIssueCommand } from "./report-issue.js";
 
 export const CLI_COMMANDS: Command[] = [
   fetchCommand,
   commentsCommand,
+  downloadImagesCommand,
   replyCommand,
   watchCommand,
   executeCommand,
@@ -76,7 +78,14 @@ export const MCP_TOOL_CLI_COUNTERPARTS: Record<string, CliCounterpart> = {
     figmaRest: true,
   },
   download_figma_images: {
-    exempt: "No CLI command yet; whether image downloads need one is an open product decision.",
+    command: "download-images",
+    inputs: {
+      fileKey: "--file-key",
+      nodes: "--nodes",
+      pngScale: "--png-scale",
+      localPath: "--local-path",
+    },
+    figmaRest: true,
   },
   // Inline code has no shell form worth having: a shell writes the file and passes it.
   figma_execute_code: {

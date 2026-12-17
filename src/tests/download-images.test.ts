@@ -4,6 +4,9 @@ import path from "path";
 import { createJimp } from "@jimp/core";
 import png from "@jimp/js-png";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createCliCommandContext } from "~/commands/cli-context.js";
+import { runDownloadImages } from "~/commands/download-images.js";
+import { UsageError } from "~/config.js";
 import { downloadFigmaImagesTool } from "~/mcp/tools/download-figma-images-tool.js";
 import { FigmaService, staticCredentialSource } from "~/services/figma.js";
 import type { ProgressChannel } from "~/mcp/progress.js";
@@ -110,5 +113,57 @@ describe("download_figma_images", () => {
         { fileName: "unrenderable.png", status: "not_rendered" },
       ],
     });
+  });
+});
+
+describe("download-images command", () => {
+  let dir: string;
+  const context = () =>
+    createCliCommandContext({
+      signal: new AbortController().signal,
+      credential: { kind: "pat", token: "figd_test" },
+    });
+
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "download-images-cli-"));
+    await stubFigma();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true });
+  });
+
+  // The tool confines localPath to the server's image directory; a shell user may write anywhere.
+  it("saves the tool's nodes from a URL's file into any --local-path, even outside the cwd", async () => {
+    const target = path.join(dir, "assets", "icons");
+    const code = await runDownloadImages(
+      {
+        nodes: JSON.stringify([
+          { nodeId: "1:2", fileName: "icon.svg" },
+          { nodeId: "5:6", imageRef: "ref-hero", fileName: "hero.png" },
+        ]),
+        localPath: target,
+      },
+      [`https://www.figma.com/design/${FILE_KEY}/Name?node-id=9-9`],
+      context(),
+    );
+
+    expect(code).toBe(0);
+    expect(fs.readdirSync(target).sort()).toEqual(["hero.png", "icon.svg"]);
+  });
+
+  it("refuses nodes the tool would refuse, before any request to Figma", async () => {
+    const run = (nodes: string) =>
+      runDownloadImages({ fileKey: FILE_KEY, nodes, localPath: dir }, [], context());
+
+    await expect(run("[{nodeId: 1:2}]")).rejects.toThrow(UsageError);
+    await expect(run(JSON.stringify([{ nodeId: "1:2", fileName: "icon.jpg" }]))).rejects.toThrow(
+      /fileName/,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fs.readdirSync(dir)).toEqual([]);
   });
 });
