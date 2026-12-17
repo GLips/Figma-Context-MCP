@@ -11,12 +11,12 @@
     "runner": "node --import tsx src/server/cli.ts"
   },
   "dependencies": {
-    "@hono/node-server": "1.19.10",
-    "hono": "4.12.5",
+    "@hono/node-server": "2.1.13",
+    "hono": "4.13.27",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "zod": "^4.4.3",
-    "js-yaml": "^4.1.1"
+    "zod": "^4.6.7",
+    "js-yaml": "^4.3.3"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

@@ -95,7 +95,10 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "lefthook"
-    ]
+    ],
+    "overrides": {
+      "@hono/node-server": "^2.1.13"
+    }
   },
   "repository": {
     "type": "git",
@@ -111,22 +114,22 @@
   "license": "SEE LICENSE IN LICENSING.md",
   "dependencies": {
     "@figma/rest-api-spec": "^0.42.0",
-    "@jimp/core": "^1.6.0",
-    "@jimp/js-gif": "^1.6.0",
-    "@jimp/js-jpeg": "^1.6.0",
-    "@jimp/js-png": "^1.6.0",
-    "@jimp/plugin-crop": "^1.6.0",
-    "@jimp/plugin-resize": "^1.6.1",
-    "@modelcontextprotocol/sdk": "1.29.0",
+    "@jimp/core": "^2.3.1",
+    "@jimp/js-gif": "^2.3.1",
+    "@jimp/js-jpeg": "^2.3.1",
+    "@jimp/js-png": "^2.3.1",
+    "@jimp/plugin-crop": "^2.3.1",
+    "@jimp/plugin-resize": "^2.3.1",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "cleye": "^2.2.1",
     "cross-env": "^7.0.3",
     "dotenv": "^16.4.7",
     "express": "^5.2.1",
     "ipaddr.js": "^2.4.0",
-    "js-yaml": "^4.1.1",
-    "undici": "^7.25.0",
-    "ws": "^8.21.0",
-    "zod": "^4.4.3"
+    "js-yaml": "^4.3.3",
+    "undici": "^7.30.5",
+    "ws": "^8.23.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.33.0",
