@@ -26,7 +26,7 @@ This focused approach ensures:
 
 ## How We Take Contributions
 
-We welcome bug reports, feature requests and proposals. We don't merge code from outside the core team: when we accept an idea, we implement it ourselves and credit whoever reported or proposed it in the release notes.
+We welcome bug reports, feature requests and proposals. We don't merge code from outside the core team: when we accept an idea, we implement it ourselves.
 
 We work this way for two reasons. The server runs on your machine holding your Figma token, so we want to have written and reviewed every line it runs. And building each change ourselves keeps the codebase coherent as it grows.
 
