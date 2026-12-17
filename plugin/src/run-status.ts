@@ -37,14 +37,13 @@ export function runActivity(calls: RunCalls | null, now: number): RunActivity {
 export interface QueueRow {
   id: string;
   connKey: number;
-  kind: "code" | "screenshot";
   intent: string;
-  session: string | null;
+  session: string;
   phase: RunPhase;
   /** When it reached the front of the write chain: from then on, every run behind waits on it. */
   frontAt: number | null;
   cancelledAt: number | null;
-  /** Null for a screenshot, and for a code run until it runs. */
+  /** Null until the run runs. */
   calls: RunCalls | null;
 }
 
@@ -53,14 +52,13 @@ function queueBlocker(blocker: QueueRow, recipientConnKey: number, now: number):
   const sameLink = blocker.connKey === recipientConnKey;
   const report: QueueBlocker = {
     executionId: blocker.id,
-    kind: blocker.kind,
     sameLink,
     intent: blocker.intent,
     runningForMs: now - (blocker.frontAt ?? now),
   };
-  if (sameLink && blocker.session !== null) report.session = blocker.session;
+  if (sameLink) report.session = blocker.session;
   if (blocker.cancelledAt !== null) report.cancelledForMs = now - blocker.cancelledAt;
-  if (blocker.kind === "code" && blocker.calls) report.activity = runActivity(blocker.calls, now);
+  if (blocker.calls) report.activity = runActivity(blocker.calls, now);
   return report;
 }
 

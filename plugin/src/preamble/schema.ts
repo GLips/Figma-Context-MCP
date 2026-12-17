@@ -38,7 +38,7 @@ export { INPUT_ALIASES };
 import type {
   FillInput, WriteImageUrl, WriteVideoUrl, Handle,
   ConstraintX, ConstraintY, Target, SlimHandle, FindQuery, ReadPredicate, RemoveResult, GetOptions, GetResult, ReadNode,
-  PageInfo, PageCreated, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput, VariantAddEntryInput,
+  PageInfo, PageCreated, ScreenshotOptions, ScreenshotTaken, ComponentPropertyInput, OverrideDeltaInput, ComponentPropertyDefinitions, VariantEntryInput, VariantAddEntryInput,
   ComponentPropertyDefinitionEdits, ComponentPropertyBindingEdit,
   VariableInput, StyleInput, TokenIdentityInput, DesignTokens, DesignTokenLibraryQuery, LibraryDesignTokens, DesignTokenUsedQuery, UsedDesignTokens, DesignTokenDefinition, DefinedDesignTokens,
 } from "./ir.js";
@@ -883,6 +883,9 @@ export interface Flcm {
   // The prototype of a page or section (the working page when omitted): each screen's links in web
   // words, its starting points, dead ends, unreachable screens and broken links. Computed data.
   flow(target?: Target): Promise<PrototypeFlow>;
+  // A PNG of a layer, or of a page when the target is one, returned beside the run's reply as an
+  // image. The target is required: nothing captures a whole page unless asked to.
+  screenshot(target: Target, options?: ScreenshotOptions): Promise<ScreenshotTaken>;
   // The variables and styles a write can bind: the file's own in full, plus counts of the library tokens
   // it uses and of its enabled libraries. Each entry's `reference` is what a read emits for a prop bound to it.
   designTokens(): Promise<DesignTokens>;
@@ -945,10 +948,11 @@ export const VERBS: VerbDoc[] = [
   {"category": "edit", "signature": "await flcm.edit(target, changes)", "builds": "an updated handle", "args": "Apply only the named props. Structure changes use placement verbs."},
   {"category": "edit", "signature": "await flcm.editMany(entries)", "builds": "updated handles in entry order", "args": "One atomic batch. Each entry is { id, ...changes } — a live node id plus the same props edit takes."},
   {"category": "read", "signature": "await flcm.get(target, { depth? })", "builds": "{ node, components? }", "args": "Expanded read data. Pass node directly to a placement verb to move and edit it. components contains shared definitions. depth keeps that many levels of children; each node cut there gets elided.depth: { children, descendants }, so get(page, { depth: 1 }) shows which top-level frames are big before you open one."},
-  {"category": "read", "signature": "await flcm.find(query?, predicate?)", "builds": "slim handles[]", "args": "Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it."},
-  {"category": "read", "signature": "await flcm.findOne(query?, predicate?)", "builds": "one slim handle", "args": "Like find; throws unless exactly one matches."},
+  {"category": "read", "signature": "await flcm.find(query?, predicate?)", "quickStart": "await flcm.find/findOne(query?, predicate?)", "builds": "slim handles[]", "args": "Query keys, the complete set: type, name, key, within, hasAnnotations. The optional predicate receives each candidate's full flcm read shape and can test any field in it."},
+  {"category": "read", "signature": "await flcm.findOne(query?, predicate?)", "quickStart": null, "builds": "one slim handle", "args": "Like find; throws unless exactly one matches."},
   {"category": "read", "signature": "await flcm.selection()", "builds": "slim handles[]", "args": "The current selection."},
   {"category": "read", "signature": "await flcm.flow(target?)", "quickStart": "await flcm.flow(page?)", "builds": "{ scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? }", "args": "The prototype of a page or section, the working page when omitted. Each screen lists its links, such as { from, on: \"click\", go: id, transition: \"push from-right 300ms ease-out\" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow."},
+  {"category": "read", "signature": "await flcm.screenshot(target, { scale?, context?, margin? })", "quickStart": "await flcm.screenshot(target)", "builds": "{ screenshot, node, width, height, scale?, note? }", "args": "A PNG of the target, delivered with the run's reply (see Check what you built); the call returns only its description. The target is a layer, or a page for the whole page: flcm.screenshot((await flcm.page.current()).page)."},
   {"category": "read", "signature": "await flcm.measure(target)", "builds": "{ x, y, width, height, lines?, oneLineWidth? }", "args": "Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line."},
   {"category": "tokens", "signature": "await flcm.designTokens(from?)", "builds": "{ variables, styles, used, libraries }, { variables, styles } or { variables }", "args": "With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles."},
   {"category": "tokens", "signature": "await flcm.defineDesignTokens(definition)", "builds": "{ collections, variables, styles, removed }", "args": "Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles."},

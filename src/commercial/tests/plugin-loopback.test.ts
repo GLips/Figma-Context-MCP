@@ -166,7 +166,7 @@ function run(
   return executePluginCode(
     { bridge, writeMeter, readAssetFile: () => Promise.reject(new Error("no images")) },
     { ...bound, executionId, intent, session },
-    code,
+    { kind: "code", code },
   );
 }
 
@@ -227,7 +227,7 @@ it("without a token: pairs, an unnamed call asks Allow in the one open file, the
       outcome: await executePluginCode(
         runtime,
         { ...bound.target, executionId: bound.executionId, intent: bound.intent, session: null },
-        code,
+        { kind: "code", code },
       ),
     };
   };

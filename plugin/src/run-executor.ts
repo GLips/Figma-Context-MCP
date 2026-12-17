@@ -2,16 +2,14 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-// Runs what a granted server submits — agent code and screenshots — one at a time, against the
+// Runs what a granted server submits — agent code, screenshots included — one at a time, against the
 // live document, and owns everything a run carries: its status and cancellation, its mid-run server
 // calls, and the agents' session stores. Each run's course goes to the
 // activity feed.
 import type { ActivityFeed } from "./activity-feed.js";
 import { SESSION_LAST_DROPPED_NOTICE, type AgentSession, type AgentSessions } from "./agent-sessions.js";
-import { captureScreenshot, type CaptureOptions } from "./screenshot-capture.js";
 import { createThreadPacer } from "./thread-pacer.js";
 import { isFigmaNodeByLookup, resolveWireSnapshot, snapshotForWire, type WireSnapshot } from "./serialize.js";
-import { resolveScreenshotTarget, type ScreenshotTarget } from "./screenshot-target.js";
 import { createRunRegistry, type ConnectionCancelCause, type RunLabel, type RunRef } from "./run-registry.js";
 import { noteScratchNodeCreated, noteScratchNodeRemoved, observeDocumentChanges, type DocumentChangeObserver } from "./document-changes.js";
 import { createServerCallTable } from "./server-calls.js";
@@ -47,11 +45,9 @@ const RUN_CANCELLED_BY: Record<RunCancelCause, string> = {
 // simpler, but Figma can stall timers while it still delivers the CANCEL.
 const CANCEL_REJECTION_HOPS = 16;
 
-// The reply owed to a request whose run never started, by kind.
+// The reply owed to a request whose run never started.
 const codeNotRun = (to: ReplyTo, reason: string): void =>
-  reply(to, { type: "EXECUTE_CODE_RESULT", console: [], errors: `${reason}, so none of your code ran.`, documentChanged: false });
-const screenshotNotTaken = (to: ReplyTo, reason: string): void =>
-  reply(to, { type: "SCREENSHOT_RESULT", errors: `${reason}, so no screenshot was taken.` });
+  reply(to, { type: "EXECUTE_CODE_RESULT", console: [], errors: `${reason}, so none of your code ran.`, documentChanged: false, images: [] });
 
 /** A queued run's work. Withdrawn, it lets go of its payload and leaves only its late reply. */
 interface QueuedJob {
@@ -65,9 +61,6 @@ const CALLS_ABANDONED: Record<ConnectionCancelCause, string> = {
   revoked:
     "the human revoked this project's grant in Figma, so the request to the server was abandoned and the script stops here.",
 };
-
-/** What an admitted screenshot captures: a node by id, or a key or whole page in its pinned session. */
-export type PinnedCapture = { nodeId: string } | { session: AgentSession; key?: string };
 
 export function createRunExecutor({
   figmaPause,
@@ -269,6 +262,8 @@ export function createRunExecutor({
       // conditions settled, so a handle in it carries the warnings the reply's summary is judged against.
       let returned: { raw: unknown; session: Record<string, unknown> } | undefined;
       let documentChanged = false;
+      // The run's PNGs, taken once its queue drained, so an unawaited screenshot is in the reply.
+      let images: string[] = [];
       let documentChanges: DocumentChangeObserver | undefined;
       try {
         // Watching starts before anything of the agent's can run, and ends after the drain below.
@@ -313,6 +308,7 @@ export function createRunExecutor({
           typeof built.projectForEgress !== "function" ||
           typeof built.resultForEgress !== "function" ||
           typeof built.storeLast !== "function" ||
+          typeof built.takeScreenshots !== "function" ||
           typeof built.agentFigma !== "function"
         ) {
           throw new FlcmError(
@@ -345,6 +341,9 @@ export function createRunExecutor({
           landedAfterReturn = await runtime.mutationQueueIdle();
           // Once nothing is left to land: warnings about the canvas describe it as the run leaves it.
           runtime.settleCanvasConditions();
+          // Encoded here, not on the server: the relay JSON.stringifies every frame, which would turn
+          // raw bytes into an `{"0":…}` blob, and QuickJS has no Buffer.
+          images = runtime.takeScreenshots().map((png) => figma.base64Encode(png));
         }
         // After the drain, so writes that landed after the agent's code returned count too. A committed
         // flcm verb is a change by construction; it is OR'd in because it is known synchronously,
@@ -402,48 +401,13 @@ export function createRunExecutor({
       if (sessionNotice) consoleLog.push(`[warn] ${sessionNotice}`);
 
       activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : errorMessage === null ? "done" : "failed");
-      reply(to, { type: "EXECUTE_CODE_RESULT", ...(resultJson === undefined ? {} : { resultJson }), console: consoleLog, errors: errorMessage, documentChanged });
+      reply(to, { type: "EXECUTE_CODE_RESULT", ...(resultJson === undefined ? {} : { resultJson }), console: consoleLog, errors: errorMessage, documentChanged, images });
     } finally {
       // Only now: until the reply the run still holds the write chain, so it keeps its status, its
       // cancel answer, and its place as the blocker, though its code finished long before.
       endedBy = runs.cancellation(to);
       runs.settle(to);
     }
-  }
-
-  /**
-   * Exports a node as PNG and posts back exactly one of `{ id, image }` (a base64 string) or
-   * `{ id, errors }`: a node by id, or a key, or with none the whole page, on the session's working page.
-   *
-   * The base64 encoding MUST happen here, not on the server: the relay (ui.ts) JSON.stringifies every
-   * outbound frame, which turns a raw Uint8Array into a useless `{"0":..}` blob. QuickJS has no
-   * Buffer, so the sandbox's own `figma.base64Encode` gets a clean string across the wire.
-   */
-  async function screenshot(to: ReplyTo, documentId: string, capture: PinnedCapture, options: CaptureOptions): Promise<void> {
-    const admitted = await admitAtDequeue(to, documentId, (reason) => screenshotNotTaken(to, reason));
-    if (!admitted) {
-      unpinCapture(capture);
-      return;
-    }
-    beginRun(to);
-    try {
-      const target: ScreenshotTarget =
-        "nodeId" in capture ? capture : { workingPage: capture.session.workingPage, key: capture.key };
-      const node = await resolveScreenshotTarget(target);
-      const bytes = await captureScreenshot(node, options, () => runs.cancellation(to) !== null);
-      activity.advance(to.id, "done");
-      reply(to, { type: "SCREENSHOT_RESULT", image: figma.base64Encode(bytes) });
-    } catch (err) {
-      activity.advance(to.id, runs.cancellation(to) !== null ? "cancelled" : "failed");
-      reply(to, { type: "SCREENSHOT_RESULT", errors: formatFailureForAgent(err) });
-    } finally {
-      unpinCapture(capture);
-      runs.settle(to);
-    }
-  }
-
-  function unpinCapture(capture: PinnedCapture): void {
-    if ("session" in capture) sessions.unpin(capture.session);
   }
 
   return {
@@ -459,24 +423,12 @@ export function createRunExecutor({
       code: string,
       preamble: string,
     ): void {
-      acceptRun(to, { kind: "code", intent, session: session.handle });
+      acceptRun(to, { intent, session: session.handle });
       enqueueWrite(to, {
         start: () => executeCode(to, documentId, session, code, preamble),
         withdraw: () => {
           void sessions.release(session);
           return () => codeNotRun(to, WITHDRAWN_WHILE_QUEUED);
-        },
-      });
-    },
-
-    /** Queue an admitted SCREENSHOT; a key or whole-page capture keeps its session pinned until it settles. */
-    runScreenshot(to: ReplyTo, documentId: string, intent: string, capture: PinnedCapture, options: CaptureOptions): void {
-      acceptRun(to, { kind: "screenshot", intent, session: "session" in capture ? capture.session.handle : null });
-      enqueueWrite(to, {
-        start: () => screenshot(to, documentId, capture, options),
-        withdraw: () => {
-          unpinCapture(capture);
-          return () => screenshotNotTaken(to, WITHDRAWN_WHILE_QUEUED);
         },
       });
     },

@@ -32,6 +32,7 @@ import {
 function connectedServer() {
   const request = vi.fn().mockImplementation(async (_link: unknown, _payload: ServerRequest) => ({
     type: "EXECUTE_CODE_RESULT",
+    images: [],
     result: "ok",
     console: [],
     errors: null,

@@ -376,27 +376,6 @@ function handleServerFrame(raw: unknown, key: ConnKey): void {
       executor.runCode(to, msg.documentId, admission.session, msg.intent, msg.code, msg.preamble);
       return;
     }
-    case "SCREENSHOT": {
-      activity.arrived(msg.id, msg.intent, gate.projectOf(key));
-      if (refuseWhileFigmaPaused(to)) return;
-      const scope = gate.admit(to, msg.documentId);
-      if (!scope) return;
-      const { capture, scale, context, margin } = msg;
-      if ("nodeId" in capture) {
-        executor.runScreenshot(to, msg.documentId, msg.intent, capture, { scale, context, margin });
-        return;
-      }
-      // Pinned like a run's, so the session can't be evicted while the screenshot waits its turn.
-      const admission = sessions.admit(scope, capture.session, showingPage);
-      if (admission.kind !== "admitted") {
-        activity.advance(msg.id, "refused");
-        reply(to, { type: admission.kind === "taken" ? "SESSION_HANDLE_TAKEN" : "SESSION_NOT_FOUND" });
-        return;
-      }
-      const pinned = { session: admission.session, key: capture.key };
-      executor.runScreenshot(to, msg.documentId, msg.intent, pinned, { scale, context, margin });
-      return;
-    }
     case "ANNOTATION_CHANGES":
       void answerAnnotationChanges(to, msg.documentId, msg.after);
       return;

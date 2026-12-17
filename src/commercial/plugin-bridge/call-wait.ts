@@ -27,7 +27,7 @@ export type CallWait =
   | { kind: "allow"; project: string; fileName: string; since: number }
   | { kind: "pick"; fileName: string; since: number }
   // Bound and allowed; the run hasn't reached the plugin yet.
-  | { kind: "sending"; fileName: string; subject: "code" | "screenshot" }
+  | { kind: "sending"; fileName: string }
   // Sent: null until the server's ledger holds it.
   | { kind: "run"; state: RunState | null };
 
@@ -142,8 +142,7 @@ export function unsubmittedWaitText(
       return (
         `Not submitted: after ${formatDuration(elapsedMs)} this call had found ` +
         `${quoteFigmaName(wait.fileName)}, allowed, and was still getting ready to send ` +
-        `${wait.subject === "screenshot" ? "the screenshot request" : "your code"} to ` +
-        `Figma, so it stopped without sending it. Nothing ran and nothing will. No one needs to do ` +
+        `your code to Figma, so it stopped without sending it. Nothing ran and nothing will. No one needs to do ` +
         `anything: retry as-is.`
       );
   }

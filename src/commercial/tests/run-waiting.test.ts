@@ -60,6 +60,7 @@ const queuedStatus = (executionId: string, ahead: number, blocker?: QueueBlocker
 const executed = (id: string) => ({
   id,
   type: "EXECUTE_CODE_RESULT",
+  images: [],
   resultJson: JSON.stringify("done"),
   console: [],
   errors: null,
@@ -181,6 +182,7 @@ describe("liveness is the plugin's heartbeat", () => {
     expect(quiet.at(-1)).toBe(60_000);
     socket.receive({
       type: "EXECUTE_CODE_RESULT",
+      images: [],
       id,
       resultJson: JSON.stringify("done"),
       console: [],
@@ -216,7 +218,6 @@ describe("liveness is the plugin's heartbeat", () => {
 describe("the MCP tools' waiting policy", () => {
   const cancelledBlocker = (): QueueBlocker => ({
     executionId: mintExecutionId(),
-    kind: "code",
     sameLink: true,
     session: "soft-size-skull-fruit",
     intent: "Shape the new Promo card variants",

@@ -123,6 +123,7 @@ async function fetchDuringRun(
       await fetched.catch(() => {});
       return {
         type: "EXECUTE_CODE_RESULT",
+        images: [],
         result: null,
         console: [],
         errors: null,
@@ -144,7 +145,7 @@ async function fetchDuringRun(
       document: TEST_DOCUMENT,
       session: null,
     },
-    code,
+    { kind: "code", code },
   );
   return fetched!;
 }

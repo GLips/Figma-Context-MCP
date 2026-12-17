@@ -700,6 +700,19 @@ export interface PageInfo { fileName: string; page: PageSummary | null; viewing?
 // prose, because an agent skimming the fields could read `created` as where it now is.
 export interface PageCreated { created: PageSummary; page: PageSummary | null; note: string }
 
+// flcm.screenshot's options and answer. The PNG itself travels beside the reply, never in it: `screenshot`
+// is its place among the run's images, 1-based. `scale` and `note` appear only when the capture was
+// scaled down to fit the longest side a screenshot may have.
+export interface ScreenshotOptions { scale?: number; context?: boolean; margin?: number }
+export interface ScreenshotTaken {
+  screenshot: number;
+  node: { type: string; name: string; id: string };
+  width: number;
+  height: number;
+  scale?: number;
+  note?: string;
+}
+
 // flcm.designTokens — the tokens a write can bind. Each entry's `reference` is the exact value a read
 // emits for a prop bound to that token, so it pastes into a write as-is. Values use the read's
 // spellings: hex/rgba colors, rounded numbers, and an alias as the reference to the variable it points at.

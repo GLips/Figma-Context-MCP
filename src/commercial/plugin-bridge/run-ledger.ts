@@ -411,10 +411,7 @@ export class RunLedger {
           this.trace.record(entry.id, entry.connection, "withdrawn");
           const waitedOn = entry.status?.phase === "queued" ? entry.status.wait.blocker : undefined;
           entry.reject(
-            new BridgeRequestError(
-              withdrawnRunText(entry.payloadType, blocker ?? waitedOn),
-              "not-submitted",
-            ),
+            new BridgeRequestError(withdrawnRunText(blocker ?? waitedOn), "not-submitted"),
           );
         }
         resolve(outcome);

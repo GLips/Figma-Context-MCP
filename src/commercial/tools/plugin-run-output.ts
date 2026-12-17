@@ -3,8 +3,8 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // What a plugin run's reply carries as data, for a caller in code (MCP structuredContent). One shape
-// for figma_execute_code, get_screenshot and await_figma_execution, which hands back either one's
-// reply. The text blocks beside it are unchanged, for the agents that read them. Claude Code shows
+// for figma_execute_code, get_screenshot (a run of the same kind) and await_figma_execution, which
+// hands back either one's reply. The text blocks beside it are unchanged, for the agents that read them. Claude Code shows
 // its model the data alone, so everything the text tells an agent to do is in `message` too.
 import { z } from "zod";
 import type { CallDocument } from "~/commercial/plugin-bridge/bridge.js";
@@ -39,6 +39,12 @@ export const PLUGIN_RUN_OUTPUT: ToolOutput = {
       .nullable()
       .optional()
       .describe("Why the code threw, or null when it ran to the end."),
+    screenshots: z
+      .number()
+      .optional()
+      .describe(
+        "How many screenshots the run took: each is an image block of this reply, described in result by its number.",
+      ),
     run: z.string().optional().describe("The run handle of a working run."),
     message: z
       .string()
@@ -52,11 +58,12 @@ function fileOutput({ fileName, documentId, fileKey }: CallDocument) {
   return { fileName, documentId, fileKey };
 }
 
-/** A finished code run. */
+/** A finished run. Its PNGs are the reply's image blocks alone, never copied into the data: only their count. */
 export function executedCodeOutput(
   document: CallDocument,
   session: SessionHandle,
   reply: { result?: unknown; console: string[]; errors: string | null },
+  screenshots: number,
 ): Record<string, unknown> {
   const { result, console, errors } = withoutTokenMarks(reply);
   return {
@@ -66,24 +73,8 @@ export function executedCodeOutput(
     result,
     console,
     errors,
+    ...(screenshots ? { screenshots } : {}),
     message: "Pass session to figma_execute_code to continue with this session's values.",
-  };
-}
-
-/**
- * A finished screenshot: its PNG is the reply's image block alone, never copied into the data. A key
- * or whole-page capture names the session whose working page it looked on; one by node id has none.
- */
-export function capturedScreenshotOutput(
-  document: CallDocument,
-  session: SessionHandle | null,
-): Record<string, unknown> {
-  if (!session) return { status: "completed", file: fileOutput(document) };
-  return {
-    status: "completed",
-    file: fileOutput(document),
-    session,
-    message: "Pass session to keep working on the page this screenshot looked at.",
   };
 }
 

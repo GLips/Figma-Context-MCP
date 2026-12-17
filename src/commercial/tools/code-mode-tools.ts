@@ -5,12 +5,14 @@
 import {
   MAX_INTENT_LENGTH,
   MAX_SCREENSHOT_SCALE,
+  MAX_SCREENSHOT_SIDE_PX,
   type IntentProblem,
 } from "@framelink/plugin/protocol";
 import {
-  screenshotInputError,
-  type ScreenshotOptions,
-} from "~/commercial/plugin-bridge/screenshot-options.js";
+  screenshotRequest,
+  type ScreenshotInputs,
+} from "~/commercial/plugin-bridge/screenshot-request.js";
+import { screenshotImageBlocks } from "~/commercial/plugin-bridge/run-images.js";
 import { OutsideAssetRootError } from "~/commercial/plugin-bridge/contained-file.js";
 import { startProgressHeartbeat, type ToolExtra } from "~/mcp/progress.js";
 import { resolve as resolvePath } from "node:path";
@@ -32,8 +34,8 @@ import {
 import {
   ExecutionReplyLostError,
   executePluginCode,
-  capturePluginScreenshot,
   type PluginCallTarget,
+  type PluginScript,
 } from "~/commercial/plugin-bridge/execution.js";
 import {
   BridgeRequestError,
@@ -42,12 +44,7 @@ import {
   type RunWatch,
 } from "~/commercial/plugin-bridge/bridge.js";
 import { PLUGIN_ANSWER_MS } from "~/commercial/plugin-bridge/run-ledger.js";
-import {
-  DetachedRunRegistry,
-  parseRunHandle,
-  type DetachedRunKind,
-  type DetachedRunStatus,
-} from "./detached-runs.js";
+import { DetachedRunRegistry, parseRunHandle, type DetachedRunStatus } from "./detached-runs.js";
 import {
   CHECKED_IN_BEFORE_SENDING,
   MCP_CHECK_IN_MS,
@@ -85,11 +82,7 @@ import {
 import { MCP_DOCS_CHANNEL } from "./flcm-docs/channels.js";
 import { CLI_NAME } from "~/utils/cli-help.js";
 import { formatExecuteCodeReply } from "./token-tree.js";
-import {
-  PLUGIN_RUN_OUTPUT,
-  capturedScreenshotOutput,
-  executedCodeOutput,
-} from "./plugin-run-output.js";
+import { PLUGIN_RUN_OUTPUT, executedCodeOutput } from "./plugin-run-output.js";
 import {
   PAIRING_GUIDANCE_MIN_LIFE_MS,
   pairPluginLink,
@@ -157,7 +150,9 @@ export function codeModeExtension(
 type CodeModeFacts = ToolEventProperties & {
   figma_user_id?: string;
   /** How far the call got. */
-  outcome?: "executed" | "captured" | "paired" | "refused" | "failed" | "not_run";
+  outcome?: "executed" | "paired" | "refused" | "failed" | "not_run";
+  /** How many screenshots an executed run took. */
+  screenshots?: number;
   /** A failure answered to the agent as a result — the plugin or its grant, never a bug. */
   failure?: string;
   /** The run outlived its call's check-in, so this is recorded when it ended, not when the call did. */
@@ -342,7 +337,6 @@ function registerCodeModeTools(
    */
   async function runUntilCheckIn(
     runtime: PluginBridgeRuntime,
-    tool: "figma_execute_code" | "get_screenshot",
     call: FramelinkToolCall<CodeModeFacts>,
     extra: ToolExtra,
     progress: CallProgress,
@@ -350,18 +344,16 @@ function registerCodeModeTools(
     facts: CodeModeFacts,
     start: (signal: AbortSignal) => Promise<PluginRunEnd<CodeModeFacts>>,
   ): Promise<CallToolResult> {
-    const kind: DetachedRunKind = tool === "get_screenshot" ? "screenshot" : "code";
     const startedAt = progress.checkInAt - MCP_CHECK_IN_MS;
     const owned = { ...facts, ...ownedBy(target.link) };
     const notSent = (): CallToolResult => {
       call.record({ ...owned, outcome: "not_run", failure: "checked_in_before_sending" });
-      return neverSentReply(kind, target.document, Date.now() - startedAt);
+      return neverSentReply(target.document, Date.now() - startedAt);
     };
     if (Date.now() >= progress.checkInAt - PLUGIN_ANSWER_MS) return notSent();
     const run = launchPluginRun<CodeModeFacts>(
       {
         executionId: target.executionId,
-        kind,
         bridge: runtime.bridge,
         document: target.document,
         startedAt,
@@ -373,7 +365,7 @@ function registerCodeModeTools(
         } catch (error) {
           if (signal.reason === CHECKED_IN_BEFORE_SENDING)
             return {
-              reply: neverSentReply(kind, target.document, Date.now() - startedAt),
+              reply: neverSentReply(target.document, Date.now() - startedAt),
               session: null,
               facts: { ...owned, outcome: "not_run", failure: "checked_in_before_sending" },
             };
@@ -397,7 +389,7 @@ function registerCodeModeTools(
     if (waited.kind === "never-sent") return notSent();
     if (waited.kind === "checked-in") {
       run.detachCaller();
-      const handle = detachedRuns.detach(runtime, kind, run, run.ended);
+      const handle = detachedRuns.detach(runtime, run, run.ended);
       // The call answers now, but the run is what it reports: once, when the run ends.
       call.record({ ...owned, checked_in: true });
       call.completeLater(
@@ -429,18 +421,104 @@ function registerCodeModeTools(
     facts: CodeModeFacts,
     target: PluginCallTarget,
     reason: "no-grant" | "other-document",
-    // A screenshot's fresh session, created before the refusal at dequeue.
-    session: SessionHandle | null = null,
   ): PluginRunEnd<CodeModeFacts> {
-    const text = notGrantedText(reason, target.document.fileName);
     return {
       reply: {
         isError: true,
-        content: [{ type: "text", text: session ? `${text}\n${usedSession(session)}` : text }],
+        content: [{ type: "text", text: notGrantedText(reason, target.document.fileName) }],
       },
-      session,
+      session: null,
       facts: { ...facts, outcome: "refused", failure: `not_granted_${reason.replace("-", "_")}` },
     };
+  }
+
+  /**
+   * One plugin run for a tool call, from finding its file to its reply: figma_execute_code's code,
+   * or the screenshot get_screenshot asks for, which is a run of the same kind with the same reply.
+   */
+  async function runScriptCall(
+    runtime: PluginBridgeRuntime,
+    call: FramelinkToolCall<CodeModeFacts>,
+    extra: ToolExtra,
+    facts: CodeModeFacts,
+    checkInAt: number,
+    where: {
+      intent: CallIntent;
+      document: DocumentId | null;
+      fileKey: FigmaFileKey | null;
+      session: SessionHandle | null;
+    },
+    script: PluginScript,
+  ): Promise<CallToolResult> {
+    const progress = startCallProgress(extra, checkInAt);
+    try {
+      return await answeringExpectedFailures(call, extra, facts, async () => {
+        const target = await pluginCallTarget(runtime, call, facts, extra, where, progress);
+        if ("reply" in target) return target.reply;
+        const owned = { ...facts, ...ownedBy(target.link) };
+        return runUntilCheckIn(
+          runtime,
+          call,
+          extra,
+          progress,
+          target,
+          facts,
+          async (signal): Promise<PluginRunEnd<CodeModeFacts>> => {
+            const outcome = await executePluginCode(runtime, target, script, {
+              figma: figmaService,
+              signal,
+              ...WITHDRAW_BEHIND_CANCELLED_RUN,
+            });
+            if (outcome.kind === "not-granted") return notGrantedEnd(owned, target, outcome.reason);
+            if (outcome.kind === "session-not-found")
+              return {
+                reply: {
+                  isError: true,
+                  content: [{ type: "text", text: sessionNotFoundText(outcome.session, "mcp") }],
+                },
+                session: null,
+                facts: { ...facts, outcome: "not_run", failure: "session_not_found" },
+              };
+            if (outcome.kind === "refused")
+              return {
+                reply: { content: [{ type: "text", text: outcome.message }], isError: true },
+                session: null,
+                facts: { ...owned, outcome: "refused", failure: outcome.refusal.reason },
+              };
+            return {
+              reply: {
+                content: [
+                  {
+                    type: "text",
+                    text: [
+                      ranIn(target.document),
+                      usedSession(outcome.session),
+                      formatExecuteCodeReply(outcome.reply),
+                    ].join("\n"),
+                  },
+                  ...screenshotImageBlocks(outcome.images),
+                ],
+                structuredContent: executedCodeOutput(
+                  target.document,
+                  outcome.session,
+                  outcome.reply,
+                  outcome.images.length,
+                ),
+              },
+              session: outcome.session,
+              facts: {
+                ...owned,
+                outcome: "executed",
+                script_errored: outcome.reply.errors !== null,
+                screenshots: outcome.images.length,
+              },
+            };
+          },
+        );
+      });
+    } finally {
+      await progress.stop();
+    }
   }
 
   // Every code-mode tool fails loud on an unknown param: a mistyped param must come back as a named,
@@ -549,88 +627,20 @@ function registerCodeModeTools(
               );
             }
           } else return scriptSourceReply("neither");
-          const progress = startCallProgress(extra, checkInAt);
-          try {
-            return await answeringExpectedFailures(call, extra, source, async () => {
-              const target = await pluginCallTarget(
-                runtime,
-                call,
-                source,
-                extra,
-                {
-                  intent: callIntent.intent,
-                  document: targetDocument,
-                  fileKey: targetFileKey,
-                  session: targetSession,
-                },
-                progress,
-              );
-              if ("reply" in target) return target.reply;
-              const owned = { ...source, ...ownedBy(target.link) };
-              return runUntilCheckIn(
-                runtime,
-                "figma_execute_code",
-                call,
-                extra,
-                progress,
-                target,
-                source,
-                async (signal): Promise<PluginRunEnd<CodeModeFacts>> => {
-                  const outcome = await executePluginCode(runtime, target, script, {
-                    figma: figmaService,
-                    signal,
-                    ...WITHDRAW_BEHIND_CANCELLED_RUN,
-                  });
-                  if (outcome.kind === "not-granted")
-                    return notGrantedEnd(owned, target, outcome.reason);
-                  if (outcome.kind === "session-not-found")
-                    return {
-                      reply: {
-                        isError: true,
-                        content: [
-                          { type: "text", text: sessionNotFoundText(outcome.session, "mcp") },
-                        ],
-                      },
-                      session: null,
-                      facts: { ...source, outcome: "not_run", failure: "session_not_found" },
-                    };
-                  if (outcome.kind === "refused")
-                    return {
-                      reply: { content: [{ type: "text", text: outcome.message }], isError: true },
-                      session: null,
-                      facts: { ...owned, outcome: "refused", failure: outcome.refusal.reason },
-                    };
-                  return {
-                    reply: {
-                      content: [
-                        {
-                          type: "text",
-                          text: [
-                            ranIn(target.document),
-                            usedSession(outcome.session),
-                            formatExecuteCodeReply(outcome.reply),
-                          ].join("\n"),
-                        },
-                      ],
-                      structuredContent: executedCodeOutput(
-                        target.document,
-                        outcome.session,
-                        outcome.reply,
-                      ),
-                    },
-                    session: outcome.session,
-                    facts: {
-                      ...owned,
-                      outcome: "executed",
-                      script_errored: outcome.reply.errors !== null,
-                    },
-                  };
-                },
-              );
-            });
-          } finally {
-            await progress.stop();
-          }
+          return runScriptCall(
+            runtime,
+            call,
+            extra,
+            source,
+            checkInAt,
+            {
+              intent: callIntent.intent,
+              document: targetDocument,
+              fileKey: targetFileKey,
+              session: targetSession,
+            },
+            { kind: "code", code: script },
+          );
         },
       },
       observe,
@@ -691,36 +701,31 @@ function registerCodeModeTools(
         output: PLUGIN_RUN_OUTPUT,
         description: `Capture a PNG of what you've built so you can see it and self-correct. Build → screenshot → look → fix.
 
-Pass the session your figma_execute_code reply named: a key and the whole-page capture then use that session's working page, where your renders landed, whichever page the person is viewing. Without one, the screenshot starts a new session on the page showing, and its reply names it.
+This runs \`return await flcm.screenshot(target, { scale, context, margin })\` for you, so its reply is a figma_execute_code reply: the screenshot's description as the result, and the PNG as an image. To build and look in one call, call flcm.screenshot in your figma_execute_code code instead.
 
-Target ONE node, or omit both targets to snapshot the whole page:
-- nodeId — a node's id. Copy it from a figma_execute_code result: \`(await flcm.render(tree)).id\`, or a child's \`.id\` in the returned tree.
-- key — a key you authored on a node (\`{ type: "FRAME", key: "card" }\`). An unknown key, or one matching several nodes on the page (duplicating a node copies its key), fails loud rather than guessing.
+Name ONE target:
+- nodeId — a node's id, on any page. Copy it from a figma_execute_code result: \`(await flcm.render(tree)).id\`, or a child's \`.id\` in the returned tree. A page's id captures that whole page.
+- key — a key you authored on a node (\`{ type: "FRAME", key: "card" }\`), looked up on the session's working page. Pass the session your figma_execute_code reply named, so that is the page your renders landed on. An unknown key, or one matching several nodes on the page (duplicating a node copies its key), fails loud rather than guessing.
 
-Passing both nodeId and key is ambiguous and fails loud. A failed lookup NEVER falls back to the whole page.
+Passing both or neither fails loud. A failed lookup NEVER falls back to the whole page.
 
-scale (default 1, max ${MAX_SCREENSHOT_SCALE}) multiplies the export resolution — use scale: 2–4 to inspect detail you can't resolve at 1x: hairline borders, 1px strokes, grain, glass refraction, small type.
+scale (default 1, max ${MAX_SCREENSHOT_SCALE}) multiplies the export resolution — use scale: 2–4 to inspect detail you can't resolve at 1x: hairline borders, 1px strokes, grain, glass refraction, small type. A capture whose longest side would pass ${MAX_SCREENSHOT_SIDE_PX}px is taken at the scale that fits, and the result says so.
 
-context:true also captures the canvas around the target, to check how it sits among its neighbours; it needs nodeId or key. margin is the pixels added on each side (default 10% of the target's longest side, clamped to 80–160).
-
-Returns a PNG image.`,
+context:true also captures the canvas around the target, to check how it sits among its neighbours. margin is the pixels added on each side (default 10% of the target's longest side, clamped to 80–160).`,
         inputSchema: {
           nodeId: z
             .string()
             .optional()
             .describe(
-              "Id of the node to screenshot (from a render handle's .id), on any page. Omit both nodeId and key to capture the whole page.",
+              "Id of the node to screenshot (from a render handle's .id), on any page; a page's id captures the whole page. Pass nodeId or key.",
             ),
           key: z
             .string()
             .optional()
             .describe(
-              "Key of the node to screenshot, as authored via a node's `key` prop. Mutually exclusive with nodeId.",
+              "Key of the node to screenshot, as authored via a node's `key` prop, on the session's working page. Pass nodeId or key.",
             ),
-          context: z
-            .boolean()
-            .optional()
-            .describe("Also capture the canvas around the target. Needs nodeId or key."),
+          context: z.boolean().optional().describe("Also capture the canvas around the target."),
           margin: z
             .number()
             .optional()
@@ -738,7 +743,7 @@ Returns a PNG image.`,
             .string()
             .optional()
             .describe(
-              "The session handle your figma_execute_code reply named. A key and the whole-page capture use that session's working page; omit it to start a new session on the page showing. A nodeId capture ignores it.",
+              "The session handle your figma_execute_code reply named: a key is looked up on its working page. Omit it to start a new session on the page showing.",
             ),
         },
         handler: async (
@@ -748,7 +753,7 @@ Returns a PNG image.`,
             fileKey,
             session,
             ...target
-          }: ScreenshotOptions & {
+          }: ScreenshotInputs & {
             intent?: string;
             document?: string;
             fileKey?: string;
@@ -774,92 +779,27 @@ Returns a PNG image.`,
           const targetSession = sessionParam(session);
           if (targetSession === "invalid")
             return sessionReply("omit session to start a new one on the page showing");
-          const inputError = screenshotInputError(target);
-          if (inputError) {
+          const request = screenshotRequest(target, { nodeId: "nodeId", key: "key" });
+          if (typeof request === "string") {
             call.reject({ field: "(root)", rule: "screenshot_target" });
             return retryableToolReply(
-              `get_screenshot: ${inputError} This is NOT a failure: correct the arguments and retry.`,
+              `get_screenshot: ${request} This call did not run. This is NOT a failure: correct the arguments and retry.`,
             );
           }
-          const progress = startCallProgress(extra, checkInAt);
-          try {
-            return await answeringExpectedFailures(call, extra, {}, async () => {
-              const located = await pluginCallTarget(
-                runtime,
-                call,
-                {},
-                extra,
-                {
-                  intent: callIntent.intent,
-                  document: targetDocument,
-                  fileKey: targetFileKey,
-                  // A node id needs no session (capturePluginScreenshot), so a cleared one mustn't block it.
-                  session: target.nodeId === undefined ? targetSession : null,
-                },
-                progress,
-              );
-              if ("reply" in located) return located.reply;
-              const owned = ownedBy(located.link);
-              return runUntilCheckIn(
-                runtime,
-                "get_screenshot",
-                call,
-                extra,
-                progress,
-                located,
-                {},
-                async (signal): Promise<PluginRunEnd<CodeModeFacts>> => {
-                  const outcome = await capturePluginScreenshot(runtime.bridge, located, target, {
-                    signal,
-                    ...WITHDRAW_BEHIND_CANCELLED_RUN,
-                  });
-                  if (outcome.kind === "not-granted")
-                    return notGrantedEnd(owned, located, outcome.reason, outcome.session);
-                  if (outcome.kind === "session-not-found")
-                    return {
-                      reply: {
-                        isError: true,
-                        content: [
-                          { type: "text", text: sessionNotFoundText(outcome.session, "mcp") },
-                        ],
-                      },
-                      session: null,
-                      facts: { ...owned, outcome: "not_run", failure: "session_not_found" },
-                    };
-                  const reply = outcome.reply;
-                  const facts: CodeModeFacts = { ...owned, outcome: "captured" };
-                  // Named on a failure too: a missed key leaves the session, and its working page, usable.
-                  const ran = [ranIn(located.document)];
-                  if (outcome.session) ran.push(usedSession(outcome.session));
-                  if ("errors" in reply)
-                    return {
-                      reply: {
-                        content: [{ type: "text", text: [...ran, reply.errors].join("\n") }],
-                        isError: true,
-                      },
-                      session: outcome.session,
-                      facts: { ...facts, failure: "screenshot_failed" },
-                    };
-                  return {
-                    reply: {
-                      content: [
-                        { type: "text", text: ran.join("\n") },
-                        { type: "image", data: reply.image, mimeType: "image/png" },
-                      ],
-                      structuredContent: capturedScreenshotOutput(
-                        located.document,
-                        outcome.session,
-                      ),
-                    },
-                    session: outcome.session,
-                    facts,
-                  };
-                },
-              );
-            });
-          } finally {
-            await progress.stop();
-          }
+          return runScriptCall(
+            runtime,
+            call,
+            extra,
+            {},
+            checkInAt,
+            {
+              intent: callIntent.intent,
+              document: targetDocument,
+              fileKey: targetFileKey,
+              session: targetSession,
+            },
+            { kind: "screenshot", request },
+          );
         },
       },
       observe,
@@ -1058,7 +998,7 @@ const AWAIT_EXECUTION_DESCRIPTION =
   `calls answer within about ${MCP_CHECK_IN_MS / 1000} seconds; a run still going then keeps going, ` +
   "and the reply names a run handle, how long Figma has been quiet and its oldest pending call " +
   "instead of the result. Pass the handle here to get exactly the reply the original call would have " +
-  "returned: the code's result and console, or the screenshot image. A run still going after another " +
+  "returned: the code's result and console, and any screenshots it took. A run still going after another " +
   `${MCP_CHECK_IN_MS / 1000} seconds gets its status again: await again, or pass cancel: true. A result ` +
   "can be fetched again until it expires, 10 minutes after the run finished.";
 
@@ -1096,17 +1036,12 @@ function unknownRunText(handle: string): string {
 /** An await of a run whose result was dropped: what is left to read instead. */
 function goneRunText(
   handle: string,
-  {
-    reason,
-    kind,
-    session,
-  }: { reason: "expired" | "evicted"; kind: DetachedRunKind; session: SessionHandle | null },
+  { reason, session }: { reason: "expired" | "evicted"; session: SessionHandle | null },
 ): string {
   const lead =
     reason === "expired"
       ? `Result expired: run ${handle} finished, and its result is kept only 10 minutes after that.`
       : `Result evicted: run ${handle} finished, and its result was dropped to make room for newer ones.`;
-  if (kind === "screenshot") return `${lead} Take the screenshot again.`;
   return session
     ? `${lead} Session ${session} may still contain the latest returned value in session.last: pass ` +
         `it as session to figma_execute_code and return session.last.`

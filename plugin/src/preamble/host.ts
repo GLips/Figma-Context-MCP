@@ -43,8 +43,8 @@ export interface FlcmHost {
    */
   getSession(initialize: () => Record<string, unknown>): Record<string, unknown>;
   /**
-   * The page the run's session works on, kept by the host beside the session so a screenshot naming
-   * the session resolves against it too. The host sets it to the page showing as it creates the session.
+   * The page the run's session works on, kept by the host beside the session so the session's next
+   * run starts there. The host sets it to the page showing as it creates the session.
    */
   workingPage(): PageSummary;
   /** Point the session's work at another page. Never moves the person's view. */

@@ -22,8 +22,8 @@ export interface AgentSession {
   /** Built by the server-shipped preamble on the session's first run (FlcmHost.getSession). */
   store: Record<string, unknown> | undefined;
   /**
-   * The page the session works on: where its runs render and search by default, and where a
-   * screenshot naming it looks (preamble/working-page.ts). The page showing when it was created,
+   * The page the session works on: where its runs render, and where they search and screenshot
+   * keys by default (preamble/working-page.ts). The page showing when it was created,
    * until a page verb points it elsewhere; never the page the person moves on to.
    */
   workingPage: PageSummary;
@@ -91,16 +91,6 @@ export function createAgentSessions({
       sessions.delete(handle);
       sessions.set(handle, held);
       return { kind: "admitted", session: held };
-    },
-
-    /**
-     * A screenshot admitted with `session` settled. It never changes the store, so nothing is measured
-     * and its own budget is a run's to enforce, where the agent can be told. The total is checked on
-     * stored sizes, so screenshots that only ever create sessions still can't grow past it.
-     */
-    unpin(session: AgentSession): void {
-      session.pins--;
-      evictOverTotalBudget();
     },
 
     /**

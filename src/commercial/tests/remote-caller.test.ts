@@ -110,20 +110,27 @@ describe("a non-loopback bind", () => {
 
 describe("a loopback bind", () => {
   it("grants the operator's plugin, as it always has", async () => {
-    request.mockResolvedValue({ type: "SCREENSHOT_RESULT", image: "AQ==" });
+    request.mockResolvedValue({
+      type: "EXECUTE_CODE_RESULT",
+      resultJson: "null",
+      console: [],
+      errors: null,
+      documentChanged: false,
+      images: ["AQ=="],
+    });
     const client = await connect("127.0.0.1", {});
 
     const result = await client.request(
       {
         method: "tools/call",
-        params: { name: "get_screenshot", arguments: { intent: "Test run" } },
+        params: { name: "get_screenshot", arguments: { intent: "Test run", nodeId: "1:2" } },
       },
       CallToolResultSchema,
     );
     expect(result.isError).toBeUndefined();
     expect(request).toHaveBeenCalledWith(
       TEST_PLUGIN_LINK,
-      expect.objectContaining({ type: "SCREENSHOT" }),
+      expect.objectContaining({ type: "EXECUTE_CODE" }),
       expect.any(String),
       expect.anything(),
     );

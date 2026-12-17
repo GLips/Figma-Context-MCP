@@ -41,18 +41,15 @@ export function parseRunHandle(raw: string): RunHandle | null {
 /** MCP Tasks' status vocabulary. */
 export type DetachedRunStatus = "working" | "completed" | "failed" | "cancelled";
 
-/** What a run ends with: the reply its tool returns, and the session it ran in (none for a capture by node id). */
+/** What a run ends with: the reply its tool returns, and the session it ran in . */
 export interface DetachedRunOutcome {
   reply: CallToolResult;
   session: SessionHandle | null;
 }
 
-export type DetachedRunKind = "code" | "screenshot";
-
 interface WorkingRun<Run> {
   handle: RunHandle;
   scope: object;
-  kind: DetachedRunKind;
   run: Run;
   finished: Promise<DetachedRunOutcome>;
   cancelRequested: boolean;
@@ -60,7 +57,6 @@ interface WorkingRun<Run> {
 
 interface FinishedRun {
   status: Exclude<DetachedRunStatus, "working">;
-  kind: DetachedRunKind;
   scope: object;
   outcome: DetachedRunOutcome;
   completedAt: number;
@@ -70,7 +66,6 @@ interface FinishedRun {
 /** A finished run whose result is gone: what an await of it can still say. */
 interface RunTombstone {
   scope: object;
-  kind: DetachedRunKind;
   session: SessionHandle | null;
   reason: "expired" | "evicted";
 }
@@ -120,17 +115,11 @@ export class DetachedRunRegistry<Run> {
   }
 
   /** Take over a run no call waits on any longer. Its outcome is kept once `finished` settles. */
-  detach(
-    scope: object,
-    kind: DetachedRunKind,
-    run: Run,
-    finished: Promise<DetachedRunOutcome>,
-  ): RunHandle {
+  detach(scope: object, run: Run, finished: Promise<DetachedRunOutcome>): RunHandle {
     const handle = mintRunHandle();
     const entry: WorkingRun<Run> = {
       handle,
       scope,
-      kind,
       run,
       finished,
       cancelRequested: false,
@@ -162,8 +151,8 @@ export class DetachedRunRegistry<Run> {
       return { state: "finished", status: finished.status, outcome: finished.outcome };
     const tombstone = this.tombstones.get(handle);
     if (tombstone?.scope === scope) {
-      const { kind, session, reason } = tombstone;
-      return { state: "gone", kind, session, reason };
+      const { session, reason } = tombstone;
+      return { state: "gone", session, reason };
     }
     return { state: "unknown" };
   }
@@ -178,7 +167,6 @@ export class DetachedRunRegistry<Run> {
     const bytes = replyBytes(outcome.reply);
     this.finished.set(entry.handle, {
       status,
-      kind: entry.kind,
       scope: entry.scope,
       outcome,
       completedAt: this.now(),
@@ -210,7 +198,6 @@ export class DetachedRunRegistry<Run> {
     this.resultBytes -= finished.bytes;
     this.tombstones.set(handle, {
       scope: finished.scope,
-      kind: finished.kind,
       session: finished.outcome.session,
       reason,
     });

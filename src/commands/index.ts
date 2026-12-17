@@ -1,5 +1,6 @@
 import type { Command } from "cleye";
 import { executeCommand } from "~/commercial/commands/execute.js";
+import { screenshotCommand } from "~/commercial/commands/screenshot.js";
 import { pairCommand } from "~/commercial/commands/pair.js";
 import { referenceCommand } from "~/commercial/commands/reference.js";
 import { replyCommand } from "~/commercial/commands/reply.js";
@@ -17,6 +18,7 @@ export const CLI_COMMANDS: Command[] = [
   replyCommand,
   watchCommand,
   executeCommand,
+  screenshotCommand,
   referenceCommand,
   uploadCommand,
   pairCommand,
@@ -101,12 +103,11 @@ export const MCP_TOOL_CLI_COUNTERPARTS: Record<string, CliCounterpart> = {
     figmaRest: true,
   },
   get_screenshot: {
-    command: "execute",
+    command: "screenshot",
     inputs: {
       intent: "--intent",
       document: "--document",
       fileKey: "--file-key",
-      // The screenshot runs in the run's session: the one --session names, or the fresh one it got.
       session: "--session",
       nodeId: "--node-id",
       key: "--key",

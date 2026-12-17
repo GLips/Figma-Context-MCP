@@ -12,7 +12,7 @@ import type { CallDocument, PluginBridge } from "~/commercial/plugin-bridge/brid
 import { unsubmittedWaitText } from "~/commercial/plugin-bridge/call-wait.js";
 import { PLUGIN_ANSWER_MS } from "~/commercial/plugin-bridge/run-ledger.js";
 import { runCheckInText } from "~/commercial/plugin-bridge/run-outcome-text.js";
-import type { DetachedRunKind, DetachedRunOutcome, RunHandle } from "./detached-runs.js";
+import type { DetachedRunOutcome, RunHandle } from "./detached-runs.js";
 import { workingRunOutput } from "./plugin-run-output.js";
 
 /**
@@ -30,7 +30,6 @@ export const CHECKED_IN_BEFORE_SENDING = Symbol("checked in before sending");
 /** One plugin run as an MCP tool holds it: it runs to its end whatever becomes of the call waiting. */
 export interface PluginRun<Facts> {
   executionId: ExecutionId;
-  kind: DetachedRunKind;
   bridge: PluginBridge;
   document: CallDocument;
   /** When the tool call that started it began: the first check-in counts from here. */
@@ -50,11 +49,10 @@ export interface PluginRun<Facts> {
 export function launchPluginRun<Facts>(
   {
     executionId,
-    kind,
     bridge,
     document,
     startedAt,
-  }: Pick<PluginRun<Facts>, "executionId" | "kind" | "bridge" | "document" | "startedAt">,
+  }: Pick<PluginRun<Facts>, "executionId" | "bridge" | "document" | "startedAt">,
   callerSignal: AbortSignal,
   start: (signal: AbortSignal) => Promise<PluginRunEnd<Facts>>,
 ): PluginRun<Facts> {
@@ -69,7 +67,6 @@ export function launchPluginRun<Facts>(
   ended.catch(() => {});
   return {
     executionId,
-    kind,
     bridge,
     document,
     startedAt,
@@ -147,12 +144,8 @@ async function endedWithin<Facts>(
 }
 
 /** The reply for a call that checked in before its run was sent: nothing ran. */
-export function neverSentReply(
-  kind: DetachedRunKind,
-  document: CallDocument,
-  elapsedMs: number,
-): CallToolResult {
-  const wait = { kind: "sending", fileName: document.fileName, subject: kind } as const;
+export function neverSentReply(document: CallDocument, elapsedMs: number): CallToolResult {
+  const wait = { kind: "sending", fileName: document.fileName } as const;
   return {
     content: [
       {
@@ -174,7 +167,6 @@ export function checkedInReply<Facts>(
 ): CallToolResult {
   const now = Date.now();
   const status = runCheckInText({
-    payloadType: run.kind === "screenshot" ? "SCREENSHOT" : "EXECUTE_CODE",
     elapsedMs: now - run.startedAt,
     state: run.bridge.runState(run.executionId),
     now,

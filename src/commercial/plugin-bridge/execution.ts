@@ -2,11 +2,7 @@
  * SPDX-License-Identifier: LicenseRef-Framelink-Commercial
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
-import type {
-  ExecuteCodeResult,
-  NotGrantedReason,
-  ScreenshotResult,
-} from "@framelink/plugin/protocol";
+import type { ExecuteCodeResult, NotGrantedReason } from "@framelink/plugin/protocol";
 import type { PluginBridgeRuntime } from "./index.js";
 import {
   BridgeRequestError,
@@ -22,6 +18,8 @@ import { FigmaPausedError } from "./figma-paused.js";
 import { mintSessionHandle, type SessionHandle } from "./session-handle.js";
 import { uploadHandlesNamedIn } from "./media-intake.js";
 import { writeRefusalText, type WriteRefusal } from "../entitlement/write-authorization.js";
+import { screenshotCode, type ScreenshotRequest } from "./screenshot-request.js";
+import type { ExecutionCharge } from "../entitlement/write-meter.js";
 
 // A script executes exactly once — images arrive mid-run (PluginBridge.serveChannelRequest) — and
 // its reply is the whole story. `documentChanged` is the server's to meter, never a field the agent
@@ -49,10 +47,23 @@ export interface PluginCallTarget {
   session: SessionHandle | null;
 }
 
+/**
+ * What a run executes: the agent's code, or a screenshot (get_screenshot, the CLI `screenshot`), whose
+ * code the server writes itself from the request.
+ */
+export type PluginScript =
+  | { kind: "code"; code: string }
+  | { kind: "screenshot"; request: ScreenshotRequest };
+
+/** What a run's code reported, as text: its PNGs are kept apart, so no base64 lands in a result's text. */
+export type ExecutedReply = Omit<ExecuteCodeResult, "type" | "documentChanged" | "images">;
+
 export type ExecutionOutcome =
   | {
       kind: "executed";
-      reply: Omit<ExecuteCodeResult, "type" | "documentChanged">;
+      reply: ExecutedReply;
+      /** The PNGs flcm.screenshot took, base64, in order. */
+      images: string[];
       /** The session the run used, for the agent to pass back. */
       session: SessionHandle;
     }
@@ -95,12 +106,13 @@ export async function executePluginCode(
     readAssetFile,
   }: Pick<PluginBridgeRuntime, "bridge" | "writeMeter" | "readAssetFile">,
   { executionId, intent, link, document, session: namedSession }: PluginCallTarget,
-  code: string,
+  script: PluginScript,
   // The caller's waiting policy (what to do behind a blocker) rides through untouched.
   { figma, ...watch }: Pick<ChannelRunContext, "figma"> & { signal?: AbortSignal } & RunWatch = {
     figma: null,
   },
 ): Promise<ExecutionOutcome> {
+  const code = script.kind === "code" ? script.code : screenshotCode(script.request);
   // The upload grant comes from the code as submitted here, by the trusted caller — never from the
   // plugin, which executes the code and so could otherwise name any handle it has seen.
   const runContext: ChannelRunContext = {
@@ -109,14 +121,19 @@ export async function executePluginCode(
     uploadHandles: uploadHandlesNamedIn(code),
     readAssetFile,
   };
-  const admission = await writeMeter.authorize(link, executionId);
-  if (admission.kind === "refused")
-    return {
-      kind: "refused",
-      refusal: admission.refusal,
-      message: writeRefusalText(admission.refusal, writeMeter.framelinkApiUrl),
-    };
-  const { charge } = admission;
+  // A screenshot's code is the server's own and only looks, so it needs no Write allowance: it keeps
+  // working once the allowance is spent. An agent's code can't be known not to write before it runs.
+  let charge: ExecutionCharge | null = null;
+  if (script.kind === "code") {
+    const admission = await writeMeter.authorize(link, executionId);
+    if (admission.kind === "refused")
+      return {
+        kind: "refused",
+        refusal: admission.refusal,
+        message: writeRefusalText(admission.refusal, writeMeter.framelinkApiUrl),
+      };
+    charge = admission.charge;
+  }
   // A taken handle is refused before the plugin admits the run, so resubmitting this execution id
   // with a fresh handle never runs the code twice. Every other refusal is final: NOT_GRANTED can
   // arrive after the plugin queued the run.
@@ -142,15 +159,15 @@ export async function executePluginCode(
         // Only the bridge's proof that the run never started clears it. The last phase heard is no
         // proof: a run can start executing while its "running" status is held behind a blocked thread.
         if (error instanceof BridgeRequestError && error.outcome === "unconfirmed") {
-          charge.lost({ mayHaveRun: true });
+          charge?.lost({ mayHaveRun: true });
           throw new ExecutionReplyLostError(error, session.handle);
         }
-        charge.lost({ mayHaveRun: false });
+        charge?.lost({ mayHaveRun: false });
         throw error;
       });
     if (reply.type === "EXECUTE_CODE_RESULT") {
-      const { documentChanged, console } = reply;
-      charge.replied(documentChanged);
+      const { documentChanged, console, images } = reply;
+      charge?.replied(documentChanged);
       const errors =
         reply.errors !== null && documentChanged
           ? `${reply.errors}\n${FAILED_RUN_KEPT_CHANGES}`
@@ -159,11 +176,12 @@ export async function executePluginCode(
       return {
         kind: "executed",
         reply: "result" in reply ? { result: reply.result, console, errors } : { console, errors },
+        images,
         session: session.handle,
       };
     }
     if (reply.type === "SESSION_HANDLE_TAKEN" && attempt < SESSION_MINT_ATTEMPTS) continue;
-    charge.lost({ mayHaveRun: false });
+    charge?.lost({ mayHaveRun: false });
     if (reply.type === "NOT_GRANTED") return { kind: "not-granted", reason: reply.reason };
     if (reply.type === "FIGMA_PAUSED")
       throw new FigmaPausedError(reply.pausedMs, document.fileName);
@@ -172,63 +190,5 @@ export async function executePluginCode(
     throw new Error(
       `The Figma plugin refused ${SESSION_MINT_ATTEMPTS} fresh session handles in a row as already taken, so nothing ran. Reopen the Framelink plugin, then retry.`,
     );
-  }
-}
-
-/**
- * A capture by node id needs no session. A key, or the whole page, is resolved on a session's working
- * page: the call's own, or a fresh one minted here, which starts on the page the person is viewing
- * and which the outcome names so the agent can keep working there. A reply lost after sending drops a
- * fresh handle unnamed; that session holds only its working page, so nothing of the agent's is lost.
- */
-export async function capturePluginScreenshot(
-  bridge: PluginBridgeRuntime["bridge"],
-  { executionId, intent, link, document, session: namedSession }: PluginCallTarget,
-  {
-    nodeId,
-    key,
-    ...options
-  }: { nodeId?: string; key?: string; scale?: number; context?: boolean; margin?: number },
-  watch: { signal?: AbortSignal } & RunWatch = {},
-): Promise<
-  | { kind: "captured"; reply: ScreenshotResult; session: SessionHandle | null }
-  | { kind: "not-granted"; reason: NotGrantedReason; session: SessionHandle | null }
-  | { kind: "session-not-found"; session: SessionHandle }
-> {
-  // A taken fresh handle is refused before the plugin queues the capture, so retrying is safe.
-  for (let attempt = 1; ; attempt++) {
-    const session =
-      nodeId !== undefined
-        ? null
-        : namedSession
-          ? { handle: namedSession, create: false }
-          : { handle: mintSessionHandle(), create: true };
-    const capture = session
-      ? { session, ...(key === undefined ? {} : { key }) }
-      : { nodeId: nodeId! };
-    const reply = await bridge.submitRun(
-      link,
-      { type: "SCREENSHOT", intent, documentId: document.documentId, capture, ...options },
-      executionId,
-      watch,
-    );
-    if (reply.type === "SESSION_HANDLE_TAKEN" && attempt < SESSION_MINT_ATTEMPTS) continue;
-    if (reply.type === "FIGMA_PAUSED")
-      throw new FigmaPausedError(reply.pausedMs, document.fileName);
-    if (reply.type === "SESSION_NOT_FOUND") {
-      if (!session)
-        throw new Error(
-          "The Figma plugin answered a screenshot by node id as if it named a session, so nothing was captured. Retry; if it repeats, reopen the Framelink plugin.",
-        );
-      return { kind: "session-not-found", session: session.handle };
-    }
-    // Refused at dequeue, a fresh session was already created: named, so the agent can still use it.
-    if (reply.type === "NOT_GRANTED")
-      return { kind: "not-granted", reason: reply.reason, session: session?.handle ?? null };
-    if (reply.type === "SESSION_HANDLE_TAKEN")
-      throw new Error(
-        `The Figma plugin refused ${SESSION_MINT_ATTEMPTS} fresh session handles in a row as already taken, so no screenshot was taken. Reopen the Framelink plugin, then retry.`,
-      );
-    return { kind: "captured", reply, session: session?.handle ?? null };
   }
 }
