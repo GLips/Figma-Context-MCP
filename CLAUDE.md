@@ -15,7 +15,7 @@ It runs as a long-lived local process on user machines holding a user's Figma to
 
 `pnpm run` for full list of commands.
 
-In dev (`pnpm dev`), the server rebuilds and restarts on a source change and installs its plugin build where Figma loads it, the same folder users import; the live probes install their checkout's build there too. Never ask for a server restart or a plugin re-import before testing live. Only a change to the plugin's own code (not the preamble, which ships with each run) needs the plugin closed and reopened, and the skew refusal says so.
+In dev (`pnpm dev`), the server rebuilds and restarts on a source change and installs its plugin build where Figma loads it, the same folder users import; the live probes install their checkout's build there too. Never ask for a server restart or a plugin re-import before testing live. The preamble ships with each run, so a change to it needs nothing. A change to the plugin's own code reaches Figma only when the plugin is closed and reopened: a protocol change is refused with a skew message until then, and any other change runs the old code meanwhile, which only the live probes refuse (they check the plugin runs the build they installed).
 
 ## Architecture
 
