@@ -91,6 +91,7 @@ const SCENE_SOURCE: Partial<Record<SnapshotField, SceneFieldName>> = {
   strokes: "strokes",
   effects: "effects",
   annotations: "annotations",
+  devStatus: "devStatus",
   variableModes: "explicitVariableModes",
   exportSettings: "exportSettings",
   text: "characters",

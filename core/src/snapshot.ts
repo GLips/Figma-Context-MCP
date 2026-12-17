@@ -459,6 +459,16 @@ export interface SnapshotExportSetting {
   suffix?: string;
 }
 
+/**
+ * A node's Dev Mode handoff mark ("Ready for dev" or "Completed") and the designer's optional
+ * note. Figma marks only a node directly under a page or section. Both producers leave it absent
+ * when the node is unmarked (REST's `NONE`, the plugin's `null`) and drop an empty note.
+ */
+export interface SnapshotDevStatus {
+  type: "READY_FOR_DEV" | "COMPLETED";
+  description?: string;
+}
+
 export interface SnapshotAnnotation {
   text?: string;
   category?: string;
@@ -481,6 +491,7 @@ export interface NodeSnapshot {
   blendMode?: string;
   constraints?: { horizontal: string; vertical: string };
   annotations?: SnapshotAnnotation[];
+  devStatus?: SnapshotDevStatus;
   /** The modes this node sets itself, never the ones it inherits. Absent when it sets none. */
   variableModes?: SnapshotVariableMode[];
   /** The node's export presets, in their panel order. Absent or empty when it has none. */

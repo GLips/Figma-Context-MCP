@@ -4,6 +4,10 @@
     "name": "Card",
     "type": "FRAME",
     "visible": true,
+    "devStatus": {
+      "type": "READY_FOR_DEV",
+      "description": "New total row"
+    },
     "absoluteBoundingBox": {
       "x": 0,
       "y": 0,

@@ -68,6 +68,12 @@ function renderNode(
   if (node.name !== undefined) parts.push(quote(node.name));
   parts.push(`#${node.id}`);
   if (node.template !== undefined) parts.push(`template=${node.template}`);
+  // Bare when unannotated (`devStatus=READY_FOR_DEV`); with the designer's note, the whole record as JSON.
+  if (node.devStatus !== undefined) {
+    parts.push(
+      `devStatus=${node.devStatus.description === undefined ? node.devStatus.type : JSON.stringify(node.devStatus)}`,
+    );
+  }
 
   // Order chosen to put high-signal properties first
   if (node.width !== undefined) parts.push(`width=${renderStyleValue(node.width)}`);

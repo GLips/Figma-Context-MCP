@@ -21,6 +21,10 @@
       "strokeWeight": 1,
       "strokeAlign": "OUTSIDE",
       "opacity": 0.9,
+      "devStatus": {
+        "type": "READY_FOR_DEV",
+        "description": "New total row"
+      },
       "cornerRadius": 8,
       "exportSettings": [
         {

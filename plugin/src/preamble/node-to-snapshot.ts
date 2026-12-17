@@ -207,6 +207,8 @@ type SceneNodeVariables = {
 
 export interface SceneNodeLike {
   readonly annotations?: readonly SceneAnnotation[];
+  /** Null when unmarked. */
+  readonly devStatus?: { readonly type: "READY_FOR_DEV" | "COMPLETED"; readonly description?: string } | null;
   /** Collection id → mode id, for the collections this node sets itself. */
   readonly explicitVariableModes?: { readonly [collectionId: string]: string };
   readonly exportSettings?: readonly SnapshotExportSetting[];
@@ -619,6 +621,11 @@ async function sceneSubtreeToSnapshot(
     ? await decodeVariableModes(fields.explicitVariableModes, resolveToken) : undefined;
   const snapshot: NodeSnapshot = withoutAbsentFields({
     annotations: decodeAnnotations(fields.annotations, annotationCategories),
+    devStatus: fields.devStatus
+      ? fields.devStatus.description
+        ? { type: fields.devStatus.type, description: fields.devStatus.description }
+        : { type: fields.devStatus.type }
+      : undefined,
     variableModes: modes,
     // A page's presets are left out with its modes: a page is never a write's node.
     exportSettings: type === "PAGE" ? undefined : snapshotExportSettings(fields.exportSettings),

@@ -16,6 +16,10 @@
       },
       "opacity": 0.9,
       "borderRadius": "8px",
+      "devStatus": {
+        "type": "READY_FOR_DEV",
+        "description": "New total row"
+      },
       "exportSettings": [
         {
           "format": "png"

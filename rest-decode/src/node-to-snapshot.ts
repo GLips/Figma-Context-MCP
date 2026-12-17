@@ -1,8 +1,15 @@
-import type { Node as FigmaDocumentNode, Paint, Effect, Style } from "@figma/rest-api-spec";
+import type {
+  DevStatusTrait,
+  Node as FigmaDocumentNode,
+  Paint,
+  Effect,
+  Style,
+} from "@figma/rest-api-spec";
 import type {
   NodeSnapshot,
   SnapshotComponentPropertyDefinition,
   SnapshotComponentPropertyValue,
+  SnapshotDevStatus,
   SnapshotGridTrack,
   SnapshotNodeVariableField,
   SnapshotNodeVariables,
@@ -58,6 +65,7 @@ type RawStructuralFields = Partial<
     | "overrides"
     | "gridColumnTracks"
     | "gridRowTracks"
+    | "devStatus"
   >
 > & {
   /** REST spells a grid's tracks as CSS, folding equal ones into repeat()/minmax(). */
@@ -172,6 +180,7 @@ function restSubtreeToSnapshot(
     explicitVariableModes?: Record<string, string>;
     exportSettings?: NonNullable<NodeSnapshot["exportSettings"]>;
     targetAspectRatio?: { x: number; y: number };
+    devStatus?: DevStatusTrait["devStatus"];
     /** REST carries a TEXT's auto-resize on its base style; the plugin has it on the node. */
     style?: { textAutoResize?: NodeSnapshot["textAutoResize"] };
   };
@@ -202,6 +211,7 @@ function restSubtreeToSnapshot(
     type: node.type,
     visible: raw.visible,
     locked: raw.locked,
+    devStatus: decodeDevStatus(raw.devStatus),
     blendMode: raw.blendMode,
     constraints: raw.constraints && decodeConstraints(raw.constraints),
     componentPropertyReferences: raw.componentPropertyReferences,
@@ -322,6 +332,14 @@ function decodeConstraints({
     horizontal: CONSTRAINT_WORDS[horizontal] ?? horizontal,
     vertical: CONSTRAINT_WORDS[vertical] ?? vertical,
   };
+}
+
+/** REST states an unmarked node as `NONE`, which the snapshot leaves absent, as the plugin's `null`. */
+function decodeDevStatus(wire: DevStatusTrait["devStatus"]): SnapshotDevStatus | undefined {
+  if (!wire || wire.type === "NONE") return undefined;
+  return wire.description
+    ? { type: wire.type, description: wire.description }
+    : { type: wire.type };
 }
 
 function decodeVariableModes(

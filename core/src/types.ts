@@ -1,4 +1,9 @@
-import type { DepthCutCounts, NodeSnapshot, SnapshotAnnotation } from "./snapshot.js";
+import type {
+  DepthCutCounts,
+  NodeSnapshot,
+  SnapshotAnnotation,
+  SnapshotDevStatus,
+} from "./snapshot.js";
 import type { SimplifiedTextStyle, StyledTextStyle, TextRun } from "./transformers/text.js";
 import type { NodeGeometry, SimplifiedLayout } from "./transformers/layout.js";
 import type { SimplifiedFill } from "./transformers/style.js";
@@ -211,6 +216,7 @@ export interface SimplifiedNode extends NodeGeometry {
     y?: "top" | "center" | "bottom" | "stretch" | "scale";
   };
   annotations?: SnapshotAnnotation[];
+  devStatus?: SnapshotDevStatus;
   /**
    * Collection → mode, for each collection this node sets a mode for. Only the node that sets it
    * carries the field: its children inherit and say nothing. Each side is a name, or an id where

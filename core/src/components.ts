@@ -490,13 +490,14 @@ const PARENT_RELATIVE_KEYS = [
 
 /**
  * A definition root's words no instance of it shows on its own root: where the definition sits on
- * its page, and what belongs to that one node (its comments, annotations, lock).
+ * its page, and what belongs to that one node (its comments, annotations, Dev Mode mark, lock).
  */
 const DEFINITION_ONLY_KEYS = new Set([
   "type",
   "artboard",
   "comments",
   "annotations",
+  "devStatus",
   "locked",
   ...PARENT_RELATIVE_KEYS,
 ]);

@@ -40,7 +40,7 @@ const AUTO_LAYOUT = [
 ] as const;
 const FRAME = [
   ...SHAPE, ...AUTO_LAYOUT, "overflowDirection", ...PER_SIDE_STROKE, "cornerRadius", ...PER_CORNER,
-  "gridStyleId", "children",
+  "gridStyleId", "devStatus", "children",
 ] as const;
 const TEXT_BODY = ["characters", "textAlignHorizontal", "textAlignVertical", "textStyleId"] as const;
 const GROUP = [
@@ -67,10 +67,10 @@ export const SCENE_FIELDS_BY_TYPE = {
   SLOT: FRAME,
   GROUP,
   TRANSFORM_GROUP: GROUP,
-  COMPONENT_SET: [...SHAPE, ...AUTO_LAYOUT, ...PER_SIDE_STROKE, "cornerRadius", ...PER_CORNER, "gridStyleId", "children", "key", "description", "componentPropertyDefinitions"],
+  COMPONENT_SET: [...SHAPE, ...AUTO_LAYOUT, ...PER_SIDE_STROKE, "cornerRadius", ...PER_CORNER, "gridStyleId", "devStatus", "children", "key", "description", "componentPropertyDefinitions"],
   COMPONENT: [...FRAME, "key", "description", "componentPropertyDefinitions"],
   INSTANCE: [...FRAME, "isExposedInstance", "componentProperties", "overrides"],
-  SLIDE: [...SHAPE, ...AUTO_LAYOUT, ...PER_SIDE_STROKE, "cornerRadius", ...PER_CORNER, "gridStyleId", "children"],
+  SLIDE: [...SHAPE, ...AUTO_LAYOUT, ...PER_SIDE_STROKE, "cornerRadius", ...PER_CORNER, "gridStyleId", "devStatus", "children"],
   BOOLEAN_OPERATION: [...without(SHAPE, "annotations", "constraints"), "cornerRadius", "children"],
   VECTOR: [...SHAPE, "cornerRadius", "vectorPaths"],
   STAR: [...SHAPE, "cornerRadius"],
@@ -88,7 +88,7 @@ export const SCENE_FIELDS_BY_TYPE = {
   CONNECTOR: [...SIZE, "blendMode", "rotation", ...STROKE, "opacity", "cornerRadius", "strokeStyleId"],
   SHAPE_WITH_TEXT: [...SIZE, "blendMode", "rotation", "fills", ...STROKE, "opacity", "cornerRadius", "fillStyleId", "strokeStyleId"],
   CODE_BLOCK: [...SIZE, "blendMode", "opacity"],
-  SECTION: [...SIZE, "targetAspectRatio", "fills", ...STROKE, "cornerRadius", ...PER_CORNER, "fillStyleId", "strokeStyleId", "children"],
+  SECTION: [...SIZE, "devStatus", "targetAspectRatio", "fills", ...STROKE, "cornerRadius", ...PER_CORNER, "fillStyleId", "strokeStyleId", "children"],
   WIDGET: PLAIN,
   EMBED: PLAIN,
   LINK_UNFURL: PLAIN,

@@ -355,6 +355,7 @@ export const NODE_WORD_DISPOSITIONS: DispositionsFor<keyof SimplifiedNode> = {
   readOnlySource: "record",
   elided: "record",
   comments: "record",
+  devStatus: "record",
   template: { refuse: "this is a compressed template reference; read the expanded node with flcm.get" },
   strokeDashes: { refuse: "flcm strokes are solid and have no dash pattern" },
   name: "author", locked: "author", visible: "author", opacity: "author", mixBlendMode: "author", exportSettings: "author",

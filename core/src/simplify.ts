@@ -489,6 +489,7 @@ function extractComponent(
   }
 
   if (node.annotations?.length) result.annotations = node.annotations;
+  if (node.devStatus) result.devStatus = node.devStatus;
   if (node.variableModes?.length) {
     result.variableModes = Object.fromEntries(
       node.variableModes.map((m) => [m.collectionName ?? m.collectionId, m.modeName ?? m.modeId]),

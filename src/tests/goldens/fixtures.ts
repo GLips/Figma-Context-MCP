@@ -79,6 +79,7 @@ const plainFrame = fileResponse("Plain Frame", [
     layoutSizingVertical: "FIXED",
     cornerRadius: 8,
     opacity: 0.9,
+    devStatus: { type: "READY_FOR_DEV", description: "New total row" },
     // REST states every preset whole: 1× and an empty suffix are defaults the read leaves out.
     exportSettings: [
       { format: "PNG", suffix: "", constraint: { type: "SCALE", value: 1 } },
