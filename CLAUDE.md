@@ -86,6 +86,7 @@ The server supports two transports (configured in `src/server.ts`):
 
 - `FIGMA_API_KEY` or `--figma-api-key` — Personal Access Token
 - `FIGMA_OAUTH_TOKEN` or `--figma-oauth-token` — OAuth Bearer token
+- `FIGMA_API_BASE_URL` or `--figma-api-base-url` - Base URL for Figma REST calls (default `https://api.figma.com/v1`), for routing through a credential-injecting reverse proxy
 - `PORT` or `--port` — HTTP server port (default: 3333)
 - `OUTPUT_FORMAT` or `--format` — Output format: `tree` (default), `yaml`, or `json`
 - `--json` — Back-compat alias for `--format=json`

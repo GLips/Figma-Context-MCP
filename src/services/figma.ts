@@ -17,6 +17,21 @@ export type FigmaAuthOptions = {
   useOAuth: boolean;
 };
 
+export const DEFAULT_FIGMA_API_BASE_URL = "https://api.figma.com/v1";
+
+export type FigmaServiceOptions = {
+  /**
+   * Root URL every Figma REST call is made against. Overriding it lets a
+   * deployment route calls through a reverse proxy that injects credentials,
+   * so the process running this server never holds a real token.
+   *
+   * Why not `--proxy`: that installs a forward proxy, which tunnels HTTPS with
+   * CONNECT, so the intermediary never sees request headers and cannot add or
+   * replace `X-Figma-Token`.
+   */
+  baseUrl?: string;
+};
+
 type SvgOptions = {
   outlineText: boolean;
   includeId: boolean;
@@ -27,12 +42,17 @@ export class FigmaService {
   private readonly apiKey: string;
   private readonly oauthToken: string;
   private readonly useOAuth: boolean;
-  private readonly baseUrl = "https://api.figma.com/v1";
+  private readonly baseUrl: string;
 
-  constructor({ figmaApiKey, figmaOAuthToken, useOAuth }: FigmaAuthOptions) {
+  constructor(
+    { figmaApiKey, figmaOAuthToken, useOAuth }: FigmaAuthOptions,
+    { baseUrl = DEFAULT_FIGMA_API_BASE_URL }: FigmaServiceOptions = {},
+  ) {
     this.apiKey = figmaApiKey || "";
     this.oauthToken = figmaOAuthToken || "";
     this.useOAuth = !!useOAuth && !!this.oauthToken;
+    // Endpoints start with "/", so a trailing slash here would double it.
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
   }
 
   private getAuthHeaders(): Record<string, string> {

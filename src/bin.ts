@@ -17,6 +17,11 @@ const argv = cli({
       type: String,
       description: "Figma OAuth Bearer token",
     },
+    figmaApiBaseUrl: {
+      type: String,
+      description:
+        "Base URL for Figma REST API calls (default https://api.figma.com/v1). Point it at a reverse proxy that injects credentials.",
+    },
     env: {
       type: String,
       description: "Path to custom .env file to load environment variables from",

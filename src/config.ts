@@ -1,6 +1,6 @@
 import { config as loadEnv } from "dotenv";
 import { resolve as resolvePath } from "path";
-import type { FigmaAuthOptions } from "./services/figma.js";
+import { DEFAULT_FIGMA_API_BASE_URL, type FigmaAuthOptions } from "./services/figma.js";
 import { resolveTelemetryEnabled } from "./telemetry/index.js";
 import { VALID_OUTPUT_FORMATS, isOutputFormat, type OutputFormat } from "./utils/serialize.js";
 
@@ -14,6 +14,7 @@ export interface Resolved<T> {
 export interface ServerFlags {
   figmaApiKey?: string;
   figmaOauthToken?: string;
+  figmaApiBaseUrl?: string;
   env?: string;
   port?: number;
   host?: string;
@@ -28,6 +29,7 @@ export interface ServerFlags {
 
 export interface ServerConfig {
   auth: FigmaAuthOptions;
+  figmaApiBaseUrl: string;
   port: number;
   host: string;
   proxy: string | undefined;
@@ -78,6 +80,32 @@ export function parseOutputFormat(
   throw new Error(
     `Invalid ${source} value '${value}'. Expected one of: ${VALID_OUTPUT_FORMATS.join(", ")}`,
   );
+}
+
+// Throws for the same reason as parseOutputFormat. Validated at startup so a
+// typo fails loudly instead of surfacing as a connection error on the first
+// tool call.
+export function parseFigmaApiBaseUrl(value: string, source: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new UsageError(`Invalid ${source} value '${value}'. Expected an http(s) URL.`);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new UsageError(`Invalid ${source} value '${value}'. Expected an http(s) URL.`);
+  }
+  return value;
+}
+
+/**
+ * Resolve the Figma API base URL: CLI flag, then FIGMA_API_BASE_URL, then the
+ * public Figma API.
+ */
+export function resolveFigmaApiBaseUrl(flag: string | undefined): Resolved<string> {
+  const resolved = resolve(flag, envStr("FIGMA_API_BASE_URL"), DEFAULT_FIGMA_API_BASE_URL);
+  const source = resolved.source === "cli" ? "--figma-api-base-url" : "FIGMA_API_BASE_URL";
+  return { value: parseFigmaApiBaseUrl(resolved.value, source), source: resolved.source };
 }
 
 function maskApiKey(key: string): string {
@@ -147,6 +175,7 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
   // Resolve config values: CLI flag → env var → default
   const figmaApiKey = resolve(flags.figmaApiKey, envStr("FIGMA_API_KEY"), "");
   const figmaOauthToken = resolve(flags.figmaOauthToken, envStr("FIGMA_OAUTH_TOKEN"), "");
+  const figmaApiBaseUrl = resolveFigmaApiBaseUrl(flags.figmaApiBaseUrl);
   const port = resolve(flags.port, envInt("FRAMELINK_PORT", "PORT"), 3333);
   const host = resolve(flags.host, envStr("FRAMELINK_HOST"), "127.0.0.1");
   const skipImageDownloads = resolve(
@@ -187,6 +216,7 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
     envFile: envFileSource,
     figmaApiKey: figmaApiKey.source,
     figmaOauthToken: figmaOauthToken.source,
+    figmaApiBaseUrl: figmaApiBaseUrl.source,
     port: port.source,
     host: host.source,
     proxy: proxy.source,
@@ -212,6 +242,9 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
     } else {
       console.log("- Authentication Method: Per-request X-Figma-Token header");
     }
+    console.log(
+      `- FIGMA_API_BASE_URL: ${figmaApiBaseUrl.value} (source: ${configSources.figmaApiBaseUrl})`,
+    );
     console.log(`- FRAMELINK_PORT: ${port.value} (source: ${configSources.port})`);
     console.log(`- FRAMELINK_HOST: ${host.value} (source: ${configSources.host})`);
     console.log(`- PROXY: ${proxy.value ? "configured" : "none"} (source: ${configSources.proxy})`);
@@ -229,6 +262,7 @@ export function getServerConfig(flags: ServerFlags): ServerConfig {
 
   return {
     auth,
+    figmaApiBaseUrl: figmaApiBaseUrl.value,
     port: port.value,
     host: host.value,
     proxy: proxy.value,

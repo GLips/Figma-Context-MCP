@@ -3,6 +3,7 @@ import {
   loadEnvFile,
   parseOutputFormat,
   resolveAuth,
+  resolveFigmaApiBaseUrl,
   requireGlobalCredentials,
   UsageError,
 } from "~/config.js";
@@ -46,6 +47,10 @@ export const fetchCommand: Command = command(
         type: String,
         description: "Figma OAuth token",
       },
+      figmaApiBaseUrl: {
+        type: String,
+        description: "Base URL for Figma REST API calls (default https://api.figma.com/v1)",
+      },
       env: {
         type: String,
         description: "Path to .env file",
@@ -75,6 +80,7 @@ async function run(
     format?: string;
     figmaApiKey?: string;
     figmaOauthToken?: string;
+    figmaApiBaseUrl?: string;
     env?: string;
     noTelemetry?: boolean;
   },
@@ -105,6 +111,7 @@ async function run(
   // Fail fast so the user gets an actionable error instead of an HTTP-shaped
   // one from `getAuthHeaders`.
   requireGlobalCredentials(auth);
+  const figmaApiBaseUrl = resolveFigmaApiBaseUrl(flags.figmaApiBaseUrl).value;
 
   // Initialize telemetry only after input validation succeeds, so every
   // captured event corresponds to an actual fetch attempt (not a usage error).
@@ -123,7 +130,7 @@ async function run(
     parseOutputFormat(flags.format, "--format") ?? (flags.json ? "json" : "yaml");
 
   const result = await getFigmaData(
-    new FigmaService(auth),
+    new FigmaService(auth, { baseUrl: figmaApiBaseUrl }),
     { fileKey, nodeId, depth: flags.depth },
     outputFormat,
     {
