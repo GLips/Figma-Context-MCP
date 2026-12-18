@@ -19,3 +19,5 @@ export { settleCanvasConditions } from "./canvas-conditions.js";
 // is kept as session.last only while it fits the session's budget (session.ts).
 export { projectForEgress, resultForEgress } from "./egress.js";
 export { storeLast } from "./session.js";
+// The host's too: the run's PNGs, which leave beside the reply as images, never in the result.
+export { takeScreenshots } from "./screenshot.js";

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRunRegistry } from "./run-registry.js";
 
-const label = { kind: "code" as const, intent: "Test run", session: null };
+const label = { intent: "Test run", session: "test-session-handle-one" };
 const registry = () => createRunRegistry({ onQueueChange: () => {} });
 
 test("a cancel names its cause, the first cause sticks, and settlement releases all tracking", () => {

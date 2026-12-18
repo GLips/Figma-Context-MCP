@@ -40,6 +40,7 @@ async function setup(answerPrompt?: (message: string) => ElicitResult | Promise<
     if (frame.type === "EXECUTE_CODE")
       socket.receive({
         type: "EXECUTE_CODE_RESULT",
+        images: [],
         id: frame.id,
         resultJson: JSON.stringify("ran"),
         console: [],

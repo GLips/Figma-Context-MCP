@@ -178,6 +178,7 @@ class MeteredBridge extends PluginBridge {
       result: "ok",
       console: [],
       errors: null,
+      images: [],
       documentChanged: this.documentChanged.shift()!,
     };
     return reply as ReplyFor<T["type"]>;
@@ -402,7 +403,7 @@ describe("write authorization", () => {
         document: TEST_DOCUMENT,
         session: null,
       },
-      "x",
+      { kind: "code", code: "x" },
       { figma: null, signal: caller.signal },
     ).catch((error: unknown) => error);
     await expect.poll(() => plugin.frames.some((f) => f.type === "EXECUTE_CODE")).toBe(true);

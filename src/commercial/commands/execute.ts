@@ -3,8 +3,9 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 import { command } from "cleye";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { resolvePluginConfig, UsageError } from "~/config.js";
 import { FIGMA_REST_CREDENTIAL_FLAGS } from "~/commands/rest-command.js";
 import { defineCliCommand } from "~/commands/cli-command.js";
@@ -13,18 +14,14 @@ import { FigmaService, staticCredentialSource } from "~/services/figma.js";
 import { captureObservedCall, type ToolEventProperties } from "~/telemetry/index.js";
 import type { OperationCall } from "~/utils/observed-operation.js";
 import { startPluginBridge } from "~/commercial/plugin-bridge/index.js";
-import {
-  executePluginCode,
-  capturePluginScreenshot,
-  type PluginCallTarget,
-} from "~/commercial/plugin-bridge/execution.js";
+import { executePluginCode, type PluginScript } from "~/commercial/plugin-bridge/execution.js";
 import type { PluginLink } from "~/commercial/plugin-bridge/bridge.js";
 import { BridgeRequestError } from "~/commercial/plugin-bridge/run-ledger.js";
 import { isSavedScriptPath } from "~/commercial/plugin-bridge/saved-script.js";
-import { MAX_INTENT_LENGTH, MAX_SCREENSHOT_SCALE, queueWaitKey } from "@framelink/plugin/protocol";
+import { MAX_INTENT_LENGTH, queueWaitKey } from "@framelink/plugin/protocol";
 import type { RunWatch } from "~/commercial/plugin-bridge/run-ledger.js";
 import { queueWaitText } from "~/commercial/plugin-bridge/run-outcome-text.js";
-import { screenshotInputError } from "~/commercial/plugin-bridge/screenshot-options.js";
+import { writeScreenshotFiles } from "~/commercial/plugin-bridge/run-images.js";
 import { callWaitLine } from "~/commercial/plugin-bridge/call-wait.js";
 import {
   notGrantedText,
@@ -34,7 +31,6 @@ import {
 import { parseSessionHandle } from "~/commercial/plugin-bridge/session-handle.js";
 import { parseDocumentId } from "~/commercial/plugin-bridge/document-id.js";
 import { intentProblemText, parseCallIntent } from "~/commercial/plugin-bridge/call-intent.js";
-import { mintExecutionId } from "~/commercial/execution-id.js";
 import { targetForPluginCall } from "~/commercial/plugin-bridge/plugin-call-link.js";
 import { parseFigmaFileKey } from "~/utils/figma-url.js";
 import { buildQuickStart } from "~/commercial/tools/flcm-docs/reference.js";
@@ -46,6 +42,46 @@ import {
   pluginWaitDeadline,
   waitForPluginConnection,
 } from "./plugin-wait.js";
+
+/** Where a run's screenshots are saved; `execute` and `screenshot` both take it. */
+export const SCREENSHOT_DIR_FLAG = {
+  type: String,
+  placeholder: "<dir>",
+  description:
+    "Save the run's screenshots as PNGs in this directory (default a new private temp directory per run)",
+} as const;
+
+/** The flags that place and wait for a run, shared by `execute` and `screenshot`. */
+export const PLUGIN_RUN_FLAGS = {
+  intent: {
+    type: String,
+    placeholder: "<text>",
+    description: `Required: what this run is for, one line of at most ${MAX_INTENT_LENGTH} characters, shown in the plugin panel`,
+  },
+  document: {
+    type: String,
+    placeholder: "<id>",
+    description:
+      "Run only in this Figma file: its document id, as a refusal or `reference --files` lists it",
+  },
+  fileKey: {
+    type: String,
+    placeholder: "<key>",
+    description:
+      "Run only in the file with this key from its URL; matches only plugins that report a key",
+  },
+  session: {
+    type: String,
+    placeholder: "<handle>",
+    description:
+      "Continue the session an earlier run's reply named, with its session values and session.last",
+  },
+  wait: {
+    type: Number,
+    placeholder: "<seconds>",
+    description: `Wait at most this long in all for the plugin to connect, find the file, and for you to allow this project in it; the run itself has no limit (default ${DEFAULT_PLUGIN_WAIT_SECONDS}; 0 fails at once)`,
+  },
+} as const;
 
 export const executeCommand = defineCliCommand(
   command({
@@ -69,85 +105,28 @@ Each run gets a fresh \`session\` unless --session names the one an earlier run'
 run continues it, with its session values and session.last, in the file the session is in. A
 session lasts as long as the plugin stays open.
 
-stdout gets the reply as JSON, { file, session, result, console, errors }; progress goes to
-stderr. Exits 0 when errors is null, 1 on a script, connection or grant failure, 130 on Ctrl-C. A
+stdout gets the reply as JSON, { file, session, result, console, errors, screenshots? }; progress
+goes to stderr. Each flcm.screenshot the script takes is saved as a PNG in --screenshot-dir, and
+\`screenshots\` lists the paths in the order the result numbers them. Exits 0 when errors is null, 1 on a script, connection or grant failure, 130 on Ctrl-C. A
 run is never resubmitted automatically.`,
       exampleArgs: [
         `card.js --intent "Build the pricing card"`,
         `card.js --intent "Build the pricing card" --document 7k2m9q4r8t1v3x5z`,
         `tweak.js --intent "Tighten the card's padding" --session maple-orbit-velvet-quarry`,
-        `card.js --intent "Build the pricing card" --output out/reply.json --screenshot out/card.png --key card --scale 2`,
-        `card.js --intent "Check the card among its neighbours" --screenshot out/card.png --key card --context --margin 120`,
+        `card.js --intent "Build the pricing card and look at it" --output out/reply.json --screenshot-dir out`,
       ],
       // After the flags because it is what the script file needs; its FULL DOCS line is the next
       // disclosure step, into `reference`.
       appendix: [{ title: "Writing the script:", body: buildQuickStart(CLI_DOCS_CHANNEL) }],
     }),
     flags: {
-      intent: {
-        type: String,
-        placeholder: "<text>",
-        description: `Required: what this run is for, one line of at most ${MAX_INTENT_LENGTH} characters, shown in the plugin panel`,
-      },
-      document: {
-        type: String,
-        placeholder: "<id>",
-        description:
-          "Run only in this Figma file: its document id, as a refusal or `reference --files` lists it",
-      },
-      fileKey: {
-        type: String,
-        placeholder: "<key>",
-        description:
-          "Run only in the file with this key from its URL; matches only plugins that report a key",
-      },
-      session: {
-        type: String,
-        placeholder: "<handle>",
-        description:
-          "Continue the session an earlier run's reply named, with its session values and session.last",
-      },
       output: {
         type: String,
         placeholder: "<reply.json>",
         description: "Also write the reply JSON to this file",
       },
-      screenshot: {
-        type: String,
-        placeholder: "<file.png>",
-        description:
-          "After the run, save a PNG of the run's working page (or of --node-id/--key), even if the script failed",
-      },
-      nodeId: {
-        type: String,
-        placeholder: "<id>",
-        description: "Screenshot this node instead of the page",
-      },
-      key: {
-        type: String,
-        placeholder: "<key>",
-        description: "Screenshot the node with this authored key instead of the page",
-      },
-      scale: {
-        type: Number,
-        placeholder: "<n>",
-        description: `Screenshot resolution multiplier, above 0 and up to ${MAX_SCREENSHOT_SCALE} (default 1)`,
-      },
-      context: {
-        type: Boolean,
-        description: "Also capture the canvas around the --node-id/--key target",
-      },
-      margin: {
-        type: Number,
-        placeholder: "<px>",
-        description:
-          "Pixels of surrounding canvas on each side with --context (default 10% of the target's longest side, 80-160)",
-      },
-      wait: {
-        type: Number,
-        placeholder: "<seconds>",
-        description: `Wait at most this long in all for the plugin to connect, find the file, and for you to allow this project in it; the run itself has no limit (default ${DEFAULT_PLUGIN_WAIT_SECONDS}; 0 fails at once)`,
-      },
+      screenshotDir: SCREENSHOT_DIR_FLAG,
+      ...PLUGIN_RUN_FLAGS,
       assetRoot: {
         type: String,
         placeholder: "<dir>",
@@ -160,19 +139,15 @@ run is never resubmitted automatically.`,
   (argv, context) => runExecute(argv.flags, argv._, context),
 );
 
-interface ExecuteFlags {
+/** The flags of a command that sends one run to the plugin. */
+export interface PluginRunFlags {
   intent?: string;
   document?: string;
   fileKey?: string;
   session?: string;
-  output?: string;
-  screenshot?: string;
-  nodeId?: string;
-  key?: string;
-  scale?: number;
-  context?: boolean;
-  margin?: number;
   wait?: number;
+  screenshotDir?: string;
+  output?: string;
   assetRoot?: string;
 }
 
@@ -182,32 +157,36 @@ interface ExecuteFlags {
  */
 type CodeModeFacts = ToolEventProperties & {
   figma_user_id?: string;
-  outcome?: "executed" | "captured" | "refused" | "failed" | "not_run";
+  outcome?: "executed" | "refused" | "failed" | "not_run";
   failure?: string;
+  screenshots?: number;
 };
 
-/**
- * CLI file/stdio boundary. Execution and image policy live in the shared plugin services. The run
- * and its screenshot are recorded as the two calls an agent would make for them.
- */
 export async function runExecute(
-  flags: ExecuteFlags,
+  flags: PluginRunFlags,
   positionals: string[],
-  { signal, credential, observe }: CliCommandContext,
+  context: CliCommandContext,
 ): Promise<number> {
   if (positionals.length !== 1 || !isSavedScriptPath(positionals[0])) {
     throw new UsageError("execute requires one .js file containing an async function body.");
   }
+  const file = resolve(positionals[0]);
+  if (flags.output !== undefined && resolve(flags.output) === file)
+    throw new UsageError("The script and the JSON output must be different files.");
+  const code = await readFile(file, "utf8");
+  return runPluginScriptCommand(flags, { kind: "code", code }, context);
+}
+
+/**
+ * CLI file/stdio boundary for one plugin run, the script's or a screenshot's: execution and image
+ * policy live in the shared plugin services. Recorded as the MCP call it mirrors.
+ */
+export async function runPluginScriptCommand(
+  flags: PluginRunFlags,
+  script: PluginScript,
+  { signal, credential, observe }: CliCommandContext,
+): Promise<number> {
   const deadline = pluginWaitDeadline(flags.wait);
-  const target = {
-    nodeId: flags.nodeId,
-    key: flags.key,
-    scale: flags.scale,
-    context: flags.context,
-    margin: flags.margin,
-  };
-  const inputError = screenshotInputError(target);
-  if (inputError) throw new UsageError(inputError);
   const intent = parseCallIntent(flags.intent);
   if (intent.kind === "invalid")
     throw new UsageError(intentProblemText(intent.problem, "--intent"));
@@ -222,20 +201,11 @@ export async function runExecute(
     throw new UsageError(
       "--session must be the four-word handle an earlier run's reply named, e.g. maple-orbit-velvet-quarry.",
     );
-  if (!flags.screenshot && Object.values(target).some((value) => value !== undefined)) {
-    throw new UsageError(
-      "--node-id, --key, --scale, --context, and --margin require --screenshot <file.png>.",
-    );
-  }
-  const file = resolve(positionals[0]);
-  const destinations = [flags.output, flags.screenshot]
-    .filter((path) => path !== undefined)
-    .map((path) => resolve(path));
-  if (new Set([file, ...destinations]).size !== destinations.length + 1) {
-    throw new UsageError("Script, JSON output, and screenshot paths must be distinct.");
-  }
-  const code = await readFile(file, "utf8");
-  for (const path of destinations) await mkdir(dirname(path), { recursive: true });
+  if (flags.output !== undefined) await mkdir(dirname(resolve(flags.output)), { recursive: true });
+  // Made before the run, so a directory that can't be written is refused before the script's writes
+  // land rather than costing the reply (and the session handle) after them.
+  const screenshotDir = flags.screenshotDir === undefined ? null : resolve(flags.screenshotDir);
+  if (screenshotDir !== null) await mkdir(screenshotDir, { recursive: true });
   // Optional, unlike the REST commands: it pays only for a run's mid-run Figma reads (comment pins).
   const figma = credential ? new FigmaService(staticCredentialSource(credential)) : null;
 
@@ -244,22 +214,21 @@ export async function runExecute(
     assetRoot: config.assetRoot.value,
     framelinkApiUrl: config.framelinkApiUrl.value,
   });
-  // Set once the script has a reply, partial work included: only then is there a page to capture.
-  const ran: { target: PluginCallTarget | null } = { target: null };
   try {
-    const scriptExit = await observe(
-      "figma_execute_code",
+    return await observe(
+      script.kind === "code" ? "figma_execute_code" : "get_screenshot",
       captureObservedCall,
       async (call: OperationCall<CodeModeFacts>) => {
         // The CLI reads the script file on the caller's side, so it is always a saved script.
-        const source = { script_source: "script_path" };
+        const source: CodeModeFacts =
+          script.kind === "code" ? { script_source: "script_path" } : {};
         call.record({ ...source, outcome: "not_run" });
         return answeringExpectedFailures(call, signal, source, async () => {
           const unconnected = await waitForPluginConnection(
             runtime.bridge,
             deadline,
             signal,
-            "the script was not submitted",
+            script.kind === "code" ? "the script was not submitted" : "no screenshot was taken",
           );
           if (unconnected !== null) {
             call.record({ ...source, outcome: "not_run", failure: "disconnected" });
@@ -289,7 +258,7 @@ export async function runExecute(
           console.error(
             `Running in ${quoteFigmaName(target.fileName)} (document ${target.documentId}).`,
           );
-          const outcome = await executePluginCode(runtime, bound, code, {
+          const outcome = await executePluginCode(runtime, bound, script, {
             figma,
             signal,
             onWaiting: printingQueueMoves(),
@@ -322,78 +291,32 @@ export async function runExecute(
             ...ownedBy(bound.link),
             outcome: "executed",
             script_errored: outcome.reply.errors !== null,
+            screenshots: outcome.images.length,
           });
+          // The default is a fresh 0700 directory, made only for a run that took screenshots: a
+          // shared fixed path under /tmp would let other local users read the PNGs.
+          const screenshots = outcome.images.length
+            ? await writeScreenshotFiles(
+                outcome.images,
+                screenshotDir ?? (await mkdtemp(join(tmpdir(), "framelink-screenshots-"))),
+                bound.executionId,
+              )
+            : [];
           const reply = {
             file: target,
             session: outcome.session,
             ...withoutTokenMarks(outcome.reply),
+            ...(screenshots.length ? { screenshots } : {}),
           };
           const json = JSON.stringify(reply, null, 2) + "\n";
           process.stdout.write(json);
           if (flags.output) await writeFile(flags.output, json);
+          screenshots.forEach((path, i) => console.error(`Screenshot ${i + 1} saved to ${path}`));
           if (reply.errors !== null) console.error(reply.errors);
-          ran.target = { ...bound, session: outcome.session };
           return reply.errors === null ? 0 : 1;
         });
       },
     );
-    const screenshotPath = flags.screenshot;
-    const scripted = ran.target;
-    if (!screenshotPath || !scripted) return scriptExit;
-    const screenshotExit = await observe(
-      "get_screenshot",
-      captureObservedCall,
-      async (call: OperationCall<CodeModeFacts>) => {
-        call.record({ outcome: "not_run" });
-        return answeringExpectedFailures(call, signal, {}, async () => {
-          // Its own execution: the script's id is spent on the run it named. It shows the run's intent.
-          const captured = await capturePluginScreenshot(
-            runtime.bridge,
-            // In the run's session, so a key and the whole-page capture use the page the run worked on.
-            { ...scripted, executionId: mintExecutionId() },
-            target,
-            { signal, onWaiting: printingQueueMoves(), onQuiet: printingQuietSpells() },
-          );
-          if (captured.kind === "not-granted") {
-            call.record({
-              ...ownedBy(scripted.link),
-              outcome: "refused",
-              failure: `not_granted_${captured.reason.replace("-", "_")}`,
-            });
-            return printCliFailure(
-              "The script ran (its reply is above), but the plugin refused the screenshot (the grant " +
-                "was revoked or the file got a new identity), so no PNG was saved. Re-running would " +
-                "repeat the script's writes; report this to the user or coordinating agent instead.",
-            );
-          }
-          if (captured.kind === "session-not-found") {
-            call.record({
-              ...ownedBy(scripted.link),
-              outcome: "not_run",
-              failure: "session_not_found",
-            });
-            return printCliFailure(
-              `The script ran (its reply is above), but its session ${captured.session} was gone ` +
-                "before the screenshot (cleared to stay within its memory budget, or the plugin " +
-                "closed), so no PNG was saved. Take it by --node-id in a new command rather than " +
-                "re-running the script, which would repeat its writes.",
-            );
-          }
-          const screenshot = captured.reply;
-          const failed = "errors" in screenshot;
-          call.record({
-            ...ownedBy(scripted.link),
-            outcome: "captured",
-            failure: failed ? "screenshot_failed" : undefined,
-          });
-          if ("errors" in screenshot)
-            return printCliFailure(`Screenshot failed: ${screenshot.errors}`);
-          await writeFile(screenshotPath, Buffer.from(screenshot.image, "base64"));
-          return 0;
-        });
-      },
-    );
-    return scriptExit || screenshotExit;
   } finally {
     // After any cancelled run has had its answer: closing first would drop the plugin's reply.
     runtime.stop();

@@ -3,15 +3,15 @@
  * See licensing/LICENSE-Framelink-Commercial.md in the distribution root.
  */
 // The same flcm docs reach an agent two ways: as MCP tool text (figma_execute_code, get_screenshot,
-// get_flcm_reference) and as CLI help (execute, reference). Every sentence that names how to run
-// code, take a screenshot, read comments or fetch more docs is spelled by the reader's channel, so
+// get_flcm_reference) and as CLI help (execute, screenshot, reference). Every sentence that names how
+// to run code, see a screenshot, read comments or fetch more docs is spelled by the reader's channel, so
 // neither reader is told to call something it doesn't have.
 import { CLI_NAME } from "../../../utils/cli-help.js";
 
 export interface DocsChannel {
   /** The request for some reference sections. */
   referenceCall(sectionIds: string[]): string;
-  /** How to look at a node after building it: the markdown body of the "check what you built" recipe's how-to. */
+  /** Where flcm.screenshot's PNGs reach the reader, and how to look again without a build: part of the "check what you built" recipe. */
   screenshotHowTo: string;
   /** Completes "a read's `comments: n` counts the unresolved threads pinned on that node; …". */
   commentsHowTo: string;
@@ -23,18 +23,11 @@ export interface DocsChannel {
 
 export const MCP_DOCS_CHANNEL: DocsChannel = {
   referenceCall: (ids) => `get_flcm_reference([${ids.map((id) => JSON.stringify(id)).join(", ")}])`,
-  screenshotHowTo: `\`get_screenshot\` is a separate tool, not an \`flcm\` verb. Return the id from the build call, then pass it, or pass a key with your session handle:
-
-\`\`\`js
-// figma_execute_code
-session.card = await flcm.render(card);
-return session.card.id;
-\`\`\`
+  screenshotHowTo: `Each PNG comes back as an image beside the reply's text. To look again without rerunning the build, call \`get_screenshot\`, which runs the same verb:
 
 \`\`\`
-// get_screenshot
-{ "intent": "Check the card", "nodeId": "12:345" }                    // the id you just returned, on any page
-{ "intent": "Check the card", "session": "<handle>", "key": "card" }  // or a key you authored, on your working page
+{ "intent": "Check the card", "nodeId": "12:345" }                    // an id you returned, on any page
+{ "intent": "Check the card", "session": "<handle>", "key": "card" }  // or a key, on your working page
 { "intent": "Check the borders", "nodeId": "12:345", "scale": 3 }     // 3× resolution, for fine detail
 \`\`\``,
   commentsHowTo: "the `get_figma_comments` tool reads them, given the node's id in `scope`",
@@ -45,16 +38,12 @@ return session.card.id;
 
 export const CLI_DOCS_CHANNEL: DocsChannel = {
   referenceCall: (ids) => `${CLI_NAME} reference ${ids.join(" ")}`,
-  // Every execute runs its script before the screenshot, so a second look must not rerun the build.
-  screenshotHowTo: `\`execute\` takes the screenshot after the script runs, even when the script failed. Give the root a \`key\` so the first run can target it before you know its id:
+  screenshotHowTo: `Each PNG is saved in \`--screenshot-dir\` (default a new temp dir), and the reply's \`screenshots\` lists the paths. To look again without rerunning the build, use \`screenshot\`, which runs the same verb:
 
 \`\`\`sh
-# build and look in one run
-${CLI_NAME} execute card.js --intent "Build the pricing card" --screenshot out/card.png --key card
-
-# look again, closer: every run executes its script, so use one that changes nothing
-echo 'return' > look.js
-${CLI_NAME} execute look.js --intent "Look at the card's borders" --screenshot out/card@3x.png --node-id 12:345 --scale 3
+${CLI_NAME} execute card.js --intent "Build the pricing card" --screenshot-dir out
+${CLI_NAME} screenshot --intent "Look at the card's borders" --node-id 12:345 --scale 3
+${CLI_NAME} screenshot --intent "Check the card" --session <handle> --key card
 \`\`\``,
   commentsHowTo: `\`${CLI_NAME} comments --file-key <fileKey> --node-id <id>\` reads them`,
   savedScriptHowTo: null,

@@ -28,6 +28,7 @@ async function connectedServer() {
   const bridge = {
     submitRun: vi.fn().mockResolvedValue({
       type: "EXECUTE_CODE_RESULT",
+      images: [],
       result: "secret design text",
       console: [],
       errors: null,

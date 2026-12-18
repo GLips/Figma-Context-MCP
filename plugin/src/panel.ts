@@ -87,7 +87,7 @@ export interface PanelActivity {
   intent: string;
   // The calling project's short name, as its grant row is labelled.
   label: string;
-  // The agent session the run used: absent for screenshots and for calls refused before running.
+  // The agent session the run used: absent for calls refused before running.
   session: string | null;
   outcome: ActivityOutcome;
 }

@@ -23,7 +23,7 @@
  * preamble (preamble/host.ts). Bump it on any change an installed plugin can't absorb; the server
  * refuses a plugin that reports any version but the one it was built with (version.ts).
  */
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 
 // The changelog. Nothing has ever shipped at any version, so there is deliberately no compat path:
 // the fix for skew is to close and reopen the plugin, which loads the files the newer server
@@ -120,6 +120,9 @@ export const PROTOCOL_VERSION = 31;
  *     like EXECUTE_CODE's when the server minted it and answered SESSION_HANDLE_TAKEN or
  *     SESSION_NOT_FOUND as EXECUTE_CODE is. The person's page is never a screenshot's fallback.
  *     HELLO_RESULT also names the plugin's build hash, `pluginBuild`.
+ * v32: a screenshot is an flcm verb. EXECUTE_CODE_RESULT carries the run's PNGs as `images`, which
+ *     the preamble's factory hands the host through takeScreenshots. SCREENSHOT, its reply and the
+ *     "screenshot" run kind are gone: get_screenshot runs code that calls the verb.
  */
 
 // ---- Transport ----
@@ -165,8 +168,17 @@ export const GRANT_PROMPT_GRACE_MS = 4 * GRANT_POLL_MS;
 
 // ---- Limits enforced on one side and documented or pre-checked on the other ----
 
-/** The largest screenshot export scale. The server rejects input past it; the plugin re-checks. */
+/** The largest scale flcm.screenshot takes. The docs name it; the verb refuses past it. */
 export const MAX_SCREENSHOT_SCALE = 4;
+/** The most screenshots one run returns; the verb refuses the next one, naming this. */
+export const MAX_SCREENSHOTS_PER_RUN = 3;
+/**
+ * The longest side, in pixels, of a screenshot's PNG. A capture that would be larger is taken at the
+ * scale that fits: an image past this costs a reader's context and shows it no more.
+ */
+export const MAX_SCREENSHOT_SIDE_PX = 2048;
+/** The most PNG bytes one run's screenshots may total, so their reply stays well within a frame and a kept result. */
+export const MAX_SCREENSHOT_BYTES_PER_RUN = 24 * 1024 * 1024;
 
 /**
  * The most query survivors `flcm.find`'s predicate is offered before the call fails loud. A
@@ -219,8 +231,6 @@ export interface RunActivity {
  */
 export interface QueueBlocker {
   executionId: string;
-  /** A screenshot has no agent code: it stops at its export's own cancellation check. */
-  kind: "code" | "screenshot";
   /** Whether the blocker came over the link this status goes to. */
   sameLink: boolean;
   /** Only for a blocker from the same link: a handle resumes its session anywhere under the same grant scope. */
@@ -229,7 +239,7 @@ export interface QueueBlocker {
   runningForMs: number;
   /** How long ago the blocker was cancelled (by its server, a disconnect, a revoke or its own deadline). */
   cancelledForMs?: number;
-  /** Absent before the blocker's code starts, and for a screenshot. */
+  /** Absent before the blocker's code starts. */
   activity?: RunActivity;
 }
 
@@ -268,10 +278,10 @@ function parseRunActivity(value: unknown): RunActivity | null {
 function parseQueueBlocker(value: unknown): QueueBlocker | undefined {
   if (!isRecord(value) || !isExecutionId(value.executionId)) return undefined;
   const runningForMs = clampMs(value.runningForMs);
-  if (runningForMs === null || (value.kind !== "code" && value.kind !== "screenshot") || typeof value.sameLink !== "boolean") return undefined;
+  if (runningForMs === null || typeof value.sameLink !== "boolean") return undefined;
   const intent = parseIntent(value.intent);
   if (intent.kind !== "intent") return undefined;
-  const blocker: QueueBlocker = { executionId: value.executionId, kind: value.kind, sameLink: value.sameLink, intent: intent.intent, runningForMs };
+  const blocker: QueueBlocker = { executionId: value.executionId, sameLink: value.sameLink, intent: intent.intent, runningForMs };
   // A handle is bearer-like within its grant scope: another link's never crosses, whatever was sent.
   if (value.sameLink && isSessionHandle(value.session)) blocker.session = value.session;
   const cancelledForMs = clampMs(value.cancelledForMs);
@@ -541,22 +551,6 @@ export function isSessionHandle(value: unknown): value is string {
 }
 
 /**
- * What a screenshot captures. A node id names its node on any page, so it needs no session, and a
- * cleared one can't refuse it. A key, or no key for the whole page, is looked up on the session's
- * working page, where its runs render, never on the page the person happens to be viewing.
- */
-export type ScreenshotCapture = { nodeId: string } | { session: SessionRequest; key?: string };
-
-function parseScreenshotCapture(value: unknown): ScreenshotCapture | null {
-  if (!isRecord(value)) return null;
-  if (typeof value.nodeId === "string") return value.session === undefined && value.key === undefined ? { nodeId: value.nodeId } : null;
-  const session = parseSessionRequest(value.session);
-  if (!session) return null;
-  if (value.key === undefined) return { session };
-  return typeof value.key === "string" ? { session, key: value.key } : null;
-}
-
-/**
  * Which session a run uses. `create`: a handle the server just minted, refused as taken if this
  * plugin already holds it. Otherwise the plugin must already hold it, or the run is refused.
  */
@@ -657,15 +651,6 @@ export type ServerRequest =
     }
   // What the panel shows about write access. Acked, never acted on.
   | { type: "WRITE_ACCESS"; notice: WriteAccessNotice }
-  | {
-      type: "SCREENSHOT";
-      intent: string;
-      documentId: string;
-      capture: ScreenshotCapture;
-      scale?: number;
-      context?: boolean;
-      margin?: number;
-    }
   // Which nodes' annotations changed after `after` (null: none yet, only the cursor now) in
   // `documentId`. A read, granted like a run, but never queued.
   | { type: "ANNOTATION_CHANGES"; documentId: string; after: AnnotationCursor | null };
@@ -686,7 +671,7 @@ export const LINK_SETUP_REQUEST_TYPES = [
 ] as const satisfies readonly ServerRequestType[];
 
 /** The requests the plugin tracks as runs: queued, then running, and answerable by CANCEL_RESULT and WITHDRAW_RESULT. */
-export const RUN_REQUEST_TYPES = ["EXECUTE_CODE", "SCREENSHOT"] as const satisfies readonly ServerRequestType[];
+export const RUN_REQUEST_TYPES = ["EXECUTE_CODE"] as const satisfies readonly ServerRequestType[];
 
 /** The server's one-way frames: none is a request, and none is answered by a reply. */
 export type ServerOneWay =
@@ -797,22 +782,6 @@ export function parseServerFrame(value: unknown): ServerFrame | null {
       const notice = parseWriteAccessNotice(f.notice);
       return notice ? { type: "WRITE_ACCESS", id, notice } : null;
     }
-    case "SCREENSHOT": {
-      const intent = wireIntent(f.intent);
-      if (!isDocumentId(f.documentId) || intent === null) return null;
-      const capture = parseScreenshotCapture(f.capture);
-      if (!capture) return null;
-      return {
-        type: "SCREENSHOT",
-        id,
-        intent,
-        documentId: f.documentId,
-        capture,
-        scale: typeof f.scale === "number" ? f.scale : undefined,
-        context: f.context === true,
-        margin: typeof f.margin === "number" ? f.margin : undefined,
-      };
-    }
     case "ANNOTATION_CHANGES": {
       if (!isDocumentId(f.documentId)) return null;
       const after = f.after === null ? null : parseAnnotationCursor(f.after);
@@ -855,6 +824,8 @@ export type ExecuteCodeResult = {
   console: string[];
   errors: string | null;
   documentChanged: boolean;
+  /** The PNGs flcm.screenshot took, base64, in the order taken; kept when the code later threw. */
+  images: string[];
 };
 
 /**
@@ -862,9 +833,6 @@ export type ExecuteCodeResult = {
  * the code returned nothing, so the plugin never parses or copies it.
  */
 export type ExecuteCodeResultFrame = Omit<ExecuteCodeResult, "result"> & { resultJson?: string };
-
-/** Exactly one of a base64 PNG or the failure. */
-export type ScreenshotResult = { type: "SCREENSHOT_RESULT"; image: string } | { type: "SCREENSHOT_RESULT"; errors: string };
 
 /** One annotation as a read shows it: flcm's own vocabulary (see the `annotations` reference). */
 export interface WireAnnotation {
@@ -923,7 +891,6 @@ export interface ReplyByRequest {
   // Runs pass the grant check first, on arrival and again at dequeue; the session check on arrival.
   EXECUTE_CODE: ExecuteCodeResult | NotGrantedReply | SessionRefusedReply | FigmaPausedReply;
   WRITE_ACCESS: { type: "WRITE_ACCESS_ACK" };
-  SCREENSHOT: ScreenshotResult | NotGrantedReply | SessionRefusedReply | FigmaPausedReply;
   ANNOTATION_CHANGES: AnnotationChangesResult | NotGrantedReply;
 }
 export type ReplyFor<T extends ServerRequestType> = ReplyByRequest[T];
@@ -996,14 +963,6 @@ function parseAnyReply(requestType: ServerRequestType, value: unknown): PluginRe
     case "EXECUTE_CODE":
       if (f.type === "SESSION_NOT_FOUND" || f.type === "SESSION_HANDLE_TAKEN") return { type: f.type };
       return parseNotGranted(f) ?? parseFigmaPaused(f) ?? parseExecuteCodeResult(f);
-    case "SCREENSHOT":
-      if (f.type === "SESSION_NOT_FOUND" || f.type === "SESSION_HANDLE_TAKEN") return { type: f.type };
-      if (f.type === "NOT_GRANTED") return parseNotGranted(f);
-      if (f.type === "FIGMA_PAUSED") return parseFigmaPaused(f);
-      if (f.type !== "SCREENSHOT_RESULT") return null;
-      if (typeof f.image === "string" && f.errors === undefined) return { type: "SCREENSHOT_RESULT", image: f.image };
-      if (typeof f.errors === "string" && f.image === undefined) return { type: "SCREENSHOT_RESULT", errors: f.errors };
-      return null;
     case "ANNOTATION_CHANGES":
       return parseNotGranted(f) ?? parseAnnotationChangesResult(f);
   }
@@ -1059,11 +1018,14 @@ export function parseExecuteCodeResult(value: unknown): ExecuteCodeResult | null
   if (f.errors !== null && typeof f.errors !== "string") return null;
   if (typeof f.documentChanged !== "boolean") return null;
   if (f.resultJson !== undefined && typeof f.resultJson !== "string") return null;
+  const { images } = f;
+  if (!Array.isArray(images) || images.length > MAX_SCREENSHOTS_PER_RUN || !images.every((image) => typeof image === "string")) return null;
   const result: ExecuteCodeResult = {
     type: "EXECUTE_CODE_RESULT",
     console: f.console as string[],
     errors: f.errors,
     documentChanged: f.documentChanged,
+    images: images as string[],
   };
   if (f.resultJson !== undefined) {
     try {

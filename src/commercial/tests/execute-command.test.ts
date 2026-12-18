@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { reserveFreeLoopbackPort } from "~/tests/fixtures/free-ports.js";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -154,8 +154,7 @@ async function plugin(
 
 // The reply type a request is owed; `value` may override it.
 const REPLY_TYPE: Record<string, Frame> = {
-  EXECUTE_CODE: { type: "EXECUTE_CODE_RESULT", documentChanged: true },
-  SCREENSHOT: { type: "SCREENSHOT_RESULT" },
+  EXECUTE_CODE: { type: "EXECUTE_CODE_RESULT", documentChanged: true, images: [] },
 };
 function reply(socket: WebSocket, frame: Frame, value: Frame) {
   socket.send(JSON.stringify({ id: frame.id, ...REPLY_TYPE[String(frame.type)], ...value }));
@@ -169,12 +168,11 @@ describe("saved-script CLI using production plugin services", () => {
     );
     await writeFile(join(dir, "asset.png"), png);
     const output = join(dir, "artifacts", "result.json");
-    const screenshot = join(dir, "artifacts", "card.png");
-    const finished = run({ output, screenshot, key: "card", scale: 2, assetRoot: dir });
+    const screenshotDir = join(dir, "shots");
+    const finished = run({ output, screenshotDir, assetRoot: dir });
     let attempts = 0;
     let execution: Frame | undefined;
     let imageReply: Frame | undefined;
-    let screenshotRequest: Frame | undefined;
     let introduction: Frame | undefined;
     const { closed } = await plugin((frame, socket) => {
       if (frame.type === "INTRODUCE") introduction = frame;
@@ -200,11 +198,8 @@ describe("saved-script CLI using production plugin services", () => {
             resultJson: JSON.stringify({ answer: 42 }),
             console: ["saved workflow"],
             errors: null,
+            images: [png.toString("base64")],
           });
-      }
-      if (frame.type === "SCREENSHOT") {
-        screenshotRequest = frame;
-        reply(socket, frame, { image: png.toString("base64") });
       }
     });
     expect(await finished).toBe(0);
@@ -221,36 +216,26 @@ describe("saved-script CLI using production plugin services", () => {
       ok: true,
       payload: { "./asset.png": png.toString("base64") },
     });
-    // The key is looked up on the working page of the session the script just ran in.
-    expect(screenshotRequest).toMatchObject({
-      capture: {
-        session: { handle: (execution?.session as { handle: string }).handle, create: false },
-        key: "card",
-      },
-      scale: 2,
-      documentId: FIGMA_FILE.documentId,
-    });
-    // The screenshot is its own execution, never the script's id reused.
-    expect(screenshotRequest?.id).not.toBe(execution?.id);
     expect(execution?.session).toEqual({ handle: expect.any(String), create: true });
+    // The run's screenshot is saved under its execution id, numbered as its result numbers it.
+    const shot = join(screenshotDir, `${String(execution?.id)}-1.png`);
     expect(JSON.parse(stdout)).toEqual({
       file: FIGMA_FILE,
       session: (execution?.session as { handle: string }).handle,
       result: { answer: 42 },
       console: ["saved workflow"],
       errors: null,
+      screenshots: [shot],
     });
     expect(await readFile(output, "utf8")).toBe(stdout);
-    expect(await readFile(screenshot)).toEqual(png);
+    expect(await readFile(shot)).toEqual(png);
   });
 
-  it("returns failure status while preserving script errors and a screenshot of partial work", async () => {
-    const screenshot = join(dir, "partial.png");
-    const finished = run({ screenshot });
+  it("returns failure status while preserving script errors and the screenshots taken before them", async () => {
+    const finished = run();
     const { closed } = await plugin((frame, socket) => {
       if (frame.type === "EXECUTE_CODE")
-        reply(socket, frame, { console: ["before throw"], errors: "boom" });
-      if (frame.type === "SCREENSHOT") reply(socket, frame, { image: "cG5n" });
+        reply(socket, frame, { console: ["before throw"], errors: "boom", images: ["cG5n"] });
     });
     expect(await finished).toBe(1);
     await closed;
@@ -260,8 +245,12 @@ describe("saved-script CLI using production plugin services", () => {
       console: ["before throw"],
       // The run changed the file before it threw, so its error says those changes stay.
       errors: `boom\n${FAILED_RUN_KEPT_CHANGES}`,
+      screenshots: [expect.stringMatching(/-1\.png$/)],
     });
-    expect(await readFile(screenshot, "utf8")).toBe("png");
+    // With no --screenshot-dir, each run gets its own temp directory.
+    const shot: string = JSON.parse(stdout).screenshots[0];
+    expect(await readFile(shot, "utf8")).toBe("png");
+    await rm(dirname(shot), { recursive: true });
   });
 
   it("says nothing of kept changes when the plugin saw the failed run change nothing", async () => {
@@ -288,21 +277,6 @@ describe("saved-script CLI using production plugin services", () => {
     await closed;
     expect(attempts).toBe(1);
     expect(stdout).toBe("");
-  });
-
-  it("keeps execution JSON when screenshot fails and rejects the command", async () => {
-    const finished = expectFailure(
-      run({ screenshot: join(dir, "missing.png") }),
-      "Screenshot failed: unknown key",
-    );
-    const { closed } = await plugin((frame, socket) => {
-      if (frame.type === "EXECUTE_CODE")
-        reply(socket, frame, { resultJson: JSON.stringify(42), console: [], errors: null });
-      if (frame.type === "SCREENSHOT") reply(socket, frame, { errors: "unknown key" });
-    });
-    await finished;
-    await closed;
-    expect(JSON.parse(stdout).result).toBe(42);
   });
 
   it("rejects a mid-run disconnect without replaying the saved script", async () => {
@@ -354,22 +328,14 @@ describe("saved-script CLI using production plugin services", () => {
   });
 
   it.each([
-    { args: ["--scale", "40"], error: "Screenshot scale 40" },
-    { args: ["--node_id", "1:2"], error: "Unknown flag" },
-  ])("rejects invalid CLI flags before starting a relay: $args", async ({ args, error }) => {
+    { args: ["--key", "card", "--node-id", "1:2"], error: "ambiguous" },
+    { args: ["--scale", "2"], error: "needs a target" },
+    { args: ["--key", "card", "--node_id", "1:2"], error: "Unknown flag" },
+  ])("screenshot rejects invalid flags before starting a relay: $args", async ({ args, error }) => {
     await expect(
       promisify(execFile)(
         process.execPath,
-        [
-          "--import",
-          "tsx",
-          "src/bin.ts",
-          "execute",
-          file,
-          "--screenshot",
-          join(dir, "invalid.png"),
-          ...args,
-        ],
+        ["--import", "tsx", "src/bin.ts", "screenshot", "--intent", "Look", ...args],
         { env: { ...process.env, NODE_ENV: "test" } },
       ),
     ).rejects.toMatchObject({
@@ -474,11 +440,7 @@ describe("saved-script CLI using production plugin services", () => {
     expect(stdout).toBe("");
   });
 
-  it("rejects invalid screenshot options before connecting or running a script", async () => {
-    await expect(
-      run({ screenshot: join(dir, "bad.png"), key: "card", nodeId: "1:2" }),
-    ).rejects.toThrow("ambiguous");
-    await expect(run({ screenshot: join(dir, "bad.png"), scale: 40 })).rejects.toThrow("40");
+  it("rejects a script that is not a .js file before connecting", async () => {
     await expect(
       runExecute(
         {},

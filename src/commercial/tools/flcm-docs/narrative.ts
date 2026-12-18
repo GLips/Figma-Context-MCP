@@ -13,7 +13,12 @@
 // blur-×2 note (the code applies it) and NO alignItems:"stretch" no-op warning (the bridge now synthesizes
 // container stretch per-child, so it just works). What stays documented is the fail-loud boundary: what
 // we reject rather than approximate, and the few departures that render anyway (FIDELITY_AND_SCOPE).
-import { FIND_MATERIALIZE_CAP, MAX_SCREENSHOT_SCALE } from "@framelink/plugin/protocol";
+import {
+  FIND_MATERIALIZE_CAP,
+  MAX_SCREENSHOT_SCALE,
+  MAX_SCREENSHOT_SIDE_PX,
+  MAX_SCREENSHOTS_PER_RUN,
+} from "@framelink/plugin/protocol";
 import { UPLOAD_TTL_MS } from "~/commercial/plugin-bridge/media-intake.js";
 import { MAX_VIDEO_BYTES } from "~/commercial/plugin-bridge/videos.js";
 import { CLI_NAME } from "~/utils/cli-help.js";
@@ -283,17 +288,26 @@ ${sample("renderBeside")}
 
 \`key\` is optional metadata for \`find\`/\`findOne\`, unique within one authored tree; it never decides identity. Returned sizes are the authored values: use \`measure\` for realized pixels and \`get\` for current data.`;
 
-// The recipe every other recipe finishes with. How to take the screenshot depends on the reader's
-// channel (MCP tool or CLI flag), so the caller supplies that part; the targeting rules are shared.
+// The recipe every other recipe finishes with. The verb is the same everywhere; where its PNGs land
+// depends on the reader's channel (MCP image blocks or CLI files), so the caller supplies that part.
 export const verifyRecipe = (screenshotHowTo: string) =>
   `You cannot judge a build from the code you wrote: hairlines, grain, glass, 1px strokes and missing glyphs all look fine in source. **Build, screenshot, look, fix**, and finish every recipe below this way.
 
+\`await flcm.screenshot(target, { scale?, context?, margin? })\` takes a PNG of what you just built, in the same run:
+
+\`\`\`js
+session.card = await flcm.render(card);
+await flcm.screenshot(session.card);
+return session.card.id;
+\`\`\`
+
 ${screenshotHowTo}
 
-- **A node id** — any handle's \`.id\`, or an id from a read verb.
-- **A key** — one you authored, looked up on your working page as your runs' keys are. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
-- **Neither** captures your whole working page.
-- **Scale** (above 0, up to ${MAX_SCREENSHOT_SCALE}; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4.`;
+- **The target is required**: a handle, a node id, or a key you authored, looked up on your working page. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
+- **A whole page** only on purpose: \`flcm.screenshot((await flcm.page.current()).page)\`, or a page's id.
+- **Scale** (above 0, up to ${MAX_SCREENSHOT_SCALE}; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4. A capture whose longest side would pass ${MAX_SCREENSHOT_SIDE_PX}px is taken at the scale that fits, and the call's result says so.
+- **context: true** also captures the canvas around the target; **margin** sets how much (default 10% of its longest side, 80–160px).
+- At most ${MAX_SCREENSHOTS_PER_RUN} screenshots a run. The call returns \`{ screenshot, node, width, height }\`, numbering the PNG in the order the reply carries them.`;
 
 export const RAW_FIGMA = `The full Figma plugin API is in scope alongside \`flcm\`. **Author with \`flcm\`**, the surface that fails loud instead of rendering wrong pixels. **Drop to \`figma.*\`** for document operations the DSL doesn't cover, like the viewport and selection.
 

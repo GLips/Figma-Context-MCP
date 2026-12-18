@@ -44,7 +44,7 @@ it("never names an MCP tool to a CLI reader", () => {
   const cli = buildFullReference(CLI_DOCS_CHANNEL) + buildQuickStart(CLI_DOCS_CHANNEL);
 
   expect(mcp).toContain("get_screenshot");
-  expect(cli).toContain("--screenshot");
+  expect(cli).toContain("--screenshot-dir");
   expect(cli).not.toMatch(MCP_TOOL_NAMES);
 });
 

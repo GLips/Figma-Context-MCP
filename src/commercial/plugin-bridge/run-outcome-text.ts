@@ -60,7 +60,6 @@ export function stoppedRunText({
         : `The call was cancelled before the Figma plugin answered ${payloadType}.`;
     return { message: `${lead} Nothing was submitted.`, outcome: "not-submitted" };
   }
-  const screenshot = payloadType === "SCREENSHOT";
   const lead =
     (cause === "requested" ? "Cancelled at your request." : "The call was cancelled.") +
     // A paused plugin is why the run made no progress, so it comes before what became of the run.
@@ -68,21 +67,11 @@ export function stoppedRunText({
   if (disposition === "never-executed")
     return {
       message:
-        `${lead} ${notRunText(payloadType)}; this request made no changes. ` +
+        `${lead} ${NOT_RUN}; this request made no changes. ` +
         (blocker
           ? blockerText(blocker)
           : "It was still queued, and the plugin will skip it. Retry as-is."),
       outcome: "not-submitted",
-    };
-  // A started screenshot may have placed a temporary context slice, removed only once its export
-  // settles; a running status comes before the target is even resolved.
-  if (screenshot)
-    return {
-      message:
-        `${lead} Cancellation requested; the screenshot ` +
-        (disposition === "was-running" ? "had started" : "may have started") +
-        ", so its cleanup is unconfirmed.",
-      outcome: "unconfirmed",
     };
   const state =
     disposition === "was-running"
@@ -97,12 +86,9 @@ export function stoppedRunText({
 }
 
 /** The caller's rejection for a run withdrawn from the plugin's queue before it started. */
-export function withdrawnRunText(
-  payloadType: ServerRequestType,
-  blocker: QueueBlocker | undefined,
-): string {
+export function withdrawnRunText(blocker: QueueBlocker | undefined): string {
   return (
-    `${notRunText(payloadType)}: it was withdrawn from the plugin's queue, so this request made no changes.` +
+    `${NOT_RUN}: it was withdrawn from the plugin's queue, so this request made no changes.` +
     (blocker ? ` ${blockerText(blocker)}` : " Retry as-is.")
   );
 }
@@ -130,18 +116,16 @@ const QUIET_WORTH_SAYING_MS = 2 * RUN_STATUS_INTERVAL_MS;
  * `elapsedMs` counts from the call that started it.
  */
 export function runCheckInText({
-  payloadType,
   elapsedMs,
   state,
   now,
 }: {
-  payloadType: ServerRequestType;
   elapsedMs: number;
   /** Null: the run is not in flight on this server's side (its reply is on its way). */
   state: RunState | null;
   now: number;
 }): string {
-  const what = payloadType === "SCREENSHOT" ? "The screenshot" : "The run";
+  const what = "The run";
   const after = formatDuration(elapsedMs);
   if (!state) return `${what} was still in flight after ${after}.`;
   const quietForMs = Math.max(now - state.lastHeardAt, 0);
@@ -164,9 +148,7 @@ export function runCheckInText({
   return `${what} is still running after ${after}.${quiet}${pending}`;
 }
 
-function notRunText(payloadType: ServerRequestType): string {
-  return payloadType === "SCREENSHOT" ? "The screenshot was not taken" : "Your code did not run";
-}
+const NOT_RUN = "Your code did not run";
 
 /** The run at the front of the queue, and that a retry lands behind it. */
 function blockerText(blocker: QueueBlocker): string {
@@ -182,14 +164,14 @@ function blockerText(blocker: QueueBlocker): string {
   );
 }
 
-function blockerLabel({ kind, executionId, intent, session, sameLink }: QueueBlocker): string {
+function blockerLabel({ executionId, intent, session, sameLink }: QueueBlocker): string {
   // The protocol keeps another link's session off the wire, so `session` implies `sameLink`.
   const origin = session
     ? `, session ${session}`
     : sameLink
       ? ""
       : ", from another Framelink server";
-  return `${kind === "screenshot" ? "screenshot" : "run"} ${executionId} (${JSON.stringify(intent)}${origin})`;
+  return `run ${executionId} (${JSON.stringify(intent)}${origin})`;
 }
 
 function lastSeenText(latest: RunStatus | null, now: number): string {

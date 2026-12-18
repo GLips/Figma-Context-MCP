@@ -238,6 +238,7 @@ The words are the web's: `on` is `click`, `hover`, `press`, `drag`, `mouseenter`
 | `await flcm.findOne(query?, predicate?)` | one slim handle | Like find; throws unless exactly one matches. |
 | `await flcm.selection()` | slim handles[] | The current selection. |
 | `await flcm.flow(target?)` | { scope, starts, screens, components?, elsewhere?, sections?, deadEnds, unreachable?, broken, note? } | The prototype of a page or section, the working page when omitted. Each screen lists its links, such as { from, on: "click", go: id, transition: "push from-right 300ms ease-out" }; links a component carries list once under components, and each screen holding it names it in inherits. deadEnds have no way out, unreachable screens no start reaches, broken names links to a deleted node. See Prototype flow. |
+| `await flcm.screenshot(target, { scale?, context?, margin? })` | { screenshot, node, width, height, scale?, note? } | A PNG of the target, delivered with the run's reply (see Check what you built); the call returns only its description. The target is a layer, or a page for the whole page: flcm.screenshot((await flcm.page.current()).page). |
 | `await flcm.measure(target)` | { x, y, width, height, lines?, oneLineWidth? } | Measured pixels; x/y are relative to the containing frame or page, so a group's children measure from the frame around the group. On a TEXT, lines is how many lines it runs to at its width, left out where mixed sizes or spacing would make it a guess; oneLineWidth, only when it wraps, is the width its widest paragraph needs on one line. |
 | `await flcm.designTokens(from?)` | { variables, styles, used, libraries }, { variables, styles } or { variables } | With no argument: the file's own variables and styles, with counts of the library tokens it uses and of its enabled libraries. With { used: true, collection?, type? }: the used library tokens. With { library, collection?, type? }: that library's variables. Each entry's reference pastes into a write: fill: entry.reference. See Variables and styles. |
 | `await flcm.defineDesignTokens(definition)` | { collections, variables, styles, removed } | Create or update tokens by name, taking what designTokens() lists: { collections?, variables?, styles?, remove? }. A variable entry needs its collection; creating one needs its type and a value for every mode, a style its type and value. rename, renameModes and removeModes change what exists; remove takes references or { collection }. The reply lists each named token as designTokens() now would. See Variables and styles. |
@@ -1077,25 +1078,27 @@ On an instance, each of these resolves against the live component before the fir
 
 You cannot judge a build from the code you wrote: hairlines, grain, glass, 1px strokes and missing glyphs all look fine in source. **Build, screenshot, look, fix**, and finish every recipe below this way.
 
-`get_screenshot` is a separate tool, not an `flcm` verb. Return the id from the build call, then pass it, or pass a key with your session handle:
+`await flcm.screenshot(target, { scale?, context?, margin? })` takes a PNG of what you just built, in the same run:
 
 ```js
-// figma_execute_code
 session.card = await flcm.render(card);
+await flcm.screenshot(session.card);
 return session.card.id;
 ```
 
+Each PNG comes back as an image beside the reply's text. To look again without rerunning the build, call `get_screenshot`, which runs the same verb:
+
 ```
-// get_screenshot
-{ "intent": "Check the card", "nodeId": "12:345" }                    // the id you just returned, on any page
-{ "intent": "Check the card", "session": "<handle>", "key": "card" }  // or a key you authored, on your working page
+{ "intent": "Check the card", "nodeId": "12:345" }                    // an id you returned, on any page
+{ "intent": "Check the card", "session": "<handle>", "key": "card" }  // or a key, on your working page
 { "intent": "Check the borders", "nodeId": "12:345", "scale": 3 }     // 3× resolution, for fine detail
 ```
 
-- **A node id** — any handle's `.id`, or an id from a read verb.
-- **A key** — one you authored, looked up on your working page as your runs' keys are. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
-- **Neither** captures your whole working page.
-- **Scale** (above 0, up to 4; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4.
+- **The target is required**: a handle, a node id, or a key you authored, looked up on your working page. Matching no node, or several, fails loud; a failed lookup never falls back to the whole page.
+- **A whole page** only on purpose: `flcm.screenshot((await flcm.page.current()).page)`, or a page's id.
+- **Scale** (above 0, up to 4; default 1) — detail under ~24px (a 1px stroke, grain, small type) isn't judgeable at 1×, so shoot it at 2–4. A capture whose longest side would pass 2048px is taken at the scale that fits, and the call's result says so.
+- **context: true** also captures the canvas around the target; **margin** sets how much (default 10% of its longest side, 80–160px).
+- At most 3 screenshots a run. The call returns `{ screenshot, node, width, height }`, numbering the PNG in the order the reply carries them.
 
 ### Build a screen from scratch
 

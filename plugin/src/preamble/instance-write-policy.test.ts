@@ -22,12 +22,13 @@ test("a planned resize Figma ignores on a locked layer throws as flcm's own bug"
 
 // The raw mutations the policy authorizes have one home each, so a new route can't reach Figma
 // around it. ESLint ignores plugin/**, so this guard is a test.
-// compile-nodes.ts and paint-input.ts set `rotation` on compiled words, never on a node.
+// compile-nodes.ts and paint-input.ts set `rotation` on compiled words, never on a node. screenshot.ts
+// resizes only its own temporary export slice, never an authored layer.
 test("raw resize, aspect lock, layout-mode, bounds and rotation writes and authorized casts each live in one module", () => {
   const dir = dirname(fileURLToPath(import.meta.url));
   const sources = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.endsWith(".live.ts"));
   const homes: [RegExp, string[]][] = [
-    [/\.resize\(|resizeWithoutConstraints/, ["sizing-diagnostics.ts"]],
+    [/\.resize\(|resizeWithoutConstraints/, ["sizing-diagnostics.ts", "screenshot.ts"]],
     [/\b(?:lock|unlock)AspectRatio\(\)/, ["aspect-ratio.ts"]],
     [/\.layoutMode\s*=(?!=)/, ["bridge.ts"]],
     // `geometry`/`slim` are the read output's own bounds (bridge.ts, read.ts), not a node's.

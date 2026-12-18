@@ -21,11 +21,10 @@ function runKey(connKey: number, executionId: string): string {
   return String(connKey) + ":" + executionId;
 }
 
-/** What a run was submitted as: shown to a caller queued behind it. A screenshot has no session. */
+/** What a run was submitted as: shown to a caller queued behind it. */
 export interface RunLabel {
-  kind: "code" | "screenshot";
   intent: string;
-  session: string | null;
+  session: string;
 }
 
 export type ConnectionCancelCause = Exclude<RunCancelCause, "server">;
@@ -91,7 +90,7 @@ export function createRunRegistry({ onQueueChange }: { onQueueChange: () => void
       const run = runOf(ref);
       if (!run) return;
       run.phase = "running";
-      if (run.kind === "code") run.calls = { pending: new Map(), settled: 0 };
+      run.calls = { pending: new Map(), settled: 0 };
     },
     isIdle: (): boolean => runs.size === 0,
     /** The run executing on `connKey`'s link, or null with none. */

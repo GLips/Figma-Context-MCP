@@ -5,7 +5,7 @@
 // Which page: the preamble's one home for it. The session's working page is the page verbs without
 // a parent or `within` act on. The host keeps it on the session, never read off `figma.currentPage`,
 // because that is the page the PERSON is viewing and it moves whenever they click another page. The
-// page verbs (page.ts) point it; everything else reads it, as a screenshot does (screenshot-target.ts).
+// page verbs (page.ts) point it; everything else reads it.
 // The person's view is read here too, named as theirs; a lint rule keeps it out of everywhere else.
 import { sceneFigma as figma } from "./scene-access.js";
 import { FlcmError } from "./flcm-error.js";

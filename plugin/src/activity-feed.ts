@@ -50,7 +50,7 @@ export function createActivityFeed(show: () => void) {
       entryFor(executionId, intent, project);
     },
 
-    /** Move a call on. `session` is set when it is admitted to run (null for a screenshot). */
+    /** Move a call on. `session` is set when it is admitted to run. */
     advance(executionId: string, outcome: ActivityAdvance, session?: string | null): void {
       const entry = entries.get(executionId);
       if (!entry || SETTLED.has(entry.outcome)) return;

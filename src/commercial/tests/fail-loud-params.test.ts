@@ -25,7 +25,12 @@ import {
  */
 function connectedServer(
   request = vi.fn().mockImplementation(async (_link: unknown, _payload: { type: string }) => ({
-    image: "iVBORw0KGgo=",
+    type: "EXECUTE_CODE_RESULT",
+    resultJson: JSON.stringify({ screenshot: 1 }),
+    console: [],
+    errors: null,
+    documentChanged: false,
+    images: ["iVBORw0KGgo="],
   })),
 ) {
   const bridge = {
@@ -81,13 +86,12 @@ describe("unknown MCP tool params fail loud", () => {
 
     expect(request).toHaveBeenCalledWith(
       TEST_PLUGIN_LINK,
-      {
-        type: "SCREENSHOT",
+      expect.objectContaining({
+        type: "EXECUTE_CODE",
         intent: "Test run",
         documentId: TEST_DOCUMENT.documentId,
-        capture: { nodeId: "1:2" },
-        scale: 2,
-      },
+        code: 'return await flcm.screenshot({"id":"1:2"}, {"scale":2});',
+      }),
       expect.any(String),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
@@ -134,28 +138,6 @@ describe("get_flcm_reference section ids", () => {
     expect(result.isError).toBeFalsy();
     expect(textOf(result)).toContain("# flcm reference");
     expect(textOf(result)).toMatch(/Ignored unknown section: "prop"\. Valid: /);
-    await close();
-  });
-});
-
-describe("get_screenshot target and scale checks", () => {
-  it("rejects two targets at once rather than picking one", async () => {
-    const { call, request, close } = connectedServer();
-    const result = await call("get_screenshot", { intent: "Test run", nodeId: "1:2", key: "card" });
-
-    expect(result.isError).toBeFalsy();
-    expect(textOf(result)).toMatch(/ambiguous/i);
-    expect(request).not.toHaveBeenCalled();
-    await close();
-  });
-
-  it("rejects an out-of-range scale", async () => {
-    const { call, request, close } = connectedServer();
-    const result = await call("get_screenshot", { intent: "Test run", scale: 40 });
-
-    expect(result.isError).toBeFalsy();
-    expect(textOf(result)).toContain("40");
-    expect(request).not.toHaveBeenCalled();
     await close();
   });
 });

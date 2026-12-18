@@ -254,6 +254,23 @@ function stampUndoStep(): string {
 }
 
 /**
+ * Run a read that must see the canvas as the verbs called before it leave it, and that no verb called
+ * after it may change midway (flcm.screenshot). It takes a slot on the verb chain as a mutating verb
+ * does, so `Promise.all([flcm.edit(…), flcm.screenshot(…)])` shows the edit and the host's drain waits
+ * for it. It takes no undo step, and isn't counted among the writes the drain reports.
+ */
+export function enterOrderedRead<T>(verb: string, read: () => Promise<T>): Promise<T> {
+  const turn = reportCall(`flcm.${verb}`, () => verbChain.then(async () => {
+    refuseIfRunFinished();
+    const cause = hostRunCancellation();
+    if (cause) throw new FlcmError("run-ended", CANCELLED_BECAUSE[cause] + ", so this call didn't start.");
+    return read();
+  }));
+  verbChain = turn.then(() => {}, () => {});
+  return turn;
+}
+
+/**
  * What a prepare returns when the call's outcome already holds and nothing is to be written (remove
  * of a node already gone). The verb keeps its place in the queue, but takes no seal, no undo step and
  * none of the write-side checks, and doesn't count among the calls that changed the file.
