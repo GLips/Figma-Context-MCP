@@ -87,6 +87,7 @@ The `figma-developer-mcp` server can be configured by adding the following to yo
   }
 }
 ```
+> **Security note (team/production setups):** Consider pinning the package version (e.g. `figma-developer-mcp@0.13.3`) instead of unpinned `npx`, and avoid passing API keys via CLI flags (`--figma-api-key=...`) where they can appear in local process listings or logs—prefer environment variables or a secret manager when supported.
 
 The token goes in `env` rather than `args` so it doesn't show up in process listings. The server also reads `--figma-api-key` if your client can't set environment variables.
 
