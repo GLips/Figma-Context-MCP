@@ -255,3 +255,47 @@ test("a component set at a depth cut still names its variants on the wire", asyn
   expect(Object.keys(wire.components).sort()).toEqual(["set", "v1", "v2"]);
   expect(wire.components.v1).toMatchObject({ name: "State=A", componentSetId: "set" });
 });
+
+test("clip, constraints and blend reach the wire only where they change the build", async () => {
+  const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  const child = (id: string, rect: ReturnType<typeof box>, extra: Partial<NodeSnapshot> = {}) =>
+    ({
+      id,
+      name: id,
+      type: "TEXT",
+      characters: id,
+      absoluteBoundingBox: rect,
+      ...extra,
+    }) as NodeSnapshot;
+  const frame = (id: string, children: NodeSnapshot[], extra: Partial<NodeSnapshot> = {}) =>
+    ({
+      id,
+      name: id,
+      type: "FRAME",
+      clipsContent: true,
+      blendMode: "NORMAL",
+      absoluteBoundingBox: box(0, 0, 100, 100),
+      children,
+      ...extra,
+    }) as NodeSnapshot;
+  const full = await simplify([
+    frame("root", [
+      frame("spills", [child("wide", box(-10, 0, 120, 10))], { blendMode: "MULTIPLY" }),
+      frame("fits", [child("small", box(10, 10, 10, 10))]),
+      child("pinned", box(0, 90, 10, 10), {
+        constraints: { horizontal: "MAX", vertical: "MIN" },
+      }),
+      child("default", box(0, 0, 10, 10), {
+        constraints: { horizontal: "MIN", vertical: "MIN" },
+      }),
+    ]),
+  ]);
+  const byId = Object.fromEntries(project(full).nodes[0].children!.map((node) => [node.id, node]));
+  expect(byId.spills).toMatchObject({ clip: true, mixBlendMode: "multiply" });
+  expect(byId.fits.clip).toBeUndefined();
+  expect(byId.fits.mixBlendMode).toBeUndefined();
+  expect(byId.pinned.constraints).toEqual({ x: "right" });
+  expect(byId.default.constraints).toBeUndefined();
+  // The runtime keeps every value so a write takes it back.
+  expect(full.nodes[0].children![1]).toMatchObject({ clip: true, mixBlendMode: "normal" });
+});

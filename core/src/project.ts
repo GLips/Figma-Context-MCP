@@ -98,15 +98,13 @@ export function* projectReadNodeSteps(
   return marker;
 }
 
-// Read metadata and the runtime's own words; overrides and slots are derived again below.
+// Read metadata and the runtime's own words; overrides and slots are derived again below. `locked`
+// is editor state (pointer edits in Figma's UI) with nothing to build from, so only writes see it.
 const UNPROJECTED_FIELDS = new Set([
   "children",
   "d",
   "vectorPaths",
   "locked",
-  "clip",
-  "constraints",
-  "mixBlendMode",
   "readOnlySource",
   "visible",
   "overrides",
@@ -114,6 +112,53 @@ const UNPROJECTED_FIELDS = new Set([
   // The producer attaches the warnings standing at egress (`finished`); a held copy may be stale.
   "warnings",
 ]);
+
+/**
+ * Design fields the runtime holds whole so a write takes them back, which the wire prints only where
+ * they change what gets built. Each returns the wire value, or undefined to omit it.
+ */
+const WIRE_DEVIATIONS: Record<
+  string,
+  (
+    value: unknown,
+    held: Record<string, unknown>,
+    snapshot: NodeSnapshot,
+    placed?: NodeSnapshot[],
+  ) => unknown
+> = {
+  mixBlendMode: (mode) => (mode === "normal" ? undefined : mode),
+  // Only a node placed by coordinates (it carries left/top) is pinned; left/top is the default.
+  constraints: (pin, held) => {
+    if (held.left === undefined && held.top === undefined) return undefined;
+    const { x, y } = pin as NonNullable<SimplifiedNode["constraints"]>;
+    const deviation = { ...(x && x !== "left" ? { x } : {}), ...(y && y !== "top" ? { y } : {}) };
+    return Object.keys(deviation).length ? deviation : undefined;
+  },
+  // Figma clips most frames by default, so a clip prints only where it hides a child that spills
+  // past the frame. A scroller's `overflow` already says it clips.
+  clip: (clip, held, snapshot, placed) =>
+    clip === true &&
+    held.overflow === undefined &&
+    held.overflowX === undefined &&
+    held.overflowY === undefined &&
+    placed?.some((child) => child.visible !== false && spillsOut(child, snapshot))
+      ? true
+      : undefined,
+};
+
+/** Whether a child's page-space box reaches outside its parent's, past rounding. */
+function spillsOut(child: NodeSnapshot, parent: NodeSnapshot): boolean {
+  const inner = child.absoluteBoundingBox;
+  const outer = parent.absoluteBoundingBox;
+  if (!inner || !outer) return false;
+  const slack = 0.5;
+  return (
+    inner.x < outer.x - slack ||
+    inner.y < outer.y - slack ||
+    inner.x + inner.width > outer.x + outer.width + slack ||
+    inner.y + inner.height > outer.y + outer.height + slack
+  );
+}
 
 /** Whether a field's value is anything but a string, number or boolean, so `copy` must see it. */
 const holdsData = (value: unknown): boolean =>
@@ -184,6 +229,12 @@ export function* projectReadSteps(
         continue;
       }
       if (UNPROJECTED_FIELDS.has(key)) continue;
+      const deviation = WIRE_DEVIATIONS[key];
+      if (deviation) {
+        const wire = deviation(value, held, snapshot, placed);
+        if (wire !== undefined) node[key] = wire;
+        continue;
+      }
       const folded = (key === "fill" || key === "stroke") && paints[key];
       if (folded) {
         if (folded.folded !== undefined) node[key] = folded.folded;
