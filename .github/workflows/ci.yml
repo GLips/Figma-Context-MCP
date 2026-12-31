@@ -35,6 +35,8 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund ./figma-developer-mcp-*.tgz
       - name: Check the installed binary over stdio
         uses: lxingy3/mcp-statecheck@663688cfa57753d9f36c2224928b81e3394f2aa9 # v0.2.0
+        env:
+          FRAMELINK_TELEMETRY: "off"
         with:
           arguments: >-
             ["check", "--timeout", "45", "--output", "${{ runner.temp }}/tools.json",
