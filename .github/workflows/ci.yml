@@ -27,3 +27,21 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      - name: Install the npm tarball outside the checkout
+        run: |
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          npm install --ignore-scripts --no-audit --no-fund ./figma-developer-mcp-*.tgz
+      - name: Check the installed binary over stdio
+        uses: lxingy3/mcp-statecheck@663688cfa57753d9f36c2224928b81e3394f2aa9 # v0.2.0
+        with:
+          arguments: >-
+            ["check", "--timeout", "45", "--output", "${{ runner.temp }}/tools.json",
+            "--stdio", "--", "env", "-C", "${{ runner.temp }}",
+            "./node_modules/.bin/figma-developer-mcp",
+            "--stdio", "--figma-api-key=test-key"]
+      - name: Check the tools advertised by the package
+        run: |
+          jq -e '[.normalized_events[].payload.tools[]?.name] |
+            contains(["get_figma_data", "download_figma_images"])' "$RUNNER_TEMP/tools.json"
